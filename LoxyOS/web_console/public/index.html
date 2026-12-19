@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loxy OS — Web Konsolu ve Sanal Telefon</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="studio-container">
+        <!-- Sol Kontrol ve Bilgi Paneli -->
+        <aside class="control-panel">
+            <div class="brand-badge">
+                <div class="crystal-icon">✦</div>
+                <div>
+                    <h2>LOXY OS</h2>
+                    <span class="subtitle">Android 17 Baklava • Web Kontrolcüsü</span>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>SİSTEM İŞLEMLERİ</h3>
+                <div class="button-grid">
+                    <button id="btn-reboot" class="action-btn primary">
+                        <span class="icon">🔄</span>
+                        <div class="btn-text">
+                            <strong>Yeniden Başlat (Reboot)</strong>
+                            <small>60 FPS Loxy Kristal Açılışı</small>
+                        </div>
+                    </button>
+                    <button id="btn-power" class="action-btn">
+                        <span class="icon">⏻</span>
+                        <div class="btn-text">
+                            <strong>Güç Tuşu (Power)</strong>
+                            <small>Ekranı Aç / Kapat</small>
+                        </div>
+                    </button>
+                    <button id="btn-dark" class="action-btn">
+                        <span class="icon">🌙</span>
+                        <div class="btn-text">
+                            <strong>Koyu / Açık Tema</strong>
+                            <small>One UI Saf OLED Siyahı</small>
+                        </div>
+                    </button>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>UYGULAMA BAŞLATICI</h3>
+                <div class="app-launcher-grid">
+                    <button class="app-shortcut-btn" onclick="launchApp('camera')">
+                        <span class="app-ico">📷</span>
+                        <span>Kamera</span>
+                    </button>
+                    <button class="app-shortcut-btn" onclick="launchApp('calendar')">
+                        <span class="app-ico">📅</span>
+                        <span>Takvim</span>
+                    </button>
+                    <button class="app-shortcut-btn" onclick="launchApp('settings')">
+                        <span class="app-ico">⚙️</span>
+                        <span>Ayarlar</span>
+                    </button>
+                    <button class="app-shortcut-btn" onclick="launchApp('browser')">
+                        <span class="app-ico">🌐</span>
+                        <span>Tarayıcı</span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="panel-section">
+                <h3>DONANIM BİLGİSİ</h3>
+                <div class="info-list">
+                    <div class="info-item"><span>Cihaz:</span> <strong>Loxy Flagship Phone</strong></div>
+                    <div class="info-item"><span>Ekran:</span> <strong>1080 × 2424 (OLED 120Hz)</strong></div>
+                    <div class="info-item"><span>Çekirdek:</span> <strong>Loxy Core (Android 17 API 36)</strong></div>
+                    <div class="info-item"><span>Bootanim:</span> <strong>60 FPS • 0.65s PBA</strong></div>
+                    <div class="info-item"><span>Köprü:</span> <strong id="bridge-status">Web Tabanlı Doğrudan</strong></div>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Telefon Cihazı Alanı -->
+        <main class="phone-stage">
+            <div class="phone-casing" id="phone-casing">
+                <!-- Yan Donanım Tuşları -->
+                <div class="hardware-button hw-power" id="hw-power" title="Güç Tuşu"></div>
+                <div class="hardware-button hw-vol-up" id="hw-vol-up" title="Ses Arttır"></div>
+                <div class="hardware-button hw-vol-down" id="hw-vol-down" title="Ses Azalt"></div>
+
+                <!-- Ekran Çerçevesi -->
+                <div class="phone-bezel">
+                    <!-- Ön Kamera Deliği -->
+                    <div class="punch-hole"></div>
+
+                    <!-- Ekran İçeriği -->
+                    <div class="screen" id="screen">
+                        <!-- Boot Animasyonu Katmanı -->
+                        <div class="screen-layer boot-layer active" id="boot-layer">
+                            <div class="boot-canvas-container">
+                                <canvas id="boot-canvas" width="720" height="1600"></canvas>
+                            </div>
+                            <div class="boot-status-text" id="boot-status-text">LOXY OS BAŞLATILIYOR...</div>
+                        </div>
+
+                        <!-- Kilit Ekranı Katmanı -->
+                        <div class="screen-layer lock-layer" id="lock-layer">
+                            <div class="status-bar">
+                                <span class="sb-time" id="sb-time-lock">12:00</span>
+                                <div class="sb-icons">
+                                    <span>5G</span>
+                                    <span>●●●</span>
+                                    <span>100% ⚡</span>
+                                </div>
+                            </div>
+                            <div class="lock-clock-widget">
+                                <div class="big-time" id="lock-big-time">12:00</div>
+                                <div class="lock-date" id="lock-date">12 Ekim Pazartesi</div>
+                            </div>
+                            <div class="swipe-hint">
+                                <div class="swipe-arrow">▲</div>
+                                <span>Kilidi açmak için yukarı kaydırın</span>
+                            </div>
+                        </div>
+
+                        <!-- Ana Ekran Katmanı -->
+                        <div class="screen-layer home-layer" id="home-layer">
+                            <div class="status-bar">
+                                <span class="sb-time" id="sb-time-home">12:00</span>
+                                <div class="sb-icons">
+                                    <span>5G</span>
+                                    <span>📶</span>
+                                    <span>100% ⚡</span>
+                                </div>
+                            </div>
+
+                            <div class="home-widget-area">
+                                <div class="crystal-clock-card">
+                                    <div class="card-time" id="card-time">12:00</div>
+                                    <div class="card-date" id="card-date">Loxy OS • 22°C Güneşli</div>
+                                </div>
+                            </div>
+
+                            <div class="app-grid">
+                                <div class="app-item" onclick="launchApp('camera')">
+                                    <div class="app-icon camera-icon">📷</div>
+                                    <span>Kamera</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('calendar')">
+                                    <div class="app-icon calendar-icon">📅</div>
+                                    <span>Takvim</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('settings')">
+                                    <div class="app-icon settings-icon">⚙️</div>
+                                    <span>Ayarlar</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('gallery')">
+                                    <div class="app-icon gallery-icon">🖼️</div>
+                                    <span>Galeri</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('browser')">
+                                    <div class="app-icon browser-icon">🌐</div>
+                                    <span>Tarayıcı</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('notes')">
+                                    <div class="app-icon notes-icon">📝</div>
+                                    <span>Notlar</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('music')">
+                                    <div class="app-icon music-icon">🎵</div>
+                                    <span>Müzik</span>
+                                </div>
+                                <div class="app-item" onclick="launchApp('terminal')">
+                                    <div class="app-icon terminal-icon">💻</div>
+                                    <span>Terminal</span>
+                                </div>
+                            </div>
+
+                            <div class="dock-bar">
+                                <div class="app-item" onclick="launchApp('phone')">
+                                    <div class="app-icon phone-icon">📞</div>
+                                </div>
+                                <div class="app-item" onclick="launchApp('messages')">
+                                    <div class="app-icon msg-icon">💬</div>
+                                </div>
+                                <div class="app-item" onclick="launchApp('browser')">
+                                    <div class="app-icon browser-icon">🌐</div>
+                                </div>
+                                <div class="app-item" onclick="launchApp('camera')">
+                                    <div class="app-icon camera-icon">📷</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Açık Uygulama Katmanı -->
+                        <div class="screen-layer app-view-layer" id="app-view-layer">
+                            <div class="app-view-header">
+                                <button class="app-back-btn" onclick="closeApp()">‹</button>
+                                <span id="app-view-title">Uygulama</span>
+                                <div></div>
+                            </div>
+                            <div class="app-view-body" id="app-view-body">
+                                <!-- Dinamik uygulama içeriği -->
+                            </div>
+                        </div>
+
+                        <!-- Ekran Altı Gezinme Çubuğu -->
+                        <div class="nav-bar" id="nav-bar">
+                            <div class="nav-btn" onclick="triggerBack()" title="Geri">◀</div>
+                            <div class="nav-btn" onclick="triggerHome()" title="Ana Ekran">●</div>
+                            <div class="nav-btn" onclick="triggerRecents()" title="Son Uygulamalar">■</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

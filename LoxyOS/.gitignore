@@ -1,0 +1,6 @@
+images/*.img
+*.img
+*.iso
+*.qcow2
+*.vhdx
+node_modules/
