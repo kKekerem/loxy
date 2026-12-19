@@ -1,6 +1,0 @@
-flag_value {
-  package: "android.permission.flags"
-  name: "location_permission_new_radio_buttons_enabled"
-  state: ENABLED
-  permission: READ_ONLY
-}

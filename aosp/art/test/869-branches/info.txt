@@ -1,1 +1,0 @@
-Regression test for the fast compiler and the handling of loops.

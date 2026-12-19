@@ -1,5 +1,0 @@
-name:  "RELEASE_RANGING_STACK"
-namespace:  "uwb"
-description:  "b/331206299: Flag to add new generic ranging API surface"
-workflow:  LAUNCH
-containers:  "system"

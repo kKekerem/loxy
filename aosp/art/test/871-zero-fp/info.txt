@@ -1,1 +1,0 @@
-Regression test for the fast compiler and the generation of register masks.

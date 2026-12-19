@@ -1,6 +1,0 @@
-flag_value {
-  package: "com.android.server.am"
-  name: "fgs_delegate_system_api"
-  state: ENABLED
-  permission: READ_ONLY
-}

@@ -1,1 +1,0 @@
-20bed87e52cdb74ce5f0965fe50f66811aeaca5a Loxy OS <uzem@klu.edu.tr> Thu Oct 15 17:02:11 2026 +0300 Loxy OS: UI, theme, materials and system customizations (2026-10-14)

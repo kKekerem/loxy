@@ -1,5 +1,0 @@
-name: "RELEASE_KERNEL_MUSTANG_VERSION"
-namespace: "pixel_kernel"
-description: "Specifies which LTS version of kernel is installed."
-workflow: PREBUILT
-containers: "vendor"

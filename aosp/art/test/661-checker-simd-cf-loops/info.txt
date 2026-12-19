@@ -1,1 +1,0 @@
-Functional tests on vectorization of loops with control flow.

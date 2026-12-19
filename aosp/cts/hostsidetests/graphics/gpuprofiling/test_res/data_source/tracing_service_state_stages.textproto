@@ -1,5 +1,0 @@
-data_sources {
-  ds_descriptor {
-    name: "gpu.renderstages"
-  }
-}

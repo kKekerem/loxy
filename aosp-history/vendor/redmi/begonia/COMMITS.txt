@@ -1,4 +1,0 @@
-ebd2d55f286909d7a5f211f709ef61aa33bb2d4f Android Developer <developer@aosp.local> Tue Nov 10 21:33:42 2026 +0300 begonia: blobs load the Loxy ABI shims (DT_NEEDED rewrites)
-7c05a825eb6834cc8db2259bf5356a1b815cd19d Android Developer <developer@aosp.local> Tue Nov 10 22:21:43 2026 +0300 begonia: MIUI vendor libraries the blobs need (widevine, keymaster attestation, Xiaomi HALs, light sensor)
-9a8e3a8c7745ccaea1bc5f10110225e2d2fa95ef Android Developer <developer@aosp.local> Wed Nov 11 11:25:13 2026 +0300 begonia: mtk-neuron loads libxs (DT_NEEDED libbase.so -> libxs.so)
-8ed41a9a598f8c4cd79e316d1f56947447b31d2d Android Developer <developer@aosp.local> Wed Nov 11 22:53:12 2026 +0300 begonia: rild libloxyril'i, Widevine libcshim'i yükler; vtservice çıkarıldı

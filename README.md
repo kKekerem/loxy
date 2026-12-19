@@ -6,7 +6,7 @@ LoxyOS is an independent Android ROM project based on AOSP Android 17. Developme
 
 This repository is the project hub. [LoxyOS](LoxyOS/) contains launch and development tools. [Loxy-HQ](Loxy-HQ/) contains design notes and development scripts. [kKekerem](https://github.com/kKekerem) maintains the project.
 
-The source tree is moving to separate Git repositories. Published components include [Launcher3](https://github.com/kKekerem/loxy-packages-apps-launcher3), [Calendar](https://github.com/kKekerem/loxy-packages-apps-calendar), [Dialer](https://github.com/kKekerem/loxy-packages-apps-dialer), [Messaging](https://github.com/kKekerem/loxy-packages-apps-messaging), and [LoxyCalendar](https://github.com/kKekerem/loxy-packages-apps-loxycalendar). Each repository exposes its source history on `android-17`.
+LoxyOS source is published one Git repository per modified AOSP component. The original partial upload is available in this repository's Git history. Published components include [Launcher3](https://github.com/kKekerem/loxy-packages-apps-launcher3), [Calendar](https://github.com/kKekerem/loxy-packages-apps-calendar), [Dialer](https://github.com/kKekerem/loxy-packages-apps-dialer), [Messaging](https://github.com/kKekerem/loxy-packages-apps-messaging), and [LoxyCalendar](https://github.com/kKekerem/loxy-packages-apps-loxycalendar). Each repository exposes its source history on `android-17`.
 
 The [manifest repository](https://github.com/kKekerem/loxyos) is being prepared to fetch Loxy components from GitHub and unchanged AOSP projects from Google. Synchronization has been tested on selected projects. The complete checkout, full build, and flashable release are pending.
 

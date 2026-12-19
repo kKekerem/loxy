@@ -1,3 +1,0 @@
-JNI_OnLoad called
-***** streaming test - wall clock *******
-Exception java.lang.reflect.InvocationTargetException

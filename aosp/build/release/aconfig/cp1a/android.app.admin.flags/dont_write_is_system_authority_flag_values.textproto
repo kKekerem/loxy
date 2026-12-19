@@ -1,6 +1,0 @@
-flag_value {
-  package: "android.app.admin.flags"
-  name: "dont_write_is_system_authority"
-  state: ENABLED
-  permission: READ_ONLY
-}

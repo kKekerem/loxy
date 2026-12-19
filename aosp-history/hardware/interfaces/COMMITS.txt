@@ -1,1 +1,0 @@
-df5e56ea5e7427266fad3fbc6c4f0bf60d9b167f Android Developer <developer@aosp.local> Wed Nov 11 08:06:49 2026 +0300 wifi: take an Android 11 vendor HAL table by name (ro.vendor.wifi.hal_fn_r)

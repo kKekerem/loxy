@@ -1,4 +1,0 @@
-name: "RELEASE_SOONG_ONLY_BLAZER"
-value {
-  bool_value: true
-}

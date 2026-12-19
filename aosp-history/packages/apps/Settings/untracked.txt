@@ -1,8 +1,0 @@
-res/xml/loxy_page_back_tap.xml
-res/xml/loxy_page_cove.xml
-src/com/android/settings/loxy/LoxyButtonPositionFragment.java
-src/com/android/settings/loxy/LoxyLockGallery.java
-src/com/android/settings/loxy/LoxyLockGalleryActivity.java
-src/com/android/settings/loxy/LoxyLockLivePreview.java
-src/com/android/settings/loxy/ltd/LoxySettingsGlass.java
-src/com/android/settings/loxy/ltd/LoxySliderLook.java

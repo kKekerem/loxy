@@ -1,3 +1,0 @@
-JNI_OnLoad in libarttest_external.cc called
-Java_Test_nativeMethodWithAnnotation
-passed

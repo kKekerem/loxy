@@ -1,3 +1,0 @@
-recovery_ui/include/recovery_ui/loxy_ui.h
-recovery_ui/loxy_device.cpp
-recovery_ui/loxy_ui.cpp

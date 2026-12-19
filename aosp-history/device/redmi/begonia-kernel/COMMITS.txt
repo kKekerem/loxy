@@ -1,1 +1,0 @@
-c642a68e4b909e5a1900a543c383ef0b36a880a5 Android Developer <developer@aosp.local> Wed Oct 28 11:19:48 2026 +0300 begonia-kernel: use the MIUI 12.5.8 kernel, dtb, dtbo and modules

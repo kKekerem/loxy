@@ -1,6 +1,0 @@
-flag_value {
-  package: "android.media.codec"
-  name: "agtm_metadata"
-  state: ENABLED
-  permission: READ_ONLY
-}

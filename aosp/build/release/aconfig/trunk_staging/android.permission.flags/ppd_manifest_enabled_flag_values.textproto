@@ -1,6 +1,0 @@
-flag_value {
-  package: "android.permission.flags"
-  name: "ppd_manifest_enabled"
-  state: ENABLED
-  permission: READ_WRITE
-}

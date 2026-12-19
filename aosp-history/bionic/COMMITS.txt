@@ -1,2 +1,0 @@
-35466416eae0ccc7d8965fc843d7d59ec76acbbc Android Developer <developer@aosp.local> Tue Nov 17 21:27:04 2026 +0300 posix_spawn: close_range olmayan çekirdekte CLOEXEC_DEFAULT çocuğu ölmesin (madde 134)
-5faa2fe43c8bca321e964abe6d8efcc4b0ecaa27 Android Developer <developer@aosp.local> Tue Nov 17 22:48:31 2026 +0300 posix_spawn: /proc/self/fd yardımcısı yığın sınırına sığıyor (madde 134b)
