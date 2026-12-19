@@ -1,0 +1,92 @@
+From f172fd47a319b0d7ec5076f4f76cf5ca9ac49d3f Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 13 Nov 2026 17:57:02 +0300
+Subject: [PATCH] =?UTF-8?q?D=C3=BCzenleyici=20=C3=B6nizlemesi:=20cam=20saa?=
+ =?UTF-8?q?t=20keskin=20duvar=20k=C3=A2=C4=9F=C4=B1d=C4=B1n=C4=B1=20k?=
+ =?UTF-8?q?=C4=B1rar?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 117: önizleme kilit ekranıyla aynı cam gövdeyi çizer. Duvar
+kâğıdının kendisi ClockBackdrop.sharp olarak LoxyClockFace'e gider.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I467527c3e491655941394a4187bcffd535bfde9a
+---
+ .../android/settings/loxy/LoxyCanvasEditorScreen.kt    |  1 +
+ src/com/android/settings/loxy/LoxyCanvasPainter.kt     |  3 +++
+ src/com/android/settings/loxy/LoxyCanvasView.kt        | 10 ++++++++--
+ 3 files changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/settings/loxy/LoxyCanvasEditorScreen.kt b/src/com/android/settings/loxy/LoxyCanvasEditorScreen.kt
+index 4629cb2..ee9a796 100644
+--- a/src/com/android/settings/loxy/LoxyCanvasEditorScreen.kt
++++ b/src/com/android/settings/loxy/LoxyCanvasEditorScreen.kt
+@@ -643,6 +643,7 @@ private fun TypeSample(type: String, backdrop: ClockBackdrop, modifier: Modifier
+         val box = RectF((size.width - w) / 2f, (size.height - h) / 2f, (size.width + w) / 2f,
+             (size.height + h) / 2f)
+         painter.blurredWallpaper = backdrop.blurred
++        painter.sharpWallpaper = backdrop.sharp
+         painter.lightWallpaper = backdrop.light
+         drawIntoCanvas { c ->
+             painter.drawSample(c.nativeCanvas, layout, "e1", box, System.currentTimeMillis(), 0L)
+diff --git a/src/com/android/settings/loxy/LoxyCanvasPainter.kt b/src/com/android/settings/loxy/LoxyCanvasPainter.kt
+index 34c04e0..89ec64f 100644
+--- a/src/com/android/settings/loxy/LoxyCanvasPainter.kt
++++ b/src/com/android/settings/loxy/LoxyCanvasPainter.kt
+@@ -289,6 +289,8 @@ internal class CanvasPainter(context: Context) {
+     var accent: Int = LoxyDesign.ACCENT_DEFAULT
+     /** The wallpaper scaled down and Kawase-blurred, for the glass clock. */
+     var blurredWallpaper: Bitmap? = null
++    /** The wallpaper (centre-cropped to the screen) the glass body bends (item 117). */
++    var sharpWallpaper: Bitmap? = null
+     /** The wallpaper supports dark text (WallpaperColors): dark veil and ink. */
+     var lightWallpaper = false
+ 
+@@ -658,6 +660,7 @@ internal class CanvasPainter(context: Context) {
+         clockEnv.doze = if (aod) 1f else 0f
+         clockEnv.system24 = DateFormat.is24HourFormat(appContext)
+         clockEnv.blurredWallpaper = blurredWallpaper
++        clockEnv.sharpWallpaper = sharpWallpaper
+         clockEnv.lightWallpaper = lightWallpaper
+         clockEnv.screenW = screen[0]
+         clockEnv.screenH = screen[1]
+diff --git a/src/com/android/settings/loxy/LoxyCanvasView.kt b/src/com/android/settings/loxy/LoxyCanvasView.kt
+index ebd79f7..d07b570 100644
+--- a/src/com/android/settings/loxy/LoxyCanvasView.kt
++++ b/src/com/android/settings/loxy/LoxyCanvasView.kt
+@@ -544,7 +544,12 @@ internal class CanvasController(private val model: LoxyCanvasEditorModel) {
+ }
+ 
+ /** The blurred wallpaper the glass clock samples, and whether the wallpaper is light. */
+-internal class ClockBackdrop(val blurred: Bitmap?, val light: Boolean)
++internal class ClockBackdrop(
++    val blurred: Bitmap?,
++    val light: Boolean,
++    /** The wallpaper itself: the glass body bends it (item 117). */
++    val sharp: Bitmap? = null,
++)
+ 
+ /**
+  * [wallpaper] scaled down 8x and blurred with the dual Kawase blur (LoxyGlassShader), off the
+@@ -580,7 +585,7 @@ private fun makeClockBackdrop(context: Context, wallpaper: Bitmap?): ClockBackdr
+     } catch (e: RuntimeException) {
+         null
+     }
+-    return ClockBackdrop(blurred, light)
++    return ClockBackdrop(blurred, light, wallpaper)
+ }
+ 
+ /** The lock screen wallpaper, loaded once off the main thread. */
+@@ -687,6 +692,7 @@ internal fun LoxyCanvasView(
+         val spots = ArrayList<IconSpot>()
+         val now = System.currentTimeMillis()
+         painter.blurredWallpaper = backdrop.blurred
++        painter.sharpWallpaper = backdrop.sharp
+         painter.lightWallpaper = backdrop.light
+         drawIntoCanvas { c ->
+             painter.draw(
+-- 
+2.43.0
+

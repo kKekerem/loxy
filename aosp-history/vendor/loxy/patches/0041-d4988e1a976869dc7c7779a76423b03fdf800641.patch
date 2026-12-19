@@ -1,0 +1,46 @@
+From d4988e1a976869dc7c7779a76423b03fdf800641 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 22:54:03 +0300
+Subject: [PATCH] LoxyMaterial: glass intensity scales every glass surface
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+loxy_glass_liquid (Cam yoğunluğu) only reached the icon renderer; now the
+blur and tint of every glass material scale with it (70 = as set).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java b/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java
+index 8bae14f..b4e6834 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java
+@@ -95,6 +95,9 @@ public final class LoxyMaterial {
+      * Resolve a surface into concrete render values. The quality tier written by
+      * the adaptive governor downgrades glass gracefully on slow GPUs.
+      */
++    /** loxy_glass_liquid value at which blur and tint are used exactly as set. */
++    private static final int LIQUID_AS_SET = 70;
++
+     public static Spec resolve(ContentResolver cr, String surface, float density) {
+         int m = get(cr, surface);
+         int tier = LoxyKeys.getInt(cr, LoxyKeys.QUALITY_TIER, 0);
+@@ -102,6 +105,12 @@ public final class LoxyMaterial {
+         int tint = LoxyKeys.getInt(cr, LoxyKeys.GLASS_TINT_ALPHA, 45);
+         int translucent = LoxyKeys.getInt(cr, LoxyKeys.TRANSLUCENT_ALPHA, 72);
+         if (m == GLASS) {
++            // "Cam yoğunluğu" (loxy_glass_liquid, 70 = as set): scales the frost of every glass
++            // surface, blur and tint together.
++            float k = Math.max(0f, Math.min(100, LoxyKeys.getInt(cr, LoxyKeys.GLASS_LIQUID,
++                    LIQUID_AS_SET))) / (float) LIQUID_AS_SET;
++            blurDp = Math.max(1, Math.round(blurDp * k));
++            tint = Math.round(Math.min(100f, tint * k));
+             if (tier >= 3) {
+                 return new Spec(OPAQUE, 255, 0, false);
+             } else if (tier == 2) {
+-- 
+2.43.0
+

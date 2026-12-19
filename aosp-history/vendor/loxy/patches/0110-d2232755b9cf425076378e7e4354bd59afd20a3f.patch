@@ -1,0 +1,48 @@
+From d2232755b9cf425076378e7e4354bd59afd20a3f Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 3 Dec 2026 17:35:25 +0300
+Subject: [PATCH] =?UTF-8?q?148:=20=C5=9Farj=20enerjisi=20alttan,=20elle=20?=
+ =?UTF-8?q?yeniden=20=C3=A7izildi=20(AGSL=20enerji=20alan=C4=B1,=20izli=20?=
+ =?UTF-8?q?k=C4=B1v=C4=B1lc=C4=B1mlar,=20cam=20pil)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+144 notch varsayılanı geri alındı: varsayılan energy; AOSP şarj yazısı Loxy efekti açıkken gizli;
+Yalnız çentik (ada) seçenek olarak kaldı.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java           | 2 +-
+ packages/LoxyServices/src/com/loxy/services/FirstBoot.java | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+index de03346..e3d1ae3 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+@@ -69,7 +69,7 @@ public final class LoxyKeys {
+     public static final String LED_MATRIX_FLICKER = "loxy_led_flicker";   // 0/1
+ 
+     // ---------------------------------------------------------------- charging & biometrics
+-    public static final String CHARGE_ANIM = "loxy_charge_anim"; // notch (default)|energy|capsule|crystal|liquid|wave|rings|bolt|off
++    public static final String CHARGE_ANIM = "loxy_charge_anim"; // energy (default)|notch (island only)|capsule|crystal|liquid|wave|rings|bolt|off
+     public static final String CHARGE_ENERGY_HEIGHT = "loxy_charge_height"; // 0..100 % of screen
+     public static final String FP_ANIM = "loxy_fp_anim";
+     public static final String UNLOCK_ANIM = "loxy_unlock_anim";          // zoom|slide
+diff --git a/packages/LoxyServices/src/com/loxy/services/FirstBoot.java b/packages/LoxyServices/src/com/loxy/services/FirstBoot.java
+index 1784452..ebc22ad 100644
+--- a/packages/LoxyServices/src/com/loxy/services/FirstBoot.java
++++ b/packages/LoxyServices/src/com/loxy/services/FirstBoot.java
+@@ -73,7 +73,7 @@ final class FirstBoot {
+         putIfMissing(cr, LoxyKeys.ROOT_ENABLED, "0");
+         putIfMissing(cr, LoxyKeys.ROOT_AUTOGRANT, "0");
+         putIfMissing(cr, LoxyKeys.FP_ANIM, "pressure_ripple");
+-        putIfMissing(cr, LoxyKeys.CHARGE_ANIM, "notch");   // item 144
++        putIfMissing(cr, LoxyKeys.CHARGE_ANIM, "energy");
+         putIfMissing(cr, LoxyKeys.PBA_MS, "500");
+         putIfMissing(cr, LoxyKeys.BOOT_FLOW, "stable");
+         putIfMissing(cr, LoxyKeys.QUALITY_MODE, "auto");
+-- 
+2.43.0
+

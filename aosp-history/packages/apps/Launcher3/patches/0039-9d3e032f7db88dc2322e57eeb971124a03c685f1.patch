@@ -1,0 +1,96 @@
+From 9d3e032f7db88dc2322e57eeb971124a03c685f1 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 23:30:37 +0300
+Subject: [PATCH] =?UTF-8?q?Kapan=C4=B1=C5=9F=20ba=C5=9F=C4=B1:=20pencere?=
+ =?UTF-8?q?=20tam=20ekrandan=20parma=C4=9Fa=20yayla=20yeti=C5=9Fir,=20tek?=
+ =?UTF-8?q?=20karede=20s=C4=B1=C3=A7ramaz?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Son uygulamalar animasyonu dokunuştan ~100 ms sonra başlıyor; hızlı çekişte
+parmak o ana kadar epey ilerlemiş oluyor, ilk karede pencere tam ekrandan
+yarı boya sıçrıyordu (lt_b18, madde 96). Devredilecek açılış yoksa jest tam
+ekran kareyi artık olarak alıyor, devir yayı pencereyi parmağa yetiştiriyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: If5dd2db74afaedfc0193655c6f43865a4be3fb26
+---
+ .../launcher3/loxy/LoxyLaunchHandoff.java     | 18 +++++++++++++
+ .../android/quickstep/AbsSwipeUpHandler.java  | 26 +++++++++++++++++++
+ 2 files changed, 44 insertions(+)
+
+diff --git a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+index b2d4f4f..5705b9c 100644
+--- a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
++++ b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+@@ -283,6 +283,24 @@ public final class LoxyLaunchHandoff {
+         return r;
+     }
+ 
++    /**
++     * Start of a swipe with no launch to hand over: the window at full screen
++     * ({@code screenBounds}, on-screen corner {@code radius}). The recents animation starts
++     * ~100 ms after the touch; a quick flick has moved far by then and its first frame jumped
++     * from full screen to half size (item 96, 12 Nov). The hand-off spring now catches the
++     * window up with the finger.
++     */
++    @NonNull
++    public static Residual fullScreen(@NonNull Context context, int taskId,
++            @NonNull Rect screenBounds, float radius) {
++        RectF screen = new RectF(screenBounds);
++        RectF crop = new RectF(0f, 0f, screenBounds.width(), screenBounds.height());
++        Residual r = new Residual(taskId, crop, screen, radius, 1f);
++        r.mOmega = omega(context);
++        Log.d(TAG, "gesture start of task " + taskId + " from full screen");
++        return r;
++    }
++
+     /** The frozen launch frame and the spring that hands it over to the gesture. */
+     public static final class Residual {
+         private final int mTaskId;
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index e86b5d6..576cb55 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -1293,11 +1293,37 @@ public abstract class AbsSwipeUpHandler<
+         return true;
+     }
+ 
++    /** Below this the finger has hardly moved when the recents animation starts: no catch-up. */
++    private static final float LOXY_CATCH_UP_MIN_SHIFT = 0.03f;
++
++    /**
++     * Item 96: a fresh swipe from a full screen app whose finger is already well ahead when the
++     * recents animation starts; the window starts at full screen and springs after the finger.
++     */
++    @Nullable
++    private com.android.launcher3.loxy.LoxyLaunchHandoff.Residual loxyFullScreenStart() {
++        if (mContinuingLastGesture || mGestureState.getEndTarget() != null
++                || mRecentsAnimationTargets == null
++                || mCurrentShift.value < LOXY_CATCH_UP_MIN_SHIFT) {
++            return null;
++        }
++        RemoteAnimationTarget app =
++                mRecentsAnimationTargets.findTask(mGestureState.getTopRunningTaskId());
++        if (app == null || app.screenSpaceBounds == null || app.screenSpaceBounds.isEmpty()) {
++            return null;
++        }
++        return com.android.launcher3.loxy.LoxyLaunchHandoff.fullScreen(mContext,
++                mGestureState.getTopRunningTaskId(), app.screenSpaceBounds,
++                com.android.systemui.shared.system.QuickStepContract.getWindowCornerRadius(
++                        mContext));
++    }
++
+     private void loxyTakeLaunchHandoff() {
+         if (mRemoteTargetHandles == null || mRemoteTargetHandles.length != 1) return;
+         com.android.launcher3.loxy.LoxyLaunchHandoff.Residual residual =
+                 com.android.launcher3.loxy.LoxyLaunchHandoff.take(
+                         mContext, mGestureState.getTopRunningTaskId());
++        if (residual == null) residual = loxyFullScreenStart();
+         if (residual == null) return;
+         mRemoteTargetHandles[0].getTaskViewSimulator().setLoxyLaunchResidual(residual);
+         Choreographer.getInstance().removeFrameCallback(mLoxyHandoffFrame);
+-- 
+2.43.0
+

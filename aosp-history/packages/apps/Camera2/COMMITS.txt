@@ -1,0 +1,2 @@
+27adc804fcefbaa55bc156771c401a8b8ae9ff06 Loxy OS <loxy@localhost> Wed Oct 21 02:59:40 2026 +0300 Camera2: Material device default theme for camera settings
+c7db5980d166c24961f73db767c77b9a4bc7cc3f Loxy OS <loxy@localhost> Wed Oct 21 03:00:06 2026 +0300 Camera2: apply the settings theme on v21+ too

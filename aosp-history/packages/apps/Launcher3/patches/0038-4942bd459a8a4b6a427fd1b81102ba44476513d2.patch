@@ -1,0 +1,94 @@
+From 4942bd459a8a4b6a427fd1b81102ba44476513d2 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 22:34:29 +0300
+Subject: [PATCH] =?UTF-8?q?Cam=20simge=20e=C4=9Fimi:=20telefon=20dururken?=
+ =?UTF-8?q?=20ana=20ekran=20s=C3=BCrekli=20yeniden=20=C3=A7izilmesin?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+İvmeölçer gürültüsü eğim yaylarının hedefini her örnekte ~0,02 oynatıyordu;
+yay 0,001 e oturmadan durmadığı için hiç oturmuyor, ana ekran görünürken
+launcher 60 fps çiziyordu (24 snde 1329 kare, RenderThread dequeueBuffer da
+ortalama 11 ms). Uygulama açılış karelerini geciktiriyordu (launch17 izi).
+Ölçüm yumuşatılıyor, 0,04 ten (~0,3 px) küçük hedef değişimi yayları
+oynatmıyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ibc56aae90bc020c3bd754df49e6a8bd2e4a76b1a
+---
+ .../loxy/LoxyLayeredIconDrawable.java         | 46 +++++++++++++++----
+ 1 file changed, 38 insertions(+), 8 deletions(-)
+
+diff --git a/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java b/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+index e79eef1..9763c57 100644
+--- a/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
++++ b/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+@@ -66,6 +66,15 @@ public final class LoxyLayeredIconDrawable {
+     private static final float[] TILT_SPRING = {220f, 0.78f};
+     /** Foreground travel at full tilt, share of the content size. */
+     private static final float TILT_TRAVEL = 0.05f;
++    /**
++     * Smallest tilt change that moves the springs (0.04 = ~0.3 px of travel on a home icon).
++     * Accelerometer noise moved the target ~0.02 every sample, so the springs never settled and
++     * the home screen redrew at 60 fps whenever it was visible; the launcher RenderThread then
++     * waited 11 ms per frame for a buffer and app launch frames came late (12 Nov, 17th build).
++     */
++    private static final float TILT_DEADBAND = 0.04f;
++    /** Low pass of the accelerometer before the dead band (share of each new sample). */
++    private static final float TILT_SMOOTHING = 0.3f;
+     /** Light rotation at full tilt (radians). */
+     private static final float TILT_SHIMMER = 0.55f;
+ 
+@@ -443,19 +452,40 @@ public final class LoxyLayeredIconDrawable {
+ 
+         @Override
+         public void onSensorChanged(SensorEvent event) {
+-            float gx = event.values[0] / SensorManager.GRAVITY_EARTH;
+-            float gy = event.values[1] / SensorManager.GRAVITY_EARTH;
++            float rx = event.values[0] / SensorManager.GRAVITY_EARTH;
++            float ry = event.values[1] / SensorManager.GRAVITY_EARTH;
+             if (Float.isNaN(mBaseX)) {
+-                mBaseX = gx;
+-                mBaseY = gy;
++                mBaseX = rx;
++                mBaseY = ry;
++                mGx = rx;
++                mGy = ry;
++                mTargetX = 0f;
++                mTargetY = 0f;
+             }
++            mGx += (rx - mGx) * TILT_SMOOTHING;
++            mGy += (ry - mGy) * TILT_SMOOTHING;
+             // The rest pose follows slowly, so any holding angle settles back to the centre.
+-            mBaseX += (gx - mBaseX) * 0.02f;
+-            mBaseY += (gy - mBaseY) * 0.02f;
+-            mTiltX.animateTo(clamp((mBaseX - gx) * 2.5f));
+-            mTiltY.animateTo(clamp((gy - mBaseY) * 2.5f));
++            mBaseX += (mGx - mBaseX) * 0.02f;
++            mBaseY += (mGy - mBaseY) * 0.02f;
++            float tx = clamp((mBaseX - mGx) * 2.5f);
++            float ty = clamp((mGy - mBaseY) * 2.5f);
++            // Only a visible change moves the springs; they settle and the icons stop redrawing.
++            if (Math.abs(tx - mTargetX) >= TILT_DEADBAND) {
++                mTargetX = Math.abs(tx) < TILT_DEADBAND ? 0f : tx;
++                mTiltX.animateTo(mTargetX);
++            }
++            if (Math.abs(ty - mTargetY) >= TILT_DEADBAND) {
++                mTargetY = Math.abs(ty) < TILT_DEADBAND ? 0f : ty;
++                mTiltY.animateTo(mTargetY);
++            }
+         }
+ 
++        /** Smoothed gravity and the last spring targets (dead band reference). */
++        private float mGx;
++        private float mGy;
++        private float mTargetX;
++        private float mTargetY;
++
+         @Override
+         public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+ 
+-- 
+2.43.0
+

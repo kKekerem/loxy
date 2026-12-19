@@ -1,0 +1,24 @@
+From 8e4d518631f59ae52c87abbe90ca09a49e1ced5f Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 21:58:23 +0300
+Subject: [PATCH] begonia: YouTube
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ loxy_begonia.mk | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/loxy_begonia.mk b/loxy_begonia.mk
+index f36cb37..9e10b98 100644
+--- a/loxy_begonia.mk
++++ b/loxy_begonia.mk
+@@ -48,3 +48,6 @@ PRODUCT_ENABLE_UFFD_GC := false
+ # GApps (MindTheGapps arm64; no Google SetupWizard, LoxySetup provisions the device).
+ $(call inherit-product-if-exists, vendor/gapps/arm64/arm64-vendor.mk)
+ PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := ext4
++
++# YouTube (arm64 build of Google's Play image; vendor/loxy/prebuilt/google/arm64).
++PRODUCT_PACKAGES += GoogleYouTube
+-- 
+2.43.0
+

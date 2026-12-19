@@ -1,0 +1,123 @@
+From 87a60c540c2eb42090ec5b63af3ab6272ad38971 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 16:56:57 +0300
+Subject: [PATCH] Loxy UI: stock M3 filter chips, lighter preview assets
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ib7ffcbe31a87148af4adfdd54f837099e0a5ffd2
+---
+ res/layout/loxy_filter_chip.xml                  |  8 ++++++++
+ .../settings/loxy/LoxyActivityLogFragment.java   |  3 ++-
+ .../settings/loxy/LoxyColorRolePreference.java   |  4 +++-
+ .../android/settings/loxy/LoxyIconAssets.java    | 16 +++++++++-------
+ .../android/settings/loxy/LoxyPreviewView.java   |  2 +-
+ 5 files changed, 23 insertions(+), 10 deletions(-)
+ create mode 100644 res/layout/loxy_filter_chip.xml
+
+diff --git a/res/layout/loxy_filter_chip.xml b/res/layout/loxy_filter_chip.xml
+new file mode 100644
+index 0000000..13daafa
+--- /dev/null
++++ b/res/layout/loxy_filter_chip.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Loxy OS: the stock Material 3 filter chip (Loxy UI log filters, icon colour roles).
++     Inflated with a Theme.Material3 context. -->
++<com.google.android.material.chip.Chip
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    style="@style/Widget.Material3.Chip.Filter"
++    android:layout_width="wrap_content"
++    android:layout_height="wrap_content" />
+diff --git a/src/com/android/settings/loxy/LoxyActivityLogFragment.java b/src/com/android/settings/loxy/LoxyActivityLogFragment.java
+index 26e2b26..6e6ca3e 100644
+--- a/src/com/android/settings/loxy/LoxyActivityLogFragment.java
++++ b/src/com/android/settings/loxy/LoxyActivityLogFragment.java
+@@ -295,7 +295,8 @@ public class LoxyActivityLogFragment extends SettingsPreferenceFragment {
+                     R.string.loxy_gl_log_chip_settings};
+             for (int i = 0; i < values.length; i++) {
+                 final String v = values[i];
+-                Chip c = new Chip(m3);
++                Chip c = (Chip) android.view.LayoutInflater.from(m3).inflate(
++                        R.layout.loxy_filter_chip, group, false);
+                 c.setId(View.generateViewId());
+                 c.setText(names[i]);
+                 c.setCheckable(true);
+diff --git a/src/com/android/settings/loxy/LoxyColorRolePreference.java b/src/com/android/settings/loxy/LoxyColorRolePreference.java
+index afb5e16..0b69c38 100644
+--- a/src/com/android/settings/loxy/LoxyColorRolePreference.java
++++ b/src/com/android/settings/loxy/LoxyColorRolePreference.java
+@@ -198,7 +198,9 @@ public class LoxyColorRolePreference extends Preference {
+     }
+ 
+     private static Chip chip(Context m3, String text, int color, String role) {
+-        Chip c = new Chip(m3);
++        // The stock Material 3 filter chip (style in res/layout/loxy_filter_chip.xml).
++        Chip c = (Chip) android.view.LayoutInflater.from(m3).inflate(R.layout.loxy_filter_chip,
++                null, false);
+         c.setText(text);
+         c.setTag(role);
+         c.setCheckable(true);
+diff --git a/src/com/android/settings/loxy/LoxyIconAssets.java b/src/com/android/settings/loxy/LoxyIconAssets.java
+index b237af7..d6b786b 100644
+--- a/src/com/android/settings/loxy/LoxyIconAssets.java
++++ b/src/com/android/settings/loxy/LoxyIconAssets.java
+@@ -65,8 +65,8 @@ final class LoxyIconAssets {
+     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+ 
+     private static Bitmap sBlurSrc;
+-    private static Bitmap sBlur;
+-    private static int sBlurPasses;
++    /** One blurred copy per pass count (1..5), made on first use. */
++    private static final Bitmap[] sBlur = new Bitmap[6];
+ 
+     /** The loaded icons (empty until ready, never null). */
+     static List<Icon> icons() {
+@@ -100,7 +100,11 @@ final class LoxyIconAssets {
+         if (src == null) return null;
+         int passes = 1 + Math.round(Math.max(0, Math.min(100, frost)) / 100f * 4f);
+         synchronized (LOCK) {
+-            if (sBlur != null && sBlurSrc == src && sBlurPasses == passes) return sBlur;
++            if (sBlurSrc != src) {
++                java.util.Arrays.fill(sBlur, null);
++                sBlurSrc = src;
++            }
++            if (sBlur[passes] != null) return sBlur[passes];
+             Bitmap b = src;
+             List<int[]> sizes = new ArrayList<>();
+             for (int i = 0; i < passes; i++) {
+@@ -111,9 +115,7 @@ final class LoxyIconAssets {
+             for (int i = sizes.size() - 1; i >= 0; i--) {
+                 b = Bitmap.createScaledBitmap(b, sizes.get(i)[0], sizes.get(i)[1], true);
+             }
+-            sBlurSrc = src;
+-            sBlur = b;
+-            sBlurPasses = passes;
++            sBlur[passes] = b;
+             return b;
+         }
+     }
+@@ -134,7 +136,7 @@ final class LoxyIconAssets {
+             sLoading = true;
+         }
+         final Context app = context.getApplicationContext();
+-        final int px = Math.round(72 * app.getResources().getDisplayMetrics().density);
++        final int px = Math.round(64 * app.getResources().getDisplayMetrics().density);
+         new Thread(() -> {
+             List<Icon> icons = load(app, px);
+             applyPack(app, pack, icons, px);
+diff --git a/src/com/android/settings/loxy/LoxyPreviewView.java b/src/com/android/settings/loxy/LoxyPreviewView.java
+index 9f635c9..47682f4 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewView.java
++++ b/src/com/android/settings/loxy/LoxyPreviewView.java
+@@ -338,7 +338,7 @@ public class LoxyPreviewView extends View {
+         mQualityTier = LoxyKeys.getInt(cr, LoxyKeys.QUALITY_TIER, 1);
+ 
+         mLiquid = num(cr, LoxyKeys.GLASS_LIQUID, 70);
+-        if (mScenes != null) {
++        if (mScenes != null && LoxyScenes.handles(mPage)) {
+             mScenes.refresh(mStaged, mAccent, mCard, mOnSurface, mThemeIdx);
+             LoxyIconAssets.ensure(getContext(), mAssetsListener);
+         }
+-- 
+2.43.0
+

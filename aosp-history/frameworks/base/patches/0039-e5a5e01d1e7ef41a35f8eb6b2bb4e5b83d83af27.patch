@@ -1,0 +1,39 @@
+From e5a5e01d1e7ef41a35f8eb6b2bb4e5b83d83af27 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 08:49:55 +0300
+Subject: [PATCH] =?UTF-8?q?SystemUI:=20h=C4=B1zl=C4=B1=20ayarlarda=20s?=
+ =?UTF-8?q?=C3=BCr=C3=BCm=20numaras=C4=B1=20yok=20(Madde=2054)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I3c0ba493fe6e58c0e7ae9251b79866cb42100ba7
+---
+ .../android/systemui/development/ui/compose/BuildNumber.kt  | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/development/ui/compose/BuildNumber.kt b/packages/SystemUI/src/com/android/systemui/development/ui/compose/BuildNumber.kt
+index e5213fa6a..d130e6a90 100644
+--- a/packages/SystemUI/src/com/android/systemui/development/ui/compose/BuildNumber.kt
++++ b/packages/SystemUI/src/com/android/systemui/development/ui/compose/BuildNumber.kt
+@@ -57,7 +57,8 @@ fun BuildNumber(
+     modifier: Modifier,
+     textColor: Color = MaterialTheme.colorScheme.onSurface,
+ ) {
+-    val buildNumber = viewModel.buildNumber
++    // Loxy (constitution Madde 54): no version or build strings on any UI surface.
++    val buildNumber = if (LOXY_HIDE_BUILD_NUMBER) null else viewModel.buildNumber
+ 
+     if (buildNumber != null) {
+         val haptics = LocalHapticFeedback.current
+@@ -97,3 +98,6 @@ fun BuildNumber(
+         Spacer(modifier)
+     }
+ }
++
++/** Loxy: the quick settings footer shows no build number (Madde 54). */
++private const val LOXY_HIDE_BUILD_NUMBER = true
+-- 
+2.43.0
+

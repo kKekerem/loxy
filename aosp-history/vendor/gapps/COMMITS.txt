@@ -1,0 +1,3 @@
+80a2d81fda195287ed1627ab7ef8c5ca2e9e4905 Loxy OS <loxy@localhost> Tue Oct 20 22:15:27 2026 +0300 Loxy: drop Google SetupWizard on x86_64
+b27ead34b74a8ed45c2cef283dbc9021478e508c Loxy OS <loxy@localhost> Thu Oct 22 21:49:43 2026 +0300 Loxy: gapps build fixes for the emulator (page size, overlay namespace)
+3062ae98956b0f8fc2bc8cbfc050d24b7c607675 Android Developer <developer@aosp.local> Tue Nov 10 21:33:43 2026 +0300 gapps: no Google SetupWizard on arm64 (LoxySetup provisions)

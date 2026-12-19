@@ -1,0 +1,217 @@
+From 93f84d0e26d5c034ad9da1b26f904a7c40023cd8 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 21:26:32 +0300
+Subject: [PATCH] =?UTF-8?q?Kapan=C4=B1=C5=9F=20s=C4=B1ras=C4=B1nda=20dokun?=
+ =?UTF-8?q?ulan=20uygulama=20kapan=C4=B1=C5=9F=20bitince=20a=C3=A7=C4=B1l?=
+ =?UTF-8?q?=C4=B1r,=20animasyonu=20ezilmez?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Android 17 son uygulamalar geçişi başlarken launcherı resumed yapıyor;
+Launcher.startActivitySafely nin !hasBeenResumed() ertelemesi hiç devreye
+girmiyordu. Eve inerken dokunulan simge hemen açılıyor, son uygulamalar
+bitişi açılış animasyonunu eziyordu: kapanan pencere havada kayboluyor, yeni
+uygulama tek karede tam ekran geliyordu (17. derleme, fast_b17).
+Kaydırma işleyicisi açılışı eve bitene kadar tutuyor; iniş hızlanıyor,
+120 msde inmezse kapanış normal yoldan bitiriliyor ve yeni uygulama kesilen
+kareden açılıyor. Aynı uygulamaya dokununca geri uçma da artık resumed
+bayrağına bağlı değil.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I982b6e9daeccc524ef08b068aa121291b74db413
+---
+ .../launcher3/loxy/LoxyLaunchHandoff.java     | 32 +++++++++
+ .../uioverrides/QuickstepLauncher.java        | 20 +++++-
+ .../android/quickstep/AbsSwipeUpHandler.java  | 70 ++++++++++++++++---
+ 3 files changed, 109 insertions(+), 13 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+index 71b84e0..b2d4f4f 100644
+--- a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
++++ b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+@@ -168,6 +168,38 @@ public final class LoxyLaunchHandoff {
+         return r;
+     }
+ 
++    // Launch during a swipe home (UI thread). Android 17 resumes the launcher when the recents
++    // transition starts, so the !hasBeenResumed() deferral of Launcher#startActivitySafely never
++    // applied: an icon tapped during the landing launched at once, the recents finish clobbered
++    // it, the closing window vanished in the air and the tapped app jumped to full screen
++    // (12 Nov, 17th build). The swipe handler now holds the launch until it finished to home.
++    @Nullable private static Object sDeferOwner;
++    @Nullable private static Predicate<Runnable> sDefer;
++
++    public static void setLaunchDeferrer(@NonNull Object owner, @NonNull Predicate<Runnable> p) {
++        sDeferOwner = owner;
++        sDefer = p;
++    }
++
++    public static void clearLaunchDeferrer(@NonNull Object owner) {
++        if (sDeferOwner == owner) {
++            sDeferOwner = null;
++            sDefer = null;
++        }
++    }
++
++    /** True when the running swipe home took {@code launch}; it runs once that swipe finished. */
++    public static boolean tryDeferLaunch(@NonNull Runnable launch) {
++        Predicate<Runnable> p = sDefer;
++        if (p == null) return false;
++        try {
++            return p.test(launch);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "launch deferral failed, launching now", e);
++            return false;
++        }
++    }
++
+     /** The swipe handler of the running gesture decides about a tap on an app icon. */
+     public static void setReopenHandler(@NonNull Object owner, @NonNull Predicate<Intent> p) {
+         sReopenOwner = owner;
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 5573f17..50ea2c2 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -466,14 +466,28 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+ 
+     @Override
+     public RunnableList startActivitySafely(View v, Intent intent, ItemInfo item) {
+-        if (!hasBeenResumed()
+-                && com.android.launcher3.loxy.LoxyLaunchHandoff.tryReopen(intent)) {
+-            // Loxy: the app this swipe is closing was tapped again; its window flies back from
++        // Loxy: a swipe home may still be landing. Not hasBeenResumed(): Android 17 resumes the
++        // launcher at the start of the recents transition.
++        if (com.android.launcher3.loxy.LoxyLaunchHandoff.tryReopen(intent)) {
++            // The app this swipe is closing was tapped again; its window flies back from
+             // where it is instead of landing, finishing home and launching from the icon.
+             RunnableList done = new RunnableList();
+             done.executeAllAndDestroy();
+             return done;
+         }
++        RunnableList loxyDeferred = new RunnableList();
++        if (com.android.launcher3.loxy.LoxyLaunchHandoff.tryDeferLaunch(() -> {
++            // Another app: launched once the swipe has finished to home, so the recents finish
++            // does not clobber its launch animation.
++            RunnableList actual = startActivitySafely(v, intent, item);
++            if (actual != null) {
++                actual.add(loxyDeferred::executeAllAndDestroy);
++            } else {
++                loxyDeferred.executeAllAndDestroy();
++            }
++        })) {
++            return loxyDeferred;
++        }
+         PredictionRowView<?> predictionRowView =
+                 getAppsView().getFloatingHeaderView().findFixedRowByType(PredictionRowView.class);
+         // Pause the prediction row updates until the transition (if it exists) ends.
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index bb7ddb7..e86b5d6 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -737,6 +737,8 @@ public abstract class AbsSwipeUpHandler<
+                 mOnDeferredActivityLaunch);
+         com.android.launcher3.loxy.LoxyLaunchHandoff.setReopenHandler(this,
+                 this::loxyReopenFromClose);
++        com.android.launcher3.loxy.LoxyLaunchHandoff.setLaunchDeferrer(this,
++                this::loxyDeferLaunch);
+ 
+         mGestureState.runOnceAtState(STATE_END_TARGET_SET,
+                 () -> mRotationTouchHelper.onEndTargetCalculated(mGestureState.getEndTarget(),
+@@ -751,20 +753,56 @@ public abstract class AbsSwipeUpHandler<
+                 && !mGestureState.hasState(STATE_END_TARGET_ANIMATION_FINISHED)) {
+             // Loxy (item 89): another app was tapped while this window flies home. Finishing
+             // now made the window vanish in the air. The landing speeds up; the tapped app
+-            // starts when the launcher resumes, right after it. If it has not landed within
+-            // LOXY_LAND_WAIT_MS the close is cut and the new app opens from where the window is.
+-            if (mLoxyHomeAnims != null) {
+-                for (RectFSpringAnim a : mLoxyHomeAnims) {
+-                    if (a != null) a.loxySpeedUp(LOXY_LAND_SPEEDUP);
+-                }
+-            }
+-            mContext.getMainThreadHandler().removeCallbacks(mLoxyCutClose);
+-            mContext.getMainThreadHandler().postDelayed(mLoxyCutClose, LOXY_LAND_WAIT_MS);
++            // starts when the launcher resumes, right after it.
++            loxyHurryLanding();
+             return;
+         }
+         loxyFinishForDeferredLaunch();
+     }
+ 
++    /**
++     * Another app was tapped during the landing: it speeds up, and if it has not landed within
++     * LOXY_LAND_WAIT_MS the close is cut and the new app opens from where the window is.
++     */
++    private void loxyHurryLanding() {
++        if (mLoxyHomeAnims != null) {
++            for (RectFSpringAnim a : mLoxyHomeAnims) {
++                if (a != null) a.loxySpeedUp(LOXY_LAND_SPEEDUP);
++            }
++        }
++        mContext.getMainThreadHandler().removeCallbacks(mLoxyCutClose);
++        mContext.getMainThreadHandler().postDelayed(mLoxyCutClose, LOXY_LAND_WAIT_MS);
++    }
++
++    /** Launch tapped during this swipe home; started once the swipe has finished to home. */
++    @Nullable private Runnable mLoxyPendingLaunch;
++
++    /**
++     * {@link com.android.launcher3.loxy.LoxyLaunchHandoff#tryDeferLaunch}: holds a launch while
++     * this window is still flying home (the recents finish would clobber its animation).
++     */
++    private boolean loxyDeferLaunch(Runnable launch) {
++        if (mGestureState.getEndTarget() != HOME || mRecentsAnimationController == null
++                || mRunningWindowAnim == null
++                || mGestureState.hasState(STATE_END_TARGET_ANIMATION_FINISHED)) {
++            return false;
++        }
++        boolean first = mLoxyPendingLaunch == null;
++        mLoxyPendingLaunch = launch; // the last tap wins
++        if (first) {
++            mStateCallback.runOnceAtState(STATE_CURRENT_TASK_FINISHED, this::loxyRunPendingLaunch);
++            loxyHurryLanding();
++        }
++        Log.d(TAG, "Loxy: launch held until the swipe home has finished");
++        return true;
++    }
++
++    private void loxyRunPendingLaunch() {
++        Runnable r = mLoxyPendingLaunch;
++        mLoxyPendingLaunch = null;
++        if (r != null) mContext.getMainThreadHandler().post(r);
++    }
++
+     /** Stiffness factor of the landing when another app was tapped during a swipe home. */
+     private static final float LOXY_LAND_SPEEDUP = 4f;
+     /** After this the landing is cut and the tapped app opens from the window's place. */
+@@ -775,7 +813,16 @@ public abstract class AbsSwipeUpHandler<
+         if (mGestureState.getEndTarget() == HOME && mRecentsAnimationController != null
+                 && !mGestureState.hasState(STATE_END_TARGET_ANIMATION_FINISHED)) {
+             com.android.launcher3.loxy.LoxyLaunchHandoff.markCloseCut();
+-            loxyFinishForDeferredLaunch();
++            if (mLoxyPendingLaunch != null && mLoxyHomeAnims != null) {
++                // Land now: the swipe finishes to home the normal way (end target animation
++                // finished, then recents finished) and the held launch opens from the frame
++                // frozen above.
++                for (RectFSpringAnim a : mLoxyHomeAnims) {
++                    if (a != null) a.end();
++                }
++            } else {
++                loxyFinishForDeferredLaunch();
++            }
+         }
+     };
+ 
+@@ -2654,6 +2701,9 @@ public abstract class AbsSwipeUpHandler<
+         }
+         mGestureState.getContainerInterface().setOnDeferredActivityLaunchCallback(null);
+         com.android.launcher3.loxy.LoxyLaunchHandoff.clearReopenHandler(this);
++        com.android.launcher3.loxy.LoxyLaunchHandoff.clearLaunchDeferrer(this);
++        // A tap held for this swipe is never lost.
++        loxyRunPendingLaunch();
+     }
+ 
+     private void resetStateForAnimationCancel() {
+-- 
+2.43.0
+

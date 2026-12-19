@@ -1,0 +1,33 @@
+From f7efbf724b9d446da3eaeab99e314a237a4a8945 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 11:44:58 +0300
+Subject: [PATCH] =?UTF-8?q?Launcher3:=20simge=20=C3=B6nbellek=20anahtar?=
+ =?UTF-8?q?=C4=B1=20bake2=20(trio=20halkas=C4=B1=20olmadan=20yeniden=20?=
+ =?UTF-8?q?=C3=A7iz)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I8b69740f7e7dff4b7f60751a82c8a783f5030724
+---
+ src/com/android/launcher3/loxy/LoxyIconStyle.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/loxy/LoxyIconStyle.java b/src/com/android/launcher3/loxy/LoxyIconStyle.java
+index 98e957b..fac74de 100644
+--- a/src/com/android/launcher3/loxy/LoxyIconStyle.java
++++ b/src/com/android/launcher3/loxy/LoxyIconStyle.java
+@@ -170,7 +170,8 @@ public final class LoxyIconStyle {
+             if (style.isDrawTime()) {
+                 return "live:" + p.mode + ":" + colors + ":" + (night ? 1 : 0);
+             }
+-            return "bake:" + p.hash() + ":" + colors + ":" + (night ? 1 : 0);
++            // v2 (11 Nov): the trio edge ring is gone; icons baked before must be redrawn.
++            return "bake2:" + p.hash() + ":" + colors + ":" + (night ? 1 : 0);
+         }
+     }
+ 
+-- 
+2.43.0
+

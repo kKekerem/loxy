@@ -1,0 +1,102 @@
+From 655183684acb20c5ec5c3672d29284e1e9168daf Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 16:26:20 +0300
+Subject: [PATCH] Loxy UI: fix compile errors found by javac (library R
+ classes, spring init)
+
+SettingsLib slider/switch resources are referenced through their library R
+classes (Settings R does not carry them), and the preview test spring is no
+longer a blank final read inside its own listener.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Id6e939be88039e8785390b98917e0bbc0bbe536c
+---
+ .../settings/loxy/LoxyPreviewPreference.java   | 11 +++++++----
+ .../android/settings/loxy/LoxyPreviewView.java |  4 +++-
+ .../settings/loxy/ltd/LoxyComponentStyle.java  | 18 ++++++++++--------
+ 3 files changed, 20 insertions(+), 13 deletions(-)
+
+diff --git a/src/com/android/settings/loxy/LoxyPreviewPreference.java b/src/com/android/settings/loxy/LoxyPreviewPreference.java
+index cb5cab0..47960a4 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewPreference.java
++++ b/src/com/android/settings/loxy/LoxyPreviewPreference.java
+@@ -138,8 +138,9 @@ public class LoxyPreviewPreference extends Preference {
+             TextView label = new TextView(ctx);
+             label.setTextAppearance(R.style.TextAppearance_SettingsLib_TitleMedium);
+             label.setTextColor(LoxyDesign.textPrimary(ctx));
+-            View v = inflater.inflate(R.layout.settingslib_expressive_preference_switch, row,
+-                    false);
++            // SettingsLib's own switch widget layout (library R: Settings' R has no copy).
++            View v = inflater.inflate(com.android.settingslib.widget.theme.R.layout
++                    .settingslib_expressive_preference_switch, row, false);
+             row.addView(label, new LinearLayout.LayoutParams(0,
+                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+             row.addView(v);
+@@ -156,8 +157,10 @@ public class LoxyPreviewPreference extends Preference {
+ 
+         // SettingsLib's Material Slider in the selected variant (+ spring touch reaction).
+         View sliderRoot = LayoutInflater.from(ctx).inflate(
+-                R.layout.settingslib_expressive_layout_slider, mComponents, false);
+-        Slider slider = sliderRoot.findViewById(R.id.slider);
++                com.android.settingslib.widget.preference.slider.R.layout
++                        .settingslib_expressive_layout_slider, mComponents, false);
++        Slider slider = sliderRoot.findViewById(
++                com.android.settingslib.widget.preference.slider.R.id.slider);
+         if (slider != null) {
+             slider.setValueFrom(0f);
+             slider.setValueTo(100f);
+diff --git a/src/com/android/settings/loxy/LoxyPreviewView.java b/src/com/android/settings/loxy/LoxyPreviewView.java
+index c205fa0..e6c3c80 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewView.java
++++ b/src/com/android/settings/loxy/LoxyPreviewView.java
+@@ -99,7 +99,9 @@ public class LoxyPreviewView extends View {
+     private final RectF mR = new RectF();
+     private final Handler mHandler = new Handler(Looper.getMainLooper());
+     private final LoxySpringValue mAppear;
+-    private final LoxySpringValue mTestSpring;
++    // Not final: its own listener re-targets it (a final field is not definitely assigned
++    // inside a lambda created in the constructor).
++    private LoxySpringValue mTestSpring;
+     private float mTest;
+     private float mD;
+ 
+diff --git a/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java b/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java
+index 4fff041..1d6baf2 100644
+--- a/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java
++++ b/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java
+@@ -62,22 +62,24 @@ public final class LoxyComponentStyle {
+      */
+     public static void applyExpressive(Context ctx, Slider slider) {
+         android.content.res.Resources res = ctx.getResources();
++        // The dimens belong to SettingsLibSliderPreference: Settings' own R does not carry
++        // library resources (resource processor), so use the library's R class.
+         slider.setTrackHeight(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_track_height));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_track_height));
+         slider.setTrackInsideCornerSize(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_track_inside_corner_size));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_track_inside_corner_size));
+         slider.setTrackStopIndicatorSize(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_track_stop_indicator_size));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_track_stop_indicator_size));
+         slider.setThumbWidth(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_thumb_width));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_width));
+         slider.setThumbHeight(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_thumb_height));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_height));
+         slider.setThumbElevation(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_thumb_elevation));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_elevation));
+         slider.setThumbStrokeWidth(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_thumb_stroke_width));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_stroke_width));
+         slider.setThumbTrackGapSize(res.getDimensionPixelSize(
+-                R.dimen.settingslib_expressive_slider_thumb_track_gap_size));
++                com.android.settingslib.widget.preference.slider.R.dimen.settingslib_expressive_slider_thumb_track_gap_size));
+         slider.setLabelBehavior(com.google.android.material.slider.LabelFormatter.LABEL_GONE);
+     }
+ 
+-- 
+2.43.0
+

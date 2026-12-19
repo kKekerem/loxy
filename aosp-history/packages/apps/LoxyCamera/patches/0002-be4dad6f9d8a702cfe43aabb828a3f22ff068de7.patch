@@ -1,0 +1,27 @@
+From be4dad6f9d8a702cfe43aabb828a3f22ff068de7 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 01:42:37 +0300
+Subject: [PATCH] LoxyCamera (old): rename the module, superseded by
+ vendor/loxy LoxyCamera
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ Android.bp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/Android.bp b/Android.bp
+index d685430..9664514 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -1,5 +1,7 @@
+ android_app {
+-    name: "LoxyCamera",
++    // Superseded on 10 Nov by vendor/loxy/packages/LoxyCamera (CameraX + Compose M3); kept,
++    // not in any product.
++    name: "LoxyCameraOld",
+     srcs: ["src/**/*.kt", "src/**/*.java"],
+     resource_dirs: ["res"],
+     static_libs: [
+-- 
+2.43.0
+

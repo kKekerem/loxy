@@ -1,0 +1,1 @@
+c8ccbc880783d4320502e5a7d43aabc3c3e165fa Android Developer <developer@aosp.local> Thu Oct 29 20:24:29 2026 +0300 bpfloader: don't stop boot on the begonia 4.14 kernel

@@ -1,0 +1,41 @@
+diff --git a/shared/phone/device_vendor.mk b/shared/phone/device_vendor.mk
+index 354c49e..009a9ac 100644
+--- a/shared/phone/device_vendor.mk
++++ b/shared/phone/device_vendor.mk
+@@ -81,3 +81,7 @@ PRODUCT_VENDOR_PROPERTIES += \
+ # Cuttlefish doesn't support protected VMs, run AppSearch in non-protected mode
+ PRODUCT_PRODUCT_PROPERTIES += ro.appsearch.feature.enable_isolated_storage=true
+ PRODUCT_PRODUCT_PROPERTIES += ro.enable.nonprotected_appsearch_vm=true
++
++# Loxy OS Boot Animation
++PRODUCT_COPY_FILES += \
++    device/google/cuttlefish/shared/phone/bootanimation.zip:$(TARGET_COPY_OUT_PRODUCT)/media/bootanimation.zip
+diff --git a/shared/phone/overlays/core/res/values/config.xml b/shared/phone/overlays/core/res/values/config.xml
+index b7edba2..f835a8c 100644
+--- a/shared/phone/overlays/core/res/values/config.xml
++++ b/shared/phone/overlays/core/res/values/config.xml
+@@ -68,4 +68,7 @@
+ 
+   <!-- String indicating the package name of the vendor satellite service implementation -->
+   <string name="config_satellite_service_package" translatable="false">com.google.android.telephony.satellite</string>
++
++  <!-- Loxy OS: Dark Mode Default (One UI Pure Dark Aesthetic) -->
++  <integer name="config_defaultNightMode">2</integer>
+ </resources>
+diff --git a/vsoc_x86_64/phone/aosp_cf.mk b/vsoc_x86_64/phone/aosp_cf.mk
+index 0c137c7..8abbefd 100644
+--- a/vsoc_x86_64/phone/aosp_cf.mk
++++ b/vsoc_x86_64/phone/aosp_cf.mk
+@@ -81,3 +81,12 @@ endif # aosp_cf_x86_64_phone aosp_cf_x86_64_foldable
+ ifeq ($(TARGET_PRODUCT),aosp_cf_x86_64_phone)
+ PRODUCT_SOONG_ONLY := $(RELEASE_SOONG_ONLY_CUTTLEFISH)
+ endif
++
++# Loxy OS: MindTheGapps Integration
++$(call inherit-product, vendor/gapps/x86_64/x86_64-vendor.mk)
++
++# Loxy OS Flagship System Applications
++PRODUCT_PACKAGES += \
++    LoxyCamera \
++    LoxyCalendar \
++    LoxySettings

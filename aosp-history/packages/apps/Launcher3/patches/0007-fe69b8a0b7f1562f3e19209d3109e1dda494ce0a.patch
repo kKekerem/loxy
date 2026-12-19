@@ -1,0 +1,1299 @@
+From fe69b8a0b7f1562f3e19209d3109e1dda494ce0a Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 16 Oct 2026 07:50:03 +0300
+Subject: [PATCH] Loxy: 3-button glyph sets and navbar material styling
+
+Change-Id: I161f2705c6affcc79e66fa71a720f7a6eb008803
+---
+ quickstep/res/drawable/loxy_nav_back_dots.xml |  17 +
+ .../res/drawable/loxy_nav_back_lines.xml      |  20 ++
+ quickstep/res/drawable/loxy_nav_back_loxy.xml |  22 ++
+ quickstep/res/drawable/loxy_nav_home_dots.xml |  17 +
+ .../res/drawable/loxy_nav_home_lines.xml      |  20 ++
+ quickstep/res/drawable/loxy_nav_home_loxy.xml |  22 ++
+ .../res/drawable/loxy_nav_recent_dots.xml     |  17 +
+ .../res/drawable/loxy_nav_recent_lines.xml    |  20 ++
+ .../res/drawable/loxy_nav_recent_loxy.xml     |  21 ++
+ .../launcher3/taskbar/LoxyNavStyle.java       |  83 +++++
+ .../taskbar/LoxyNavbarBackground.java         | 331 ++++++++++++++++++
+ .../taskbar/NavbarButtonsViewController.java  |  89 ++++-
+ .../taskbar/StashedHandleViewController.java  | 157 ++++++++-
+ .../launcher3/taskbar/TaskbarTransitions.java |  50 +++
+ .../navbutton/AbstractNavButtonLayoutter.kt   |   5 +-
+ .../launcher3/loxy/LoxyLauncherSettings.java  |  47 +++
+ 16 files changed, 928 insertions(+), 10 deletions(-)
+ create mode 100644 quickstep/res/drawable/loxy_nav_back_dots.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_back_lines.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_back_loxy.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_home_dots.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_home_lines.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_home_loxy.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_recent_dots.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_recent_lines.xml
+ create mode 100644 quickstep/res/drawable/loxy_nav_recent_loxy.xml
+ create mode 100644 quickstep/src/com/android/launcher3/taskbar/LoxyNavStyle.java
+ create mode 100644 quickstep/src/com/android/launcher3/taskbar/LoxyNavbarBackground.java
+
+diff --git a/quickstep/res/drawable/loxy_nav_back_dots.xml b/quickstep/res/drawable/loxy_nav_back_dots.xml
+new file mode 100644
+index 0000000..20e6ddf
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_back_dots.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "dots" / back: small dot.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M10,8A2,2 0,1 1,10 12A2,2 0,1 1,10 8Z" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_back_lines.xml b/quickstep/res/drawable/loxy_nav_back_lines.xml
+new file mode 100644
+index 0000000..70c32be
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_back_lines.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "lines" / back: short stroke.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="#00000000"
++        android:pathData="M7.5,10H12.5"
++        android:strokeColor="@android:color/white"
++        android:strokeLineCap="round"
++        android:strokeWidth="2" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_back_loxy.xml b/quickstep/res/drawable/loxy_nav_back_loxy.xml
+new file mode 100644
+index 0000000..deb6f6a
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_back_loxy.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "loxy" / back: rounded chevron. White, tinted by the nav button colour.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:autoMirrored="true"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="#00000000"
++        android:pathData="M12.25,4.25L6.5,10L12.25,15.75"
++        android:strokeColor="@android:color/white"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:strokeWidth="2" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_home_dots.xml b/quickstep/res/drawable/loxy_nav_home_dots.xml
+new file mode 100644
+index 0000000..bfc0720
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_home_dots.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "dots" / home: large dot.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M10,6.5A3.5,3.5 0,1 1,10 13.5A3.5,3.5 0,1 1,10 6.5Z" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_home_lines.xml b/quickstep/res/drawable/loxy_nav_home_lines.xml
+new file mode 100644
+index 0000000..2d9ea0d
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_home_lines.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "lines" / home: long stroke.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="#00000000"
++        android:pathData="M5,10H15"
++        android:strokeColor="@android:color/white"
++        android:strokeLineCap="round"
++        android:strokeWidth="2" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_home_loxy.xml b/quickstep/res/drawable/loxy_nav_home_loxy.xml
+new file mode 100644
+index 0000000..847740b
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_home_loxy.xml
+@@ -0,0 +1,22 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "loxy" / home: rounded square outline. The outline is a superellipse
++  (n ~ 3.8, four cubic segments, no circular arcs) like every other Loxy squircle.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="#00000000"
++        android:pathData="M10,3.5C15.79,3.5 16.5,4.21 16.5,10C16.5,15.79 15.79,16.5 10,16.5C4.21,16.5 3.5,15.79 3.5,10C3.5,4.21 4.21,3.5 10,3.5Z"
++        android:strokeColor="@android:color/white"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:strokeWidth="2" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_recent_dots.xml b/quickstep/res/drawable/loxy_nav_recent_dots.xml
+new file mode 100644
+index 0000000..3ceb6ca
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_recent_dots.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "dots" / recents: medium dot.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M10,7.25A2.75,2.75 0,1 1,10 12.75A2.75,2.75 0,1 1,10 7.25Z" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_recent_lines.xml b/quickstep/res/drawable/loxy_nav_recent_lines.xml
+new file mode 100644
+index 0000000..581d156
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_recent_lines.xml
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "lines" / recents: medium stroke.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="#00000000"
++        android:pathData="M6.25,10H13.75"
++        android:strokeColor="@android:color/white"
++        android:strokeLineCap="round"
++        android:strokeWidth="2" />
++</vector>
+diff --git a/quickstep/res/drawable/loxy_nav_recent_loxy.xml b/quickstep/res/drawable/loxy_nav_recent_loxy.xml
+new file mode 100644
+index 0000000..34ae603
+--- /dev/null
++++ b/quickstep/res/drawable/loxy_nav_recent_loxy.xml
+@@ -0,0 +1,21 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  Loxy nav glyph "loxy" / recents: two stacked rounded lines.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++
++    <path
++        android:fillColor="#00000000"
++        android:pathData="M6.5,7H13.5M4.5,13H15.5"
++        android:strokeColor="@android:color/white"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round"
++        android:strokeWidth="2" />
++</vector>
+diff --git a/quickstep/src/com/android/launcher3/taskbar/LoxyNavStyle.java b/quickstep/src/com/android/launcher3/taskbar/LoxyNavStyle.java
+new file mode 100644
+index 0000000..5f00435
+--- /dev/null
++++ b/quickstep/src/com/android/launcher3/taskbar/LoxyNavStyle.java
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.taskbar;
++
++import android.content.Context;
++
++import androidx.annotation.DrawableRes;
++import androidx.annotation.NonNull;
++
++import com.android.launcher3.R;
++import com.android.launcher3.loxy.LoxyLauncherSettings;
++
++/**
++ * Loxy: glyph sets of the 3-button navigation bar (loxy_nav_buttons). Only the drawables change;
++ * the buttons keep their AOSP content descriptions, tint (dark intensity) and ripple. Every glyph
++ * is a white vector on the AOSP 20dp grid so the ImageView tint recolours it like the stock icons.
++ *
++ * <ul>
++ *   <li>aosp: AOSP glyphs (default)</li>
++ *   <li>loxy: rounded line glyphs (chevron, squircle, two stacked lines)</li>
++ *   <li>dots: three dots of different sizes</li>
++ *   <li>lines: three short strokes</li>
++ * </ul>
++ */
++public final class LoxyNavStyle {
++
++    private LoxyNavStyle() { }
++
++    /** Back glyph; the layoutters wrap it in the AOSP RotateDrawable (IME dismiss). */
++    @DrawableRes
++    public static int backGlyph(@NonNull Context context) {
++        switch (style(context)) {
++            case LoxyLauncherSettings.NAV_BUTTONS_LOXY:
++                return R.drawable.loxy_nav_back_loxy;
++            case LoxyLauncherSettings.NAV_BUTTONS_DOTS:
++                return R.drawable.loxy_nav_back_dots;
++            case LoxyLauncherSettings.NAV_BUTTONS_LINES:
++                return R.drawable.loxy_nav_back_lines;
++            default:
++                return R.drawable.ic_sysbar_back;
++        }
++    }
++
++    @DrawableRes
++    public static int homeGlyph(@NonNull Context context) {
++        switch (style(context)) {
++            case LoxyLauncherSettings.NAV_BUTTONS_LOXY:
++                return R.drawable.loxy_nav_home_loxy;
++            case LoxyLauncherSettings.NAV_BUTTONS_DOTS:
++                return R.drawable.loxy_nav_home_dots;
++            case LoxyLauncherSettings.NAV_BUTTONS_LINES:
++                return R.drawable.loxy_nav_home_lines;
++            default:
++                return R.drawable.ic_sysbar_home;
++        }
++    }
++
++    @DrawableRes
++    public static int recentsGlyph(@NonNull Context context) {
++        switch (style(context)) {
++            case LoxyLauncherSettings.NAV_BUTTONS_LOXY:
++                return R.drawable.loxy_nav_recent_loxy;
++            case LoxyLauncherSettings.NAV_BUTTONS_DOTS:
++                return R.drawable.loxy_nav_recent_dots;
++            case LoxyLauncherSettings.NAV_BUTTONS_LINES:
++                return R.drawable.loxy_nav_recent_lines;
++            default:
++                return R.drawable.ic_sysbar_recent;
++        }
++    }
++
++    @NonNull
++    private static String style(@NonNull Context context) {
++        try {
++            return LoxyLauncherSettings.get(context).getNavButtons();
++        } catch (RuntimeException e) {
++            // Never let a settings problem take the navigation buttons down.
++            return LoxyLauncherSettings.NAV_BUTTONS_AOSP;
++        }
++    }
++}
+diff --git a/quickstep/src/com/android/launcher3/taskbar/LoxyNavbarBackground.java b/quickstep/src/com/android/launcher3/taskbar/LoxyNavbarBackground.java
+new file mode 100644
+index 0000000..16b441c
+--- /dev/null
++++ b/quickstep/src/com/android/launcher3/taskbar/LoxyNavbarBackground.java
+@@ -0,0 +1,331 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.taskbar;
++
++import android.animation.ArgbEvaluator;
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.ColorFilter;
++import android.graphics.Paint;
++import android.graphics.PixelFormat;
++import android.graphics.Rect;
++import android.graphics.drawable.Drawable;
++import android.util.Log;
++import android.view.View;
++import android.view.ViewRootImpl;
++import android.view.WindowManager;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
++import com.android.launcher3.loxy.LoxyLauncherSettings;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxyKeys;
++import com.loxy.common.LoxyMaterial;
++
++import java.util.function.Consumer;
++
++/**
++ * Loxy: surface of the phone 3-button navigation bar for the NAVBAR material
++ * (loxy_material_navbar). It is layered above the AOSP bar background, which is silenced while a
++ * Loxy material is active:
++ *
++ * <ul>
++ *   <li>OPAQUE (default): nothing is drawn, the AOSP background is untouched.</li>
++ *   <li>TRANSLUCENT: LTD background colour at the translucent alpha.</li>
++ *   <li>TRANSPARENT: nothing at all, the bar is fully clear.</li>
++ *   <li>GLASS: cross-window backdrop blur + tinted fill + specular hairline on the inner edge.
++ *       When the window manager does not allow cross-window blur (unsupported GPU, battery saver,
++ *       emulator), it falls back to the translucent fill.</li>
++ * </ul>
++ *
++ * <p>The tint follows the nav button dark intensity (dark icons sit on a light surface and vice
++ * versa) so the buttons keep their AOSP contrast. The bar runs edge to edge, so it is a plain
++ * rectangle like the AOSP one.
++ */
++final class LoxyNavbarBackground extends Drawable implements View.OnAttachStateChangeListener {
++
++    private static final String TAG = "LoxyNavbarBackground";
++
++    /** Inner edge (the one facing the content) that carries the glass hairline. */
++    static final int EDGE_TOP = 0;
++    static final int EDGE_LEFT = 1;
++    static final int EDGE_RIGHT = 2;
++
++    /** Glass hairline on a dark surface (specular) and on a light surface (LTD separator). */
++    private static final int HAIRLINE_ON_DARK = 0x38FFFFFF;
++    private static final int HAIRLINE_ON_LIGHT = LoxyDesign.SEPARATOR[LoxyDesign.THEME_LIGHT];
++    /** LoxyMaterial's TRANSLUCENT_ALPHA default (percent), used by the glass fallback. */
++    private static final int TRANSLUCENT_ALPHA_DEFAULT = 72;
++
++    private final View mHost;
++    private final Paint mPaint = new Paint();
++    private final float mHairlineWidth;
++    private final Rect mTmpRect = new Rect();
++    private final Consumer<Boolean> mBlurEnabledListener = this::onCrossWindowBlurEnabled;
++
++    private LoxyLauncherSettings.Surface mSurface = LoxyLauncherSettings.Surface.OPAQUE;
++    private int mTranslucentAlpha = Math.round(TRANSLUCENT_ALPHA_DEFAULT * 2.55f);
++    private int mLightTint = LoxyDesign.BG[LoxyDesign.THEME_LIGHT];
++    private int mDarkTint = LoxyDesign.BG[LoxyDesign.THEME_DARK];
++    private float mDarkIntensity;
++    private int mEdge = EDGE_TOP;
++
++    @Nullable
++    private BackgroundBlurDrawable mBlur;
++    private boolean mBlurEnabled;
++    private boolean mBlurListenerRegistered;
++    private boolean mReleased;
++
++    LoxyNavbarBackground(@NonNull View host) {
++        mHost = host;
++        mHairlineWidth = Math.max(1f, Math.round(
++                host.getResources().getDisplayMetrics().density * 0.75f));
++        mHost.addOnAttachStateChangeListener(this);
++        if (mHost.isAttachedToWindow()) {
++            onViewAttachedToWindow(mHost);
++        }
++    }
++
++    /**
++     * Re-reads the NAVBAR material, the glass parameters and the LTD colours.
++     *
++     * @param settings null disables the Loxy surface (not the phone 3-button bar).
++     * @return true when the Loxy surface replaces the AOSP bar background.
++     */
++    boolean updateMaterial(@Nullable LoxyLauncherSettings settings) {
++        if (settings == null) {
++            mSurface = LoxyLauncherSettings.Surface.OPAQUE;
++            releaseBlurDrawable();
++            invalidateSelf();
++            return false;
++        }
++        Context context = mHost.getContext();
++        mSurface = settings.getMaterial(LoxyMaterial.NAVBAR);
++        int translucentPct = LoxyKeys.getInt(context.getContentResolver(),
++                LoxyKeys.TRANSLUCENT_ALPHA, TRANSLUCENT_ALPHA_DEFAULT);
++        mTranslucentAlpha = Math.max(0, Math.min(255, Math.round(translucentPct * 2.55f)));
++        int accent = LoxyDesign.accent(context);
++        mLightTint = LoxyDesign.tint(LoxyDesign.BG[LoxyDesign.THEME_LIGHT], accent,
++                LoxyDesign.SURFACE_TINT[LoxyDesign.THEME_LIGHT] * 0.5f);
++        mDarkTint = LoxyDesign.theme(context) == LoxyDesign.THEME_EXTRA_DARK
++                ? LoxyDesign.BG[LoxyDesign.THEME_EXTRA_DARK]
++                : LoxyDesign.tint(LoxyDesign.BG[LoxyDesign.THEME_DARK], accent,
++                        LoxyDesign.SURFACE_TINT[LoxyDesign.THEME_DARK] * 0.5f);
++        updateBlurDrawable();
++        invalidateSelf();
++        return isActive();
++    }
++
++    /** True when a Loxy material (anything but OPAQUE) is selected. */
++    boolean isActive() {
++        return !mReleased && !mSurface.isOpaque();
++    }
++
++    /** 0 = light nav icons (dark surface) .. 1 = dark nav icons (light surface). */
++    void setDarkIntensity(float darkIntensity) {
++        if (mDarkIntensity != darkIntensity) {
++            mDarkIntensity = darkIntensity;
++            if (isActive()) {
++                invalidateSelf();
++            }
++        }
++    }
++
++    void setEdge(int edge) {
++        if (mEdge != edge) {
++            mEdge = edge;
++            invalidateSelf();
++        }
++    }
++
++    /** Drops the blur region and every listener; the drawable then draws nothing. */
++    void release() {
++        mReleased = true;
++        mHost.removeOnAttachStateChangeListener(this);
++        unregisterBlurListener();
++        releaseBlurDrawable();
++    }
++
++    // ------------------------------------------------------------------------------- drawing
++
++    @Override
++    public void draw(@NonNull Canvas canvas) {
++        if (!isActive()) {
++            return;
++        }
++        Rect bounds = getBounds();
++        if (bounds.isEmpty()) {
++            return;
++        }
++        boolean blurring = mBlur != null && mBlurEnabled && canvas.isHardwareAccelerated();
++        if (blurring) {
++            if (!mBlur.getBounds().equals(bounds)) {
++                mBlur.setBounds(bounds);
++            }
++            mBlur.draw(canvas);
++        }
++
++        int fillAlpha = getFillAlpha(blurring);
++        int tint = (int) ArgbEvaluator.getInstance().evaluate(
++                clamp01(mDarkIntensity), mDarkTint, mLightTint);
++        if (fillAlpha > 0) {
++            mPaint.setColor((tint & 0x00FFFFFF) | (fillAlpha << 24));
++            canvas.drawRect(bounds, mPaint);
++        }
++
++        if (mSurface.isGlass()) {
++            int hairline = (int) ArgbEvaluator.getInstance().evaluate(
++                    clamp01(mDarkIntensity), HAIRLINE_ON_DARK, HAIRLINE_ON_LIGHT);
++            mPaint.setColor(hairline);
++            int w = Math.round(mHairlineWidth);
++            switch (mEdge) {
++                case EDGE_LEFT:
++                    mTmpRect.set(bounds.left, bounds.top, bounds.left + w, bounds.bottom);
++                    break;
++                case EDGE_RIGHT:
++                    mTmpRect.set(bounds.right - w, bounds.top, bounds.right, bounds.bottom);
++                    break;
++                default:
++                    mTmpRect.set(bounds.left, bounds.top, bounds.right, bounds.top + w);
++                    break;
++            }
++            canvas.drawRect(mTmpRect, mPaint);
++        }
++    }
++
++    private int getFillAlpha(boolean blurring) {
++        switch (mSurface.material) {
++            case LoxyMaterial.GLASS:
++                // Without a real backdrop blur the light glass tint would be too see-through,
++                // fall back to the translucent material.
++                return blurring ? mSurface.fillAlpha : mTranslucentAlpha;
++            case LoxyMaterial.TRANSLUCENT:
++                return mSurface.fillAlpha;
++            default:
++                return 0;
++        }
++    }
++
++    @Override
++    protected void onBoundsChange(@NonNull Rect bounds) {
++        super.onBoundsChange(bounds);
++        if (mBlur != null) {
++            mBlur.setBounds(bounds);
++        }
++    }
++
++    @Override
++    public void setAlpha(int alpha) {
++        // The material decides the alpha.
++    }
++
++    @Override
++    public void setColorFilter(@Nullable ColorFilter colorFilter) {
++        // Not supported (BackgroundBlurDrawable rejects colour filters).
++    }
++
++    @Override
++    public int getOpacity() {
++        return PixelFormat.TRANSLUCENT;
++    }
++
++    // ---------------------------------------------------------------------------------- blur
++
++    @Override
++    public void onViewAttachedToWindow(@NonNull View v) {
++        if (mReleased) {
++            return;
++        }
++        registerBlurListener();
++        updateBlurDrawable();
++    }
++
++    @Override
++    public void onViewDetachedFromWindow(@NonNull View v) {
++        // The nav buttons can move to another window (IME); the blur belongs to the old root.
++        unregisterBlurListener();
++        releaseBlurDrawable();
++    }
++
++    private void registerBlurListener() {
++        if (mBlurListenerRegistered) {
++            return;
++        }
++        WindowManager wm = mHost.getContext().getSystemService(WindowManager.class);
++        if (wm == null) {
++            return;
++        }
++        try {
++            // Called back right away with the current state, then on every change.
++            wm.addCrossWindowBlurEnabledListener(mHost::post, mBlurEnabledListener);
++            mBlurListenerRegistered = true;
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Cross-window blur state unavailable", e);
++            mBlurEnabled = false;
++        }
++    }
++
++    private void unregisterBlurListener() {
++        if (!mBlurListenerRegistered) {
++            return;
++        }
++        mBlurListenerRegistered = false;
++        WindowManager wm = mHost.getContext().getSystemService(WindowManager.class);
++        if (wm != null) {
++            try {
++                wm.removeCrossWindowBlurEnabledListener(mBlurEnabledListener);
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Unable to remove the blur listener", e);
++            }
++        }
++    }
++
++    private void onCrossWindowBlurEnabled(Boolean enabled) {
++        boolean value = enabled != null && enabled;
++        if (mBlurEnabled != value) {
++            mBlurEnabled = value;
++            updateBlurDrawable();
++            invalidateSelf();
++        }
++    }
++
++    /** Creates, updates or drops the backdrop blur for the current material and window. */
++    private void updateBlurDrawable() {
++        boolean wanted = !mReleased && mSurface.isGlass() && mSurface.needsBlur() && mBlurEnabled
++                && mHost.isAttachedToWindow();
++        if (!wanted) {
++            releaseBlurDrawable();
++            return;
++        }
++        if (mBlur == null) {
++            ViewRootImpl root = mHost.getViewRootImpl();
++            if (root == null) {
++                return;
++            }
++            try {
++                mBlur = root.createBackgroundBlurDrawable();
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Backdrop blur unavailable, using the translucent fallback", e);
++                mBlur = null;
++                return;
++            }
++            mBlur.setBounds(getBounds());
++        }
++        mBlur.setBlurRadius(mSurface.blurRadiusPx);
++    }
++
++    private void releaseBlurDrawable() {
++        if (mBlur != null) {
++            mBlur.setVisible(false, false);
++            mBlur = null;
++        }
++    }
++
++    private static float clamp01(float v) {
++        return Math.max(0f, Math.min(1f, v));
++    }
++}
+diff --git a/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java b/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java
+index 5e29e64..a079ca8 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/NavbarButtonsViewController.java
+@@ -84,6 +84,7 @@ import android.view.HapticFeedbackConstants;
+ import android.view.KeyEvent;
+ import android.view.MotionEvent;
+ import android.view.SoundEffectConstants;
++import android.view.Surface;
+ import android.view.View;
+ import android.view.View.OnAttachStateChangeListener;
+ import android.view.ViewGroup;
+@@ -103,6 +104,7 @@ import com.android.launcher3.R;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.anim.AlphaUpdateListener;
+ import com.android.launcher3.anim.AnimatedFloat;
++import com.android.launcher3.loxy.LoxyLauncherSettings;
+ import com.android.launcher3.taskbar.TaskbarNavButtonController.TaskbarButton;
+ import com.android.launcher3.taskbar.bubbles.BubbleBarController;
+ import com.android.launcher3.taskbar.navbutton.NavButtonLayoutFactory;
+@@ -124,6 +126,8 @@ import com.android.systemui.shared.statusbar.phone.BarTransitions;
+ import com.android.systemui.shared.system.QuickStepContract;
+ import com.android.systemui.shared.system.QuickStepContract.SystemUiStateFlags;
+ import com.android.wm.shell.shared.bubbles.BubbleBarLocation;
++import com.loxy.common.LoxyKeys;
++import com.loxy.common.LoxyMaterial;
+ 
+ import java.io.PrintWriter;
+ import java.util.ArrayList;
+@@ -278,6 +282,14 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+ 
+     private final boolean mIsUserUnlocked;
+ 
++    // Loxy: glyph set (loxy_nav_buttons) and bar material (loxy_material_navbar), applied live.
++    @Nullable
++    private LoxyLauncherSettings mLoxySettings;
++    private boolean mLoxyDestroyed;
++    /** Settings are delivered on the main thread; the taskbar may run on its own looper. */
++    private final LoxyLauncherSettings.Listener mLoxyListener =
++            key -> getTaskbarUiThread().execute(() -> onLoxySettingChanged(key));
++
+     public NavbarButtonsViewController(TaskbarActivityContext context,
+             @Nullable Context navigationBarPanelContext, NearestTouchFrame navButtonsView,
+             Handler handler, TaskbarUiState taskbarUiState) {
+@@ -437,6 +449,10 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+         if (isPhoneMode) {
+             mTaskbarTransitions.init();
+         }
++        // Loxy: follow loxy_nav_buttons / loxy_material_navbar live.
++        mLoxySettings = LoxyLauncherSettings.get(mContext);
++        mLoxySettings.addListener(mLoxyListener);
++        updateLoxyNavbarMaterial();
+ 
+         applyState();
+         mPropertyHolders.forEach(StatePropertyHolder::endAnimation);
+@@ -468,7 +484,8 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+     private void initButtons(ViewGroup navContainer, ViewGroup endContainer,
+             TaskbarNavButtonController navButtonController) {
+ 
+-        mBackButton = addButton(R.drawable.ic_sysbar_back, BUTTON_BACK,
++        // Loxy: glyphs from loxy_nav_buttons (AOSP drawables by default).
++        mBackButton = addButton(LoxyNavStyle.backGlyph(mContext), BUTTON_BACK,
+                 mNavButtonContainer, mControllers.navButtonController, R.id.back);
+         mBackButtonAlpha = new MultiValueAlpha(mBackButton, NUM_ALPHA_CHANNELS);
+         mBackButtonAlpha.setUpdateVisibility(true);
+@@ -509,7 +526,7 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+         }
+ 
+         // home button
+-        mHomeButton = addButton(R.drawable.ic_sysbar_home, BUTTON_HOME, navContainer,
++        mHomeButton = addButton(LoxyNavStyle.homeGlyph(mContext), BUTTON_HOME, navContainer,
+                 navButtonController, R.id.home);
+         mHomeButtonAlpha = new MultiValueAlpha(mHomeButton, NUM_ALPHA_CHANNELS);
+         mHomeButtonAlpha.setUpdateVisibility(true);
+@@ -519,7 +536,7 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+                                 && (flags & FLAG_TASKBAR_STASHED_ON_CD) == 0));
+ 
+         // Recents button
+-        mRecentsButton = addButton(R.drawable.ic_sysbar_recent, BUTTON_RECENTS,
++        mRecentsButton = addButton(LoxyNavStyle.recentsGlyph(mContext), BUTTON_RECENTS,
+                 navContainer, navButtonController, R.id.recent_apps);
+         mHitboxExtender.init(mRecentsButton, mNavButtonsView, mContext.getDeviceProfile(),
+                 () -> {
+@@ -1142,6 +1159,65 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+             mFloatingRotationButton.onConfigurationChanged(configChanges);
+         }
+         updateButtonLayoutSpacing();
++        // Loxy: rotation moves the glass hairline, a night mode change the LTD colours.
++        updateLoxyNavbarMaterial();
++    }
++
++    /** Loxy: runs on the taskbar UI thread for every changed Loxy setting. */
++    private void onLoxySettingChanged(String key) {
++        if (mLoxyDestroyed || mControllers == null) {
++            return;
++        }
++        if (LoxyKeys.NAV_BUTTONS.equals(key)) {
++            applyLoxyNavGlyphs();
++        } else if (isLoxyNavbarMaterialKey(key)) {
++            updateLoxyNavbarMaterial();
++        }
++    }
++
++    private static boolean isLoxyNavbarMaterialKey(String key) {
++        return (LoxyKeys.MATERIAL_PREFIX + LoxyMaterial.NAVBAR).equals(key)
++                || LoxyKeys.GLASS_BLUR_RADIUS.equals(key)
++                || LoxyKeys.GLASS_TINT_ALPHA.equals(key)
++                || LoxyKeys.TRANSLUCENT_ALPHA.equals(key)
++                || LoxyKeys.QUALITY_TIER.equals(key)
++                || LoxyKeys.ACCENT_COLOR.equals(key)
++                || LoxyKeys.THEME_MODE.equals(key)
++                || LoxyKeys.EXTRA_DARK_ACTIVE.equals(key);
++    }
++
++    /**
++     * Loxy: swaps the 3-button glyphs for loxy_nav_buttons. Content descriptions, tint and
++     * ripple stay as they are; ImageView keeps the tint and the drawable level across the swap.
++     */
++    private void applyLoxyNavGlyphs() {
++        if (mBackButton == null || mHomeButton == null || mRecentsButton == null
++                || mContext.isNavBarKidsModeActive()) {
++            // No 3-button bar, or kids mode which draws its own glyphs.
++            return;
++        }
++        mHomeButton.setImageResource(LoxyNavStyle.homeGlyph(mContext));
++        mRecentsButton.setImageResource(LoxyNavStyle.recentsGlyph(mContext));
++        // The layoutter rebuilds the back RotateDrawable (IME dismiss) around the new glyph.
++        updateButtonLayoutSpacing();
++    }
++
++    /** Loxy: NAVBAR material behind the phone 3-button bar; other modes keep AOSP. */
++    private void updateLoxyNavbarMaterial() {
++        if (mTaskbarTransitions == null || mLoxySettings == null || mLoxyDestroyed) {
++            return;
++        }
++        if (!mContext.isPhoneButtonNavMode()) {
++            mTaskbarTransitions.updateLoxyMaterial(null, LoxyNavbarBackground.EDGE_TOP);
++            return;
++        }
++        int edge = LoxyNavbarBackground.EDGE_TOP;
++        if (mContext.getDeviceProfile().getDeviceProperties().isLandscape()) {
++            // Same rule as NavButtonLayoutFactory: ROTATION_90 puts the bar on the right.
++            edge = mWindowManagerProxy.getRotation(mContext) == Surface.ROTATION_90
++                    ? LoxyNavbarBackground.EDGE_LEFT : LoxyNavbarBackground.EDGE_RIGHT;
++        }
++        mTaskbarTransitions.updateLoxyMaterial(mLoxySettings, edge);
+     }
+ 
+     private void handleSetupUi() {
+@@ -1234,6 +1310,13 @@ public class NavbarButtonsViewController implements TaskbarControllers.LoggableT
+     }
+ 
+     public void onDestroy() {
++        mLoxyDestroyed = true;
++        if (mLoxySettings != null) {
++            mLoxySettings.removeListener(mLoxyListener);
++        }
++        if (mTaskbarTransitions != null) {
++            mTaskbarTransitions.destroyLoxyMaterial();
++        }
+         mPropertyHolders.clear();
+         if (mFloatingRotationButton != null) {
+             mFloatingRotationButton.hide();
+diff --git a/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java b/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java
+index 88997e1..ead1e83 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/StashedHandleViewController.java
+@@ -21,6 +21,7 @@ import static android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BA
+ import static com.android.launcher3.EncryptionType.ENCRYPTED;
+ import static com.android.launcher3.LauncherPrefs.nonRestorableItem;
+ import static com.android.launcher3.taskbar.Utilities.getShapedTaskbarRadius;
++import static com.android.launcher3.util.Executors.getTaskbarUiThread;
+ import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_NAV_BAR_HIDDEN;
+ 
+ import android.animation.Animator;
+@@ -45,6 +46,7 @@ import com.android.launcher3.R;
+ import com.android.launcher3.anim.AnimatedFloat;
+ import com.android.launcher3.anim.RevealOutlineAnimation;
+ import com.android.launcher3.anim.RoundedRectRevealOutlineProvider;
++import com.android.launcher3.loxy.LoxyLauncherSettings;
+ import com.android.launcher3.util.Executors;
+ import com.android.launcher3.util.MultiValueAlpha;
+ import com.android.quickstep.NavHandle;
+@@ -53,6 +55,9 @@ import com.android.systemui.shared.system.QuickStepContract.SystemUiStateFlags;
+ import com.android.systemui.shared.system.TaskStackChangeListener;
+ import com.android.systemui.shared.system.TaskStackChangeListeners;
+ import com.android.wm.shell.shared.handles.RegionSamplingHelper;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxyKeys;
++import com.loxy.common.LoxySpringValue;
+ 
+ import java.io.PrintWriter;
+ import java.lang.ref.WeakReference;
+@@ -120,6 +125,35 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+     private float mTranslationYForStash;
+     private TaskStackChangeListener mTaskStackChangeListener;
+ 
++    // Loxy: gesture handle style (loxy_nav_pill), phone gesture navigation only. The handle keeps
++    // the AOSP adaptive light / dark colour; only its drawn size and visibility change, with
++    // springs. "hidden" only fades the drawing (transition alpha): the view stays VISIBLE so the
++    // reported insets, the gesture area and the long press keep working.
++    /** "thin": handle height (dp), the AOSP width is kept. */
++    private static final float LOXY_THIN_HEIGHT_DP = 2.5f;
++    /** "long": handle width (dp), clamped to the screen width minus the page margins. */
++    private static final float LOXY_LONG_WIDTH_DP = 300f;
++    /** Drawn handle size (px), animated by {@link #mLoxyWidthSpring} / {@link #mLoxyHeightSpring}. */
++    private int mLoxyHandleWidth;
++    private int mLoxyHandleHeight;
++    @Nullable
++    private LoxySpringValue mLoxyWidthSpring;
++    @Nullable
++    private LoxySpringValue mLoxyHeightSpring;
++    @Nullable
++    private LoxySpringValue mLoxyAlphaSpring;
++    @Nullable
++    private LoxyLauncherSettings mLoxySettings;
++    private String mLoxyPill = LoxyLauncherSettings.NAV_PILL_AOSP;
++    private boolean mLoxyPillHidden;
++    private boolean mLoxyDestroyed;
++    /** Settings are delivered on the main thread; the taskbar may run on its own looper. */
++    private final LoxyLauncherSettings.Listener mLoxyListener = key -> {
++        if (LoxyKeys.NAV_PILL.equals(key)) {
++            getTaskbarUiThread().execute(() -> applyLoxyPill(true /* animate */));
++        }
++    };
++
+     public StashedHandleViewController(TaskbarActivityContext activity,
+             StashedHandleView stashedHandleView) {
+         mActivityRef = new WeakReference<>(activity);
+@@ -156,6 +190,13 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+                 activity.isPhoneGestureNavMode() ? 1 : 0);
+         mTaskbarStashedHandleHintScale.updateValue(1f);
+ 
++        // Loxy: start at the stored handle style without animating, then follow it live.
++        mLoxyHandleWidth = mStashedHandleWidth;
++        mLoxyHandleHeight = mStashedHandleHeight;
++        mLoxySettings = LoxyLauncherSettings.get(activity);
++        applyLoxyPill(false /* animate */);
++        mLoxySettings.addListener(mLoxyListener);
++
+         final int stashedTaskbarHeight = mControllers.taskbarStashController.getStashedHeight();
+         mStashedHandleView.setOutlineProvider(new ViewOutlineProvider() {
+             @Override
+@@ -166,11 +207,12 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+                 }
+                 final int stashedCenterX = view.getWidth() / 2;
+                 final int stashedCenterY = view.getHeight() - stashedTaskbarHeight / 2;
++                // Loxy: drawn size follows loxy_nav_pill (equals the AOSP size for "aosp").
+                 mStashedHandleBounds.set(
+-                        stashedCenterX - mStashedHandleWidth / 2,
+-                        stashedCenterY - mStashedHandleHeight / 2,
+-                        stashedCenterX + mStashedHandleWidth / 2,
+-                        stashedCenterY + mStashedHandleHeight / 2);
++                        stashedCenterX - mLoxyHandleWidth / 2,
++                        stashedCenterY - mLoxyHandleHeight / 2,
++                        stashedCenterX + mLoxyHandleWidth / 2,
++                        stashedCenterY + mLoxyHandleHeight / 2);
+                 mStashedHandleView.updateSampledRegion(mStashedHandleBounds);
+                 mStashedHandleRadius = Flags.enableLauncherIconShapes()
+                         ? getShapedTaskbarRadius(activity)
+@@ -185,6 +227,10 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+ 
+             view.setPivotX(stashedCenterX);
+             view.setPivotY(stashedCenterY);
++            // Loxy: the "long" handle is clamped to the view width, re-target on width changes.
++            if (LoxyLauncherSettings.NAV_PILL_LONG.equals(mLoxyPill) && (i2 - i) != (i6 - i4)) {
++                applyLoxyPill(true /* animate */);
++            }
+         });
+         if (activity.isPrimaryDisplay()) {
+             initRegionSampler();
+@@ -231,6 +277,19 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+ 
+ 
+     public void onDestroy() {
++        mLoxyDestroyed = true;
++        if (mLoxySettings != null) {
++            mLoxySettings.removeListener(mLoxyListener);
++        }
++        if (mLoxyWidthSpring != null) {
++            mLoxyWidthSpring.stop();
++        }
++        if (mLoxyHeightSpring != null) {
++            mLoxyHeightSpring.stop();
++        }
++        if (mLoxyAlphaSpring != null) {
++            mLoxyAlphaSpring.stop();
++        }
+         if (mRegionSamplingHelper != null) {
+             mRegionSamplingHelper.stopAndDestroy();
+         }
+@@ -327,7 +386,90 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+     }
+ 
+     private boolean shouldSample() {
+-        return mIsStashed && mIsLumaSamplingEnabled && !mIsAppTransitionPending;
++        // Loxy: no need to sample the luma behind a hidden handle.
++        return mIsStashed && mIsLumaSamplingEnabled && !mIsAppTransitionPending
++                && !mLoxyPillHidden;
++    }
++
++    /**
++     * Loxy: applies loxy_nav_pill to the handle. Only phone gesture navigation is restyled, every
++     * other taskbar mode keeps the AOSP handle.
++     */
++    private void applyLoxyPill(boolean animate) {
++        TaskbarActivityContext activity = mActivityRef.get();
++        if (mLoxyDestroyed || activity == null || mLoxySettings == null) {
++            return;
++        }
++        String pill = activity.isPhoneGestureNavMode()
++                ? mLoxySettings.getNavPill() : LoxyLauncherSettings.NAV_PILL_AOSP;
++        float density = activity.getResources().getDisplayMetrics().density;
++        int targetWidth = mStashedHandleWidth;
++        int targetHeight = mStashedHandleHeight;
++        if (LoxyLauncherSettings.NAV_PILL_THIN.equals(pill)) {
++            targetHeight = Math.max(1, Math.round(LOXY_THIN_HEIGHT_DP * density));
++        } else if (LoxyLauncherSettings.NAV_PILL_LONG.equals(pill)) {
++            targetWidth = getLoxyLongHandleWidth(activity, density);
++        }
++        boolean hidden = LoxyLauncherSettings.NAV_PILL_HIDDEN.equals(pill);
++        mLoxyPill = pill;
++
++        if (mLoxyWidthSpring == null) {
++            mLoxyWidthSpring = new LoxySpringValue(mLoxyHandleWidth, LoxyDesign.SPRING,
++                    (value, velocity, settled) -> onLoxyHandleSizeUpdate(
++                            Math.round(value), mLoxyHandleHeight, settled));
++        }
++        if (mLoxyHeightSpring == null) {
++            mLoxyHeightSpring = new LoxySpringValue(mLoxyHandleHeight, LoxyDesign.SPRING,
++                    (value, velocity, settled) -> onLoxyHandleSizeUpdate(
++                            mLoxyHandleWidth, Math.round(value), settled));
++        }
++        if (mLoxyAlphaSpring == null) {
++            mLoxyAlphaSpring = new LoxySpringValue(1f, LoxyDesign.SPRING,
++                    (value, velocity, settled) -> mStashedHandleView.setTransitionAlpha(
++                            Math.max(0f, Math.min(1f, value))));
++        }
++        if (animate) {
++            if (targetWidth != mLoxyHandleWidth) {
++                mLoxyWidthSpring.animateTo(targetWidth);
++            }
++            if (targetHeight != mLoxyHandleHeight) {
++                mLoxyHeightSpring.animateTo(targetHeight);
++            }
++            mLoxyAlphaSpring.animateTo(hidden ? 0f : 1f);
++        } else {
++            mLoxyWidthSpring.snapTo(targetWidth);
++            mLoxyHeightSpring.snapTo(targetHeight);
++            mLoxyAlphaSpring.snapTo(hidden ? 0f : 1f);
++        }
++        if (hidden != mLoxyPillHidden) {
++            mLoxyPillHidden = hidden;
++            updateSamplingState();
++        }
++    }
++
++    /** Loxy: "long" handle width, never narrower than AOSP nor wider than the screen margins. */
++    private int getLoxyLongHandleWidth(TaskbarActivityContext activity, float density) {
++        int available = mStashedHandleView.getWidth();
++        if (available <= 0) {
++            available = activity.getDeviceProfile().getDeviceProperties().getWidthPx();
++        }
++        int margins = 2 * Math.round(LoxyDesign.PAGE_MARGIN * density);
++        int width = Math.min(Math.round(LOXY_LONG_WIDTH_DP * density), available - margins);
++        return Math.max(mStashedHandleWidth, width);
++    }
++
++    private void onLoxyHandleSizeUpdate(int width, int height, boolean settled) {
++        width = Math.max(1, width);
++        height = Math.max(1, height);
++        if (width != mLoxyHandleWidth || height != mLoxyHandleHeight) {
++            mLoxyHandleWidth = width;
++            mLoxyHandleHeight = height;
++            mStashedHandleView.invalidateOutline();
++        }
++        if (settled) {
++            // Re-sample the luma below the final handle bounds.
++            updateSamplingState();
++        }
+     }
+ 
+     protected void updateStashedHandleHintScale() {
+@@ -409,6 +551,8 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+         pw.println(prefix + "\tisStashedHandleVisible=" + isStashedHandleVisible());
+         pw.println(prefix + "\tmStashedHandleWidth=" + mStashedHandleWidth);
+         pw.println(prefix + "\tmStashedHandleHeight=" + mStashedHandleHeight);
++        pw.println(prefix + "\tmLoxyPill=" + mLoxyPill
++                + " size=" + mLoxyHandleWidth + "x" + mLoxyHandleHeight);
+         if (mRegionSamplingHelper != null) {
+             mRegionSamplingHelper.dump(prefix, pw);
+         }
+@@ -437,7 +581,8 @@ public class StashedHandleViewController implements TaskbarControllers.LoggableT
+ 
+     @Override
+     public int getNavHandleWidth(Context context) {
+-        return mStashedHandleWidth;
++        // Loxy: report the drawn width (loxy_nav_pill "long" is wider than AOSP).
++        return mLoxyHandleWidth > 0 ? mLoxyHandleWidth : mStashedHandleWidth;
+     }
+ 
+     @Override
+diff --git a/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java b/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java
+index 615db01..a5495df 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java
++++ b/quickstep/src/com/android/launcher3/taskbar/TaskbarTransitions.java
+@@ -16,11 +16,17 @@
+ 
+ package com.android.launcher3.taskbar;
+ 
++import android.graphics.drawable.Drawable;
++import android.graphics.drawable.LayerDrawable;
+ import android.view.View;
+ 
++import androidx.annotation.Nullable;
++
+ import com.android.launcher3.R;
++import com.android.launcher3.loxy.LoxyLauncherSettings;
+ import com.android.launcher3.taskbar.navbutton.NearestTouchFrame;
+ import com.android.systemui.shared.statusbar.phone.BarTransitions;
++import com.loxy.common.LoxyMaterial;
+ 
+ import java.io.PrintWriter;
+ 
+@@ -39,6 +45,11 @@ public class TaskbarTransitions extends BarTransitions implements
+ 
+     private final NearestTouchFrame mView;
+ 
++    /** Loxy: NAVBAR material layer, created the first time a non-opaque material is used. */
++    @Nullable
++    private LoxyNavbarBackground mLoxyBackground;
++    private boolean mLoxyActive;
++
+     public TaskbarTransitions(TaskbarActivityContext context, NearestTouchFrame view) {
+         super(view, R.drawable.nav_background);
+ 
+@@ -117,6 +128,44 @@ public class TaskbarTransitions extends BarTransitions implements
+         if (mAutoDim) {
+             applyLightsOut(false, true);
+         }
++        if (mLoxyBackground != null) {
++            mLoxyBackground.setDarkIntensity(darkIntensity);
++        }
++    }
++
++    /**
++     * Loxy: applies the NAVBAR material (loxy_material_navbar). OPAQUE, the default, keeps the
++     * AOSP background exactly as it is; any other material silences the AOSP mode colour and
++     * draws the Loxy surface instead.
++     *
++     * @param settings the Loxy settings, or null outside the phone 3-button mode (the AOSP
++     *                 background is then kept / restored).
++     * @param edge one of the {@link LoxyNavbarBackground} EDGE_ constants (glass hairline side).
++     */
++    void updateLoxyMaterial(@Nullable LoxyLauncherSettings settings, int edge) {
++        if (mLoxyBackground == null) {
++            if (settings == null || settings.isOpaque(LoxyMaterial.NAVBAR)) {
++                // Nothing to draw, keep the AOSP background object untouched.
++                return;
++            }
++            mLoxyBackground = new LoxyNavbarBackground(mView);
++            mLoxyBackground.setDarkIntensity(mDarkIntensity);
++            // AOSP background first, the Loxy surface above it (below the buttons).
++            mView.setBackground(new LayerDrawable(
++                    new Drawable[] {mBarBackground, mLoxyBackground}));
++        }
++        mLoxyBackground.setEdge(edge);
++        mLoxyActive = mLoxyBackground.updateMaterial(settings);
++        // Default override alpha of the AOSP background is 1 (see init()).
++        mBarBackground.setOverrideAlpha(mLoxyActive ? 0f : 1f);
++    }
++
++    /** Loxy: releases the material layer (blur region and listeners). */
++    void destroyLoxyMaterial() {
++        if (mLoxyBackground != null) {
++            mLoxyBackground.release();
++        }
++        mLoxyActive = false;
+     }
+ 
+     @Override
+@@ -131,5 +180,6 @@ public class TaskbarTransitions extends BarTransitions implements
+         pw.println(prefix + "\tbg overrideAlpha: " + mBarBackground.getOverrideAlpha());
+         pw.println(prefix + "\tbg color: " + mBarBackground.getColor());
+         pw.println(prefix + "\tbg frame: " + mBarBackground.getFrame());
++        pw.println(prefix + "\tmLoxyActive: " + mLoxyActive);
+     }
+ }
+diff --git a/quickstep/src/com/android/launcher3/taskbar/navbutton/AbstractNavButtonLayoutter.kt b/quickstep/src/com/android/launcher3/taskbar/navbutton/AbstractNavButtonLayoutter.kt
+index 62a49ed..f9ee2eb 100644
+--- a/quickstep/src/com/android/launcher3/taskbar/navbutton/AbstractNavButtonLayoutter.kt
++++ b/quickstep/src/com/android/launcher3/taskbar/navbutton/AbstractNavButtonLayoutter.kt
+@@ -30,6 +30,7 @@ import android.widget.Space
+ import com.android.launcher3.DeviceProfile
+ import com.android.launcher3.R
+ import com.android.launcher3.Utilities
++import com.android.launcher3.taskbar.LoxyNavStyle
+ import com.android.launcher3.taskbar.navbutton.NavButtonLayoutFactory.NavButtonLayoutter
+ import com.android.launcher3.util.SettingsCache
+ 
+@@ -64,7 +65,9 @@ abstract class AbstractNavButtonLayoutter(
+         // setup back button drawable
+         if (backButton != null && backButton.resources != null) {
+             val rotateDrawable = RotateDrawable()
+-            rotateDrawable.drawable = backButton.context?.getDrawable(R.drawable.ic_sysbar_back)
++            // Loxy: glyph set from loxy_nav_buttons (AOSP ic_sysbar_back by default).
++            rotateDrawable.drawable =
++                backButton.context?.let { it.getDrawable(LoxyNavStyle.backGlyph(it)) }
+             rotateDrawable.fromDegrees = 0f
+             rotateDrawable.toDegrees = if (Utilities.isRtl(backButton.resources)) 90f else -90f
+             backButton.setImageDrawable(rotateDrawable)
+diff --git a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+index 89ba7b3..bbe237a 100644
+--- a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
++++ b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+@@ -70,6 +70,18 @@ public final class LoxyLauncherSettings {
+     public static final String RECENTS_STACK = "stack";
+     public static final String RECENTS_CAROUSEL = "carousel";
+ 
++    /** Gesture handle styles (loxy_nav_pill). */
++    public static final String NAV_PILL_AOSP = "aosp";
++    public static final String NAV_PILL_THIN = "thin";
++    public static final String NAV_PILL_LONG = "long";
++    public static final String NAV_PILL_HIDDEN = "hidden";
++
++    /** 3-button glyph sets (loxy_nav_buttons). */
++    public static final String NAV_BUTTONS_AOSP = "aosp";
++    public static final String NAV_BUTTONS_LOXY = "loxy";
++    public static final String NAV_BUTTONS_DOTS = "dots";
++    public static final String NAV_BUTTONS_LINES = "lines";
++
+     public static final int ICON_SIZE_DEFAULT = 100;
+     public static final int ICON_SIZE_MIN = 70;
+     public static final int ICON_SIZE_MAX = 130;
+@@ -79,6 +91,7 @@ public final class LoxyLauncherSettings {
+             LoxyKeys.MATERIAL_PREFIX + LoxyMaterial.DOCK,
+             LoxyKeys.MATERIAL_PREFIX + LoxyMaterial.DRAWER,
+             LoxyKeys.MATERIAL_PREFIX + LoxyMaterial.FOLDER,
++            LoxyKeys.MATERIAL_PREFIX + LoxyMaterial.NAVBAR,
+             LoxyKeys.GLASS_BLUR_RADIUS,
+             LoxyKeys.GLASS_TINT_ALPHA,
+             LoxyKeys.TRANSLUCENT_ALPHA,
+@@ -106,6 +119,8 @@ public final class LoxyLauncherSettings {
+             LoxyKeys.DRAWER_LAYOUT,
+             LoxyKeys.ICON_ANIM,
+             LoxyKeys.RECENTS_STYLE,
++            LoxyKeys.NAV_PILL,
++            LoxyKeys.NAV_BUTTONS,
+             LoxyKeys.ACCENT_COLOR,
+             LoxyKeys.THEME_MODE,
+             LoxyKeys.EXTRA_DARK_ACTIVE,
+@@ -166,6 +181,8 @@ public final class LoxyLauncherSettings {
+     private volatile String mDrawerLayout = DRAWER_VERTICAL;
+     private volatile boolean mIconAnim = true;
+     private volatile String mRecentsStyle = RECENTS_STACK;
++    private volatile String mNavPill = NAV_PILL_THIN;
++    private volatile String mNavButtons = NAV_BUTTONS_AOSP;
+ 
+     private final ContentObserver mObserver;
+ 
+@@ -271,6 +288,16 @@ public final class LoxyLauncherSettings {
+                     mRecentsStyle = oneOf(LoxyKeys.getString(mResolver, key, RECENTS_STACK),
+                             RECENTS_STACK, RECENTS_STACK, RECENTS_CAROUSEL);
+                     break;
++                case LoxyKeys.NAV_PILL:
++                    mNavPill = oneOf(LoxyKeys.getString(mResolver, key, NAV_PILL_THIN),
++                            NAV_PILL_THIN, NAV_PILL_AOSP, NAV_PILL_THIN, NAV_PILL_LONG,
++                            NAV_PILL_HIDDEN);
++                    break;
++                case LoxyKeys.NAV_BUTTONS:
++                    mNavButtons = oneOf(LoxyKeys.getString(mResolver, key, NAV_BUTTONS_AOSP),
++                            NAV_BUTTONS_AOSP, NAV_BUTTONS_AOSP, NAV_BUTTONS_LOXY,
++                            NAV_BUTTONS_DOTS, NAV_BUTTONS_LINES);
++                    break;
+                 default:
+                     if (isMaterialKey(key)) {
+                         synchronized (mMaterialCache) {
+@@ -454,6 +481,26 @@ public final class LoxyLauncherSettings {
+         return s == null || RECENTS_STACK.equals(s.mRecentsStyle);
+     }
+ 
++    // ------------------------------------------------------------------------- navigation bar
++
++    /**
++     * Gesture handle style: {@link #NAV_PILL_THIN} (default), {@link #NAV_PILL_AOSP},
++     * {@link #NAV_PILL_LONG} or {@link #NAV_PILL_HIDDEN}.
++     */
++    @NonNull
++    public String getNavPill() {
++        return mNavPill;
++    }
++
++    /**
++     * 3-button glyph set: {@link #NAV_BUTTONS_AOSP} (default), {@link #NAV_BUTTONS_LOXY},
++     * {@link #NAV_BUTTONS_DOTS} or {@link #NAV_BUTTONS_LINES}.
++     */
++    @NonNull
++    public String getNavButtons() {
++        return mNavButtons;
++    }
++
+     @NonNull
+     public ContentResolver getContentResolver() {
+         return mResolver;
+-- 
+2.43.0
+

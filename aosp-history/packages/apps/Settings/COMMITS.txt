@@ -1,0 +1,74 @@
+b8b221ff825b17bbeee82f286bd7d6d096e3bbdf Loxy OS <uzem@klu.edu.tr> Thu Oct 15 17:05:31 2026 +0300 Loxy OS: UI, theme, materials and system customizations (2026-10-14)
+9f061a424f9665dcd245343b51be070c0d05459a Loxy OS <loxy@localhost> Thu Oct 15 19:30:42 2026 +0300 Loxy UI: LTD restyle, 6 categories, Test and Apply buttons
+f91b28edb13e615e32138cc4a8f977cdd4d75614 Loxy OS <loxy@localhost> Thu Oct 15 19:34:42 2026 +0300 LoxySwitch: onMeasure is public in SwitchCompat
+28c1cff9e6d725522760f7448b31affddfc3e267 Loxy OS <loxy@localhost> Thu Oct 15 23:37:00 2026 +0300 Loxy UI: launcher settings, no brand names in labels
+3877cec6f7b0c22e91db0561038d727e6f706143 Loxy OS <loxy@localhost> Thu Oct 15 23:53:47 2026 +0300 Loxy UI: SystemUI settings (QS sliders, modules, volume, lock widgets, AOD dim)
+65e4acbb67e9ae737daff62f5c7d0aef53bc59fe Loxy OS <loxy@localhost> Fri Oct 16 00:03:08 2026 +0300 About: real 3D glass crystal
+34595860796a60c8193e4c121a01367e16d5fe26 Loxy OS <loxy@localhost> Fri Oct 16 00:15:54 2026 +0300 Loxy UI: notch screen-off style and power menu bridge option
+c4f45c6ada601d1d26d53ce855b14c7f04528ff1 Loxy OS <loxy@localhost> Fri Oct 16 00:17:37 2026 +0300 Loxy UI: per-app notification arrival animation is back
+157dc5d7e4d7970ec3a74c647a9b9747cad9df40 Android Developer <developer@aosp.local> Fri Oct 16 07:50:03 2026 +0300 Loxy UI: live editor preview rendering helpers
+b372f7d51a367c00dc170fc308ed0dda5d68e0b2 Android Developer <developer@aosp.local> Fri Oct 16 19:50:37 2026 +0300 fix(Settings): keep LoxyCardDrawable and LTD classes from R8 stripping
+f393502e83cc3181b6f746eec60f5c923d3e4065 Loxy OS <loxy@localhost> Tue Oct 20 21:33:19 2026 +0300 WIP: uncommitted Loxy work saved as is
+97f905ee683ddf5d0119f7d7d584e23c29516e71 Loxy OS <loxy@localhost> Wed Oct 21 02:13:02 2026 +0300 WIP: partial agent work at the session limit (20 Oct, 22:50)
+9298a7b94c0e4a53262d65d51e1bc32e03c5f586 Loxy OS <loxy@localhost> Wed Oct 21 02:41:31 2026 +0300 About: ray-traced AGSL crystal (WIP, not built yet)
+b8ce66e33f64f2bbf4a2a3fab57f1596ff69bccd Loxy OS <loxy@localhost> Wed Oct 21 03:01:59 2026 +0300 Loxy UI: per-page live previews from real data, real component variants (WIP, not built)
+46459ec001677f7ae2543eb19c78323b4483b0f0 Loxy OS <loxy@localhost> Wed Oct 21 07:13:39 2026 +0300 WIP: Settings changes at the second session limit (21 Oct)
+655183684acb20c5ec5c3672d29284e1e9168daf Loxy OS <loxy@localhost> Thu Oct 22 16:26:20 2026 +0300 Loxy UI: fix compile errors found by javac (library R classes, spring init)
+850a0db3e06158e0bbadbc08267cc3e3f9a94da0 Loxy OS <loxy@localhost> Thu Oct 22 16:39:30 2026 +0300 WIP Loxy UI: icon glass, motion tuning, Good Lock pages (generated XML, data store, icon renderer)
+a1adfdc1b1bf23d1d7a138ff20514dfa35dbf0af Loxy OS <loxy@localhost> Thu Oct 22 16:53:12 2026 +0300 Loxy UI: icon modes and glass, motion tuning preview, Good Lock equivalents (javac-checked, not built)
+87a60c540c2eb42090ec5b63af3ab6272ad38971 Loxy OS <loxy@localhost> Thu Oct 22 16:56:57 2026 +0300 Loxy UI: stock M3 filter chips, lighter preview assets
+6b9c9b55554ea0391190fcecdabb6cdb0e950cde Loxy OS <loxy@localhost> Thu Oct 22 21:02:26 2026 +0300 WIP: unfinished icon renderer work at the session limit (22 Oct)
+430ff1924e6fe5a95a868290edefb5be09dbdedb Loxy OS <loxy@localhost> Thu Oct 22 21:04:33 2026 +0300 Loxy UI: dock defaults follow the One UI home (no background, no button)
+6780e7aec130251e2639678223db91e825c265a4 Loxy OS <loxy@localhost> Thu Oct 22 21:48:52 2026 +0300 Loxy UI: every animation variant selectable
+5b8593b1790a9899634b4f9aff0013e80ccb61f5 Loxy OS <loxy@localhost> Fri Oct 23 19:02:43 2026 +0300 Loxy UI: stock AOSP components
+81b9f67ebef7e2d8209db4a52a8c5aa6c2508f98 Loxy OS <loxy@localhost> Fri Oct 23 19:14:09 2026 +0300 Loxy UI: clock depth switch
+dc4ae78d5e9d6d28bc29389dd7f6c60e4056eb88 Loxy OS <loxy@localhost> Fri Oct 23 22:07:01 2026 +0300 Loxy UI: clean island preview controls
+5b28cdb738d711a46d03b42258203bf2a1303ab7 Android Developer <developer@aosp.local> Tue Oct 27 21:25:04 2026 +0300 Loxy UI: island controls editor (home-screen style)
+65db1d6bcb520c51621381bc3ee17e59cccb7717 Android Developer <developer@aosp.local> Tue Oct 27 22:18:07 2026 +0300 Loxy UI: one colour source, no row dividers, About with the real logo
+ba7a8c4f2140cc85c381e867fc7cd71e4966985e Android Developer <developer@aosp.local> Tue Oct 27 22:37:07 2026 +0300 Loxy UI: Pixel icon style, colour roles only where they work
+147809905c1553d84065e83c6c9e4e672c21ae6f Android Developer <developer@aosp.local> Tue Oct 27 22:44:30 2026 +0300 Loxy UI: Settings icon colour by real category; preview matches
+c3534dc8257ab658ce15ea56c6207ebe6ca67812 Android Developer <developer@aosp.local> Tue Oct 27 22:53:37 2026 +0300 Loxy UI: no dead options on the look pages
+355ea1243e67c83c24207ed8cf6d7ca9d94f1436 Android Developer <developer@aosp.local> Tue Oct 27 22:58:02 2026 +0300 Loxy UI: Android default sound theme, no dead folder style
+c955cc6b8bda0e95feea43cd85cc2a29c1c48fd4 Android Developer <developer@aosp.local> Tue Oct 27 23:00:17 2026 +0300 Loxy UI: real lock screen preview, honest controls, real Dene actions
+60e4b5209dd2f91086c1984edb222abb33682c7a Android Developer <developer@aosp.local> Tue Oct 27 23:13:51 2026 +0300 Loxy UI wallpapers: only real pictures, depth for lock-only pictures
+f35d95361ce620fda8acfad5498ef29df6260c43 Android Developer <developer@aosp.local> Wed Oct 28 02:30:11 2026 +0300 Loxy UI editors: real lock screen or plain editor, no drawn phones
+af838dbd471ddf131df5d074ced6544ddc3c0fa0 Android Developer <developer@aosp.local> Wed Oct 28 02:33:01 2026 +0300 Loxy UI volume position: no drawn lock screen, the real panel on release
+b4276fd9b2a581aaf5a6fddb82fcdd7a717cf479 Android Developer <developer@aosp.local> Wed Oct 28 02:35:54 2026 +0300 Loxy UI wallpapers: video wallpaper entry
+94140b735c667cfb60a4b024863e91de5350a9f7 Android Developer <developer@aosp.local> Wed Oct 28 02:58:22 2026 +0300 Merge branch 'loxy-sub-1027' into loxy-me-1027
+390b1ceb923f1a554d651ffd8d0e9051e7a87a23 Android Developer <developer@aosp.local> Tue Nov 10 18:53:40 2026 +0300 Loxy UI wallpapers: parallax wallpaper entry
+76d44dc304f392d545372bd06ee8437cfaae9530 Android Developer <developer@aosp.local> Tue Nov 10 18:59:25 2026 +0300 Loxy UI LED matrix: real animation editor
+ef56031d45d62180e6b5c1946629950ba752abb8 Android Developer <developer@aosp.local> Tue Nov 10 19:16:30 2026 +0300 Settings: flat two-colour icons by default, wallpaper colour roles
+ec580134045827ed47306e0274bccecfe81cd47b Android Developer <developer@aosp.local> Tue Nov 10 19:20:12 2026 +0300 Loxy UI: Guvenlik page (unlock methods, 2D face unlock, unlock animations)
+60feb9d707606b92585e04ea5d9d43818a4f3a10 Android Developer <developer@aosp.local> Tue Nov 10 21:44:30 2026 +0300 Settings: faster default motion speed in Loxy UI
+50b48c58af020c6104b033c66f8b82793cfc5885 Android Developer <developer@aosp.local> Tue Nov 10 21:51:50 2026 +0300 Settings: glyph-only homepage icons by default, colour choices
+3d679876a37a0f97aac2f1b929adfa5390b7a310 Android Developer <developer@aosp.local> Tue Nov 10 22:03:50 2026 +0300 Settings: "Adadan" notification style
+bbbf4537f403775577530fec0eb951627eb6aee8 Android Developer <developer@aosp.local> Tue Nov 10 22:07:00 2026 +0300 Settings: Loxy power menu is the default style
+3a0458cd36983ee1ffbe3c528deb7e0b50ea6cc2 Android Developer <developer@aosp.local> Tue Nov 10 22:11:17 2026 +0300 Settings: Akilli AOD and pocket switches
+768087949ac7d82d4f53433ded4444899efb6c12 Android Developer <developer@aosp.local> Tue Nov 10 22:17:14 2026 +0300 Settings: preview uses the app icon squircle, 112 % icon size
+38d9233144ccd254fa18abd03f9c8e3b834dfd16 Android Developer <developer@aosp.local> Tue Nov 10 22:18:53 2026 +0300 Settings: icon preview normalises the glyph like the launcher
+9396a8924a36df1c54da8faed0dc3e55e63eed0b Android Developer <developer@aosp.local> Tue Nov 10 22:32:31 2026 +0300 Settings: accent glyph icons without background by default
+6b8f91d523b5c74efee72d02ed9b639b3e3c4763 Android Developer <developer@aosp.local> Tue Nov 10 22:50:53 2026 +0300 Loxy klavye: Ayarlar klavye sayfası ve tuş düzenleyici
+c6029259b9441d79ccaf0a75238478e7f983062c Android Developer <developer@aosp.local> Wed Nov 11 01:24:49 2026 +0300 Merge branch 'loxy-sub-1110' into loxy-me-1110
+90891d95d5563cf1818aff4e5a21660d226900ff Android Developer <developer@aosp.local> Wed Nov 11 08:41:15 2026 +0300 Ayarlar: Cihazda kilit açma sayfasında Yüz tanıma (Loxy 2D yüz kilidi)
+ad91e19dd763315cb1904985d644db369df4e0f2 Android Developer <developer@aosp.local> Wed Nov 11 08:46:45 2026 +0300 Ayarlar: ses paneli konumu Çentikte (varsayılan)
+6c6c4ee9497410eee366e5bb66f958ddeb2aa45c Android Developer <developer@aosp.local> Wed Nov 11 08:49:58 2026 +0300 Ayarlar: saat varsayılanları (opaklık 92, kalınlık 650)
+3078e6349f47e1b2a62ea31cc8f97d22538b412e Android Developer <developer@aosp.local> Wed Nov 11 13:15:46 2026 +0300 Ayarlar: saat yüksekliği, rakam genişliği, cam buzluluğu
+f780fc309ebbdcc66cbc0fee7099c5979f20031c Android Developer <developer@aosp.local> Wed Nov 11 18:09:51 2026 +0300 Ayarlar: menü kopyaları kaldırıldı, Loxy sayfaları Android sayfalarında, Uygula modu yok
+6c4ed9438574fdcaaac26a992d812f4cb70ad401 Android Developer <developer@aosp.local> Wed Nov 11 20:51:26 2026 +0300 Ayarlar: Android sayfalarındaki eski elle eklenmiş Loxy kategorileri kaldırıldı
+c376c69dfcbcafdf4cb8aca8686e5ca5c5107ad1 Android Developer <developer@aosp.local> Wed Nov 11 21:38:57 2026 +0300 Ayarlar: silinmiş loxy_cat_sound sayfasına kalan başvuru kaldırıldı
+753c71fe53c4a72dda1ce174267d7cdab59c78cf Android Developer <developer@aosp.local> Wed Nov 11 21:38:59 2026 +0300 Ayarlar: kilit ekranı ve AOD düzenleyicisi (1. aşama)
+953fa0cde9aea902cb24030dbcdd1a972c6a6a0a Android Developer <developer@aosp.local> Wed Nov 11 21:39:58 2026 +0300 Ayarlar: Duvar kağıtları > Eğime göre hareket (loxy_wall_tilt)
+f3d7bbfc6d46ed3661f2330c3a5d39029492a11b Android Developer <developer@aosp.local> Wed Nov 11 22:23:41 2026 +0300 Ayarlar: kilit/AOD düzenleyicisinin 1. aşaması tamam
+e6b7a30e47b098c40467e31dd5a79e131e334da9 Android Developer <developer@aosp.local> Wed Nov 11 23:37:12 2026 +0300 Duvar kağıdı sayfası açılırken çökmesin: Material düğmelerine Material 3 teması
+ce6ce678562db49c86898bdb66bf2eaa8a88e242 Android Developer <developer@aosp.local> Thu Nov 12 15:19:15 2026 +0300 Duvar kağıdı: küçük fotoğraf seçilince boyutunu söyle
+f7aef76fb8fe5d993fff036ab727d24d0f8bffde Android Developer <developer@aosp.local> Fri Nov 13 15:50:21 2026 +0300 Telefon hakkında: işlemci kartına sessiz sürpriz (8 hızlı dokunuş)
+f172fd47a319b0d7ec5076f4f76cf5ca9ac49d3f Android Developer <developer@aosp.local> Fri Nov 13 17:57:02 2026 +0300 Düzenleyici önizlemesi: cam saat keskin duvar kâğıdını kırar
+f42f0ecb88f2678703d67b476378910bbb52ce66 Android Developer <developer@aosp.local> Fri Nov 13 18:20:32 2026 +0300 Kilit ekranı saati tek yerden: AOSP "Dinamik saat" ve düzenleyicideki "Saat yüzü" kalktı
+6145b91419c77fba706f75ca5112cc05b4bf0650 Android Developer <developer@aosp.local> Fri Nov 13 18:20:33 2026 +0300 Loxy UI: "Matris kodla", bütün LED matrisler tek listede, içerik atama
+3ca96f9e90867fd845ef3e898b56fa477dbc5d37 Android Developer <developer@aosp.local> Fri Nov 13 19:14:22 2026 +0300 Kilit ekranı, saat ve AOD tek yerde: Loxy UI'da tek sayfa
+6d807d9d31f3e8aca1388a0af334d4b788a4cb9f Android Developer <developer@aosp.local> Fri Nov 13 21:27:40 2026 +0300 Ayarlar: aynı ayarın ikinci yerleri kalktı (madde 118, ikinci adım)
+5e75b0d6f3c94571adb649c01e16f7afa23a97e4 Android Developer <developer@aosp.local> Fri Nov 13 23:41:38 2026 +0300 Kilit ekranı düzenleyicisi: telefonun gerçek çentiği görünüyor (madde 120b)
+01a0209fcf302aef83698e59d19650eb03a6ca29 Android Developer <developer@aosp.local> Sat Nov 14 00:23:36 2026 +0300 Kilit ekranı ve AOD tuvali çentiğe girmiyor (madde 120)
+9a2f2fc65e2acb3ba7171b806764d9099fb6d104 Android Developer <developer@aosp.local> Thu Dec 3 17:22:25 2026 +0300 144-145: şarj çentikten (ada), AOSP/Loxy tam ekran şarj efekti ve kilit ekranı şarj yazısı varsayılan kapalı
+5d7c5cdf1a27ea90083e5601a78c3a31ca4e5bed Android Developer <developer@aosp.local> Thu Dec 3 17:35:25 2026 +0300 148: şarj enerjisi alttan, elle yeniden çizildi (AGSL enerji alanı, izli kıvılcımlar, cam pil)
+92f3819522ebf9348e52c60dd6e947fd777289d3 Android Developer <developer@aosp.local> Thu Dec 3 17:47:54 2026 +0300 141: hızlı panel iOS 26 Denetim Merkezi görünümü (cam kontroller, daire/kapsül, kontrol rengi)

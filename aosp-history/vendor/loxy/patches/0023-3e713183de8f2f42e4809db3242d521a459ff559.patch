@@ -1,0 +1,45 @@
+From 3e713183de8f2f42e4809db3242d521a459ff559 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 16:52:45 +0300
+Subject: [PATCH] LoxyServices: wire edge gestures and the activity log into
+ LoxyApp
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../LoxyServices/src/com/loxy/services/AppColors.java  | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/packages/LoxyServices/src/com/loxy/services/AppColors.java b/packages/LoxyServices/src/com/loxy/services/AppColors.java
+index e80fcf3..4bac4f9 100644
+--- a/packages/LoxyServices/src/com/loxy/services/AppColors.java
++++ b/packages/LoxyServices/src/com/loxy/services/AppColors.java
+@@ -28,7 +28,7 @@ import java.util.Map;
+  * Main thread only.
+  */
+ final class AppColors {
+-    private static final int SAMPLE = 48;
++    private static final int ICON_PX = 48;
+     private static final int MAX_CACHED = 96;
+     /** Package -> dominant icon colour (raw, 0 = none). */
+     private static final ArrayMap<String, Integer> sIconColors = new ArrayMap<>();
+@@ -75,13 +75,13 @@ final class AppColors {
+         // Draw a copy: the original drawable may be shown by an ImageView with its own bounds.
+         Drawable.ConstantState cs = icon.getConstantState();
+         Drawable d = cs != null ? cs.newDrawable().mutate() : icon;
+-        Bitmap b = Bitmap.createBitmap(SAMPLE, SAMPLE, Bitmap.Config.ARGB_8888);
++        Bitmap b = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);
+         try {
+             Canvas c = new Canvas(b);
+-            d.setBounds(0, 0, SAMPLE, SAMPLE);
++            d.setBounds(0, 0, ICON_PX, ICON_PX);
+             d.draw(c);
+-            int[] px = new int[SAMPLE * SAMPLE];
+-            b.getPixels(px, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE);
++            int[] px = new int[ICON_PX * ICON_PX];
++            b.getPixels(px, 0, ICON_PX, 0, 0, ICON_PX, ICON_PX);
+             int n = 0;
+             for (int p : px) {
+                 if (Color.alpha(p) >= 250) px[n++] = p;
+-- 
+2.43.0
+

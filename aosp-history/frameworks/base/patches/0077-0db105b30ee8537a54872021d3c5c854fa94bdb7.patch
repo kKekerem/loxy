@@ -1,0 +1,126 @@
+From 0db105b30ee8537a54872021d3c5c854fa94bdb7 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Sat, 14 Nov 2026 07:22:36 +0300
+Subject: [PATCH] =?UTF-8?q?PIN=20ekran=C4=B1=20a=C3=A7=C4=B1kken=20arkadak?=
+ =?UTF-8?q?i=20kilit=20ekran=C4=B1=20LED'i=20bo=C5=9Funa=20=C3=A7iziyordu?=
+ =?UTF-8?q?=20(madde=20121g)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+PIN ekranı (bouncer) kilit ekranını örterken kilit ekranının LED matrisleri
+oynamayı sürdürüyordu. Her LED karesi (saniyede 10-12) kilit ekranı penceresinin
+tamamını yeniden çizdiriyor, SurfaceFlinger da GPU'da yeniden birleştirip
+bulanıklaştırıyordu. Bu, PIN girilirken oluyordu.
+
+Kilit ekranı kökü artık PIN ekranı katmanı onu örttüğünde (sahne düzeni boşta,
+Overlays.Bouncer açık) LoxyCanvasView'a bildiriyor. LED döngüsü duruyor. Kilit
+ekranı yeniden görününce kendi zamanından devam ediyor: hiç durmamış gibi.
+"Bir kez" oynayan ve bu arada biten matris son karesinde kalıyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I446b965e9788d07862aac45ad0d3dfe405042158
+---
+ .../elements/LockscreenRootElementProvider.kt | 14 +++++++-
+ .../loxy/lockscreen/LoxyCanvasLayer.kt        | 33 ++++++++++++++++---
+ 2 files changed, 41 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenRootElementProvider.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenRootElementProvider.kt
+index 46445588b..362fbdd7a 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenRootElementProvider.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenRootElementProvider.kt
+@@ -116,8 +116,20 @@ constructor(
+                 // Loxy: the lock screen / AOD canvas behind the scene layout (dates, LED
+                 // matrices, battery, shortcuts at the user's grid cells); the editor's widgets
+                 // above it, each taking touches only inside its own cells.
++                // Loxy (item 121g): the PIN pad shown over the lock screen (no transition
++                // running) covers the canvas: its LED matrices pause behind it.
++                val loxyCovered =
++                    androidx.compose.runtime.remember(contentScope) {
++                        androidx.compose.runtime.derivedStateOf {
++                            contentScope.layoutState.isIdle() &&
++                                com.android.systemui.scene.shared.model.Overlays.Bouncer in
++                                    contentScope.layoutState.currentOverlays
++                        }
++                    }
+                 Box(Modifier.fillMaxSize()) {
+-                    com.android.systemui.loxy.lockscreen.LoxyCanvasLayer()
++                    com.android.systemui.loxy.lockscreen.LoxyCanvasLayer(
++                        covered = loxyCovered.value
++                    )
+                     with(scopeFactory.create(contentScope, innerContext)) {
+                         LockscreenSceneLayout(viewModel.isUdfpsSupported)
+                     }
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt b/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt
+index 38571e26a..245f1db5a 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt
+@@ -44,8 +44,12 @@ import kotlin.math.min
+  * The same [LoxyCanvasRenderer] draws the editor's preview.
+  */
+ @Composable
+-fun LoxyCanvasLayer(modifier: Modifier = Modifier) {
+-    AndroidView(factory = { ctx -> LoxyCanvasView(ctx) }, modifier = modifier.fillMaxSize())
++fun LoxyCanvasLayer(modifier: Modifier = Modifier, covered: Boolean = false) {
++    AndroidView(
++        factory = { ctx -> LoxyCanvasView(ctx) },
++        modifier = modifier.fillMaxSize(),
++        update = { it.setCovered(covered) },
++    )
+ }
+ 
+ class LoxyCanvasView(context: Context) : View(context) {
+@@ -56,6 +60,12 @@ class LoxyCanvasView(context: Context) : View(context) {
+     private var layout: LoxyCanvasLayout? = null
+     private var aod = false
+     private var ledLoop = false
++    /**
++     * Loxy (item 121g): the PIN pad (bouncer) covers the lock screen. Its LED matrices pause
++     * behind it: each LED frame redrew the whole lock screen window and SurfaceFlinger blurred it
++     * again, 10-12 times a second while the PIN was typed.
++     */
++    private var covered = false
+     private var ledStart = 0L
+     /**
+      * AOD: the LED matrices play for [AOD_LED_MS] after the screen goes to AOD, then hold the
+@@ -218,12 +228,23 @@ class LoxyCanvasView(context: Context) : View(context) {
+             else -1f
+     }
+ 
++    /**
++     * Item 121g: pauses the LED matrices while the PIN pad covers the lock screen. They go on
++     * from their own time when it shows again, as if they had kept playing.
++     */
++    fun setCovered(c: Boolean) {
++        if (c == covered) return
++        covered = c
++        updateLedLoop(keepTime = true)
++    }
++
+     /** The LED matrices animate only when one of the shown canvas has more than one frame. */
+-    private fun updateLedLoop() {
++    private fun updateLedLoop(keepTime: Boolean = false) {
+         val l = layout
+         val canvas = if (aod) LoxyCanvasLayout.AOD else LoxyCanvasLayout.LOCK
+         val want =
+             isAttachedToWindow &&
++                !covered &&
+                 l != null &&
+                 !(aod && frozenLedTime >= 0) &&
+                 l.canvas(canvas).any {
+@@ -233,8 +254,10 @@ class LoxyCanvasView(context: Context) : View(context) {
+         if (want == ledLoop) return
+         ledLoop = want
+         if (want) {
+-            ledStart = SystemClock.uptimeMillis()
+-            if (aod) aodLedUntil = ledStart + AOD_LED_MS
++            if (!keepTime || ledStart == 0L) {
++                ledStart = SystemClock.uptimeMillis()
++                if (aod) aodLedUntil = ledStart + AOD_LED_MS
++            }
+             scheduleLed()
+         } else {
+             Choreographer.getInstance().removeFrameCallback(ledTick)
+-- 
+2.43.0
+

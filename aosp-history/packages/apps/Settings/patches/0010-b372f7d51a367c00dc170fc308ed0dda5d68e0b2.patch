@@ -1,0 +1,43 @@
+From b372f7d51a367c00dc170fc308ed0dda5d68e0b2 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 16 Oct 2026 19:50:37 +0300
+Subject: [PATCH] fix(Settings): keep LoxyCardDrawable and LTD classes from R8
+ stripping
+
+Change-Id: I9aa2104759446fb2e23fc3b5fc5ab411c1924024
+---
+ proguard.flags                                          | 8 ++++++++
+ src/com/android/settings/loxy/ltd/LoxyCardDrawable.java | 1 +
+ 2 files changed, 9 insertions(+)
+
+diff --git a/proguard.flags b/proguard.flags
+index b648707..8db6e25 100644
+--- a/proguard.flags
++++ b/proguard.flags
+@@ -80,3 +80,11 @@
+ 
+ # Keep the device state AppFunction schema
+ -keep class com.google.android.appfunctions.schema.common.v1.devicestate.** { *; }
++
++# Keep Loxy classes used via XML inflation or reflection
++-keep class com.android.settings.loxy.** { *; }
++-keepclassmembers class com.android.settings.loxy.** { *; }
++-keep class com.android.settings.loxy.ltd.LoxyCardDrawable$* {
++    public <init>();
++    *;
++}
+diff --git a/src/com/android/settings/loxy/ltd/LoxyCardDrawable.java b/src/com/android/settings/loxy/ltd/LoxyCardDrawable.java
+index 2e2d7d5..6de9129 100644
+--- a/src/com/android/settings/loxy/ltd/LoxyCardDrawable.java
++++ b/src/com/android/settings/loxy/ltd/LoxyCardDrawable.java
+@@ -37,6 +37,7 @@ import org.xmlpull.v1.XmlPullParser;
+  *
+  * <p>Inflated from XML as {@code <drawable class="...LoxyCardDrawable$Top"/>} etc.
+  */
++@androidx.annotation.Keep
+ public class LoxyCardDrawable extends Drawable {
+     public static final int SINGLE = 0;
+     public static final int TOP = 1;
+-- 
+2.43.0
+

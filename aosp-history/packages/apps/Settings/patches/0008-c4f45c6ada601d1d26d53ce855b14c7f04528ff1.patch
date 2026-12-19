@@ -1,0 +1,98 @@
+From c4f45c6ada601d1d26d53ce855b14c7f04528ff1 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 16 Oct 2026 00:17:37 +0300
+Subject: [PATCH] Loxy UI: per-app notification arrival animation is back
+
+SystemUI LoxyNotchDetach reads the per-app "anim" field
+(notch_detach | aosp); empty follows the global setting.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ib0f137e1fb713d5c3320553074daee3fe60f69e5
+---
+ res/values/loxy_strings.xml                   |  2 ++
+ .../settings/loxy/LoxyAppStylesFragment.java  | 28 ++++++++++++++++---
+ 2 files changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index ba392a1..0db7d9f 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -38,6 +38,8 @@
+     <string name="loxy_app_style_default">Varsayılan</string>
+     <string name="loxy_app_style_has_color">Özel renk</string>
+     <string name="loxy_app_style_has_edge">Kenar ışığı</string>
++    <string name="loxy_app_style_has_anim">Özel animasyon</string>
++    <string name="loxy_app_style_anim_global">Genel ayarı izle</string>
+     <string name="loxy_app_style_color">Bildirim rengi</string>
+     <string name="loxy_app_style_anim">Geliş animasyonu</string>
+     <string name="loxy_app_style_edge">Kenar ışığı rengi</string>
+diff --git a/src/com/android/settings/loxy/LoxyAppStylesFragment.java b/src/com/android/settings/loxy/LoxyAppStylesFragment.java
+index ed39a59..6001dad 100644
+--- a/src/com/android/settings/loxy/LoxyAppStylesFragment.java
++++ b/src/com/android/settings/loxy/LoxyAppStylesFragment.java
+@@ -33,9 +33,9 @@ import java.util.List;
+ import java.util.Set;
+ 
+ /**
+- * Per-app notification style: accent colour and edge-lighting colour, stored
+- * in loxy_app_styles JSON (read by SystemUI). The heads-up arrival animation
+- * field ("anim") stays hidden until SystemUI applies it.
++ * Per-app notification style: accent colour, edge-lighting colour and arrival
++ * animation ("anim": notch_detach | aosp; empty follows loxy_notif_anim), stored
++ * in loxy_app_styles JSON (read by SystemUI LoxyAppStyles / LoxyNotchDetach).
+  * Per-app sound/vibration uses the app's own notification channel settings.
+  */
+ public class LoxyAppStylesFragment extends SettingsPreferenceFragment {
+@@ -88,6 +88,10 @@ public class LoxyAppStylesFragment extends SettingsPreferenceFragment {
+             if (sb.length() > 0) sb.append(" · ");
+             sb.append(getString(R.string.loxy_app_style_has_edge));
+         }
++        if (!s.optString("anim", "").isEmpty()) {
++            if (sb.length() > 0) sb.append(" · ");
++            sb.append(getString(R.string.loxy_app_style_has_anim));
++        }
+         return sb.length() == 0 ? getString(R.string.loxy_app_style_default) : sb.toString();
+     }
+ 
+@@ -96,6 +100,7 @@ public class LoxyAppStylesFragment extends SettingsPreferenceFragment {
+         final String[] items = {
+             getString(R.string.loxy_app_style_color),
+             getString(R.string.loxy_app_style_edge),
++            getString(R.string.loxy_app_style_anim),
+             getString(R.string.loxy_app_style_sound),
+             getString(R.string.loxy_app_style_reset),
+         };
+@@ -105,7 +110,8 @@ public class LoxyAppStylesFragment extends SettingsPreferenceFragment {
+                     switch (which) {
+                         case 0: pickColor(pkg, "color", pref); break;
+                         case 1: pickColor(pkg, "edge", pref); break;
+-                        case 2:
++                        case 2: pickAnim(pkg, pref); break;
++                        case 3:
+                             startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                     .putExtra(Settings.EXTRA_APP_PACKAGE, pkg));
+                             break;
+@@ -115,6 +121,20 @@ public class LoxyAppStylesFragment extends SettingsPreferenceFragment {
+                 .show();
+     }
+ 
++    /** Arrival animation for this app; the first choice follows the global setting. */
++    private void pickAnim(String pkg, Preference pref) {
++        String[] names = getResources().getStringArray(R.array.loxy_notif_anim_entries);
++        String[] values = getResources().getStringArray(R.array.loxy_notif_anim_values);
++        String[] items = new String[names.length + 1];
++        items[0] = getString(R.string.loxy_app_style_anim_global);
++        System.arraycopy(names, 0, items, 1, names.length);
++        new AlertDialog.Builder(getContext())
++                .setTitle(R.string.loxy_app_style_anim)
++                .setItems(items, (d, which) ->
++                        update(pkg, "anim", which == 0 ? "" : values[which - 1], pref))
++                .show();
++    }
++
+     private void pickColor(String pkg, String field, Preference pref) {
+         Context ctx = getContext();
+         String[] names = getResources().getStringArray(R.array.loxy_app_color_names);
+-- 
+2.43.0
+

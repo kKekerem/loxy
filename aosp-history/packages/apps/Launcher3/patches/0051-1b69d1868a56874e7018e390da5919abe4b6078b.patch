@@ -1,0 +1,60 @@
+From 1b69d1868a56874e7018e390da5919abe4b6078b Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Sat, 14 Nov 2026 08:20:39 +0300
+Subject: [PATCH] =?UTF-8?q?H=C4=B1zl=C4=B1=20a=C3=A7-kapada=20uygulama=20a?=
+ =?UTF-8?q?nimasyonsuz=20a=C3=A7=C4=B1l=C4=B1yordu=20(madde=20122)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı (14 Kasım): "hala ve hala uygulama açılış kapanış sorunu var ... hala
+animasyon oynamıyor bazı yerlerde". Eve dönüşten hemen sonra dokunulan
+uygulamanın açılış animasyonu 28-150 ms'de kesiliyor, pencere tam ekrana
+sıçrıyordu. Kullanıcının 46 açılışından 31'i böyle kesildi (flash/anim_1114c);
+ölçümün kendi açılışları tam ~1,23 sn oynadı.
+
+Neden: eve kaydırma işleyicisi, son uygulamalar geçişi eve bittikten çok sonra,
+pencere yayının görünmez kuyruğu oturana kadar yaşıyordu (reset()
+STATE_SCALED_CONTROLLER_HOME'u bekliyor). Sonraki dokunuş giriş tüketicisini
+değiştirince bu eski işleyicide onConsumerAboutToBeSwitched() çalışıyordu:
+STATE_FINISH_WITH_NO_END + reset() -> resetStateForAnimationCancel() ->
+onTransitionCancelled() -> StateManager.goToState(Normal). Bu, Launcher'ın o
+anki animasyonunu iptal ediyordu. O an süren animasyon, dokunulan uygulamanın
+açılışıydı (QuickstepTransitionManager onu setCurrentAnimation ile kaydediyor).
+
+Artık eve bitmiş bir kaydırmanın işleyicisi (hedef HOME,
+STATE_CURRENT_TASK_FINISHED) yalnız geçersiz kılınıyor. Launcher zaten
+evde, yeni açılışın altında hiçbir şey sıfırlanmıyor. Sonraki hareket açılışı
+birleştirmeyle devralıyor (madde 89).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I425a06be47b22c4a2b5225073dee5e9b39c40f4f
+---
+ .../src/com/android/quickstep/AbsSwipeUpHandler.java  | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index aad9a35..9379fdb 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -2617,6 +2617,17 @@ public abstract class AbsSwipeUpHandler<
+                 && !mGestureState.getEndTarget().isLauncher) {
+             // Continued quick switch.
+             cancelCurrentAnimation();
++        } else if (mGestureState.getEndTarget() == HOME
++                && mStateCallback.hasStates(STATE_CURRENT_TASK_FINISHED)) {
++            // Loxy (item 122): this swipe already finished to home; only its window spring's
++            // invisible tail was settling. "Finishing it with no end" put the launcher back to
++            // its rest state with StateManager.goToState, which cancels the launcher's current
++            // animation: by then the launch of an app tapped right after the swipe. The app
++            // jumped to full screen with no animation. The launcher is home already: invalidate
++            // the handler like a finished gesture, the launch goes on (the next gesture takes it
++            // over as a merge).
++            Log.d(TAG, "Loxy: finished swipe home replaced by a new touch, launcher state kept");
++            reset();
+         } else {
+             mStateCallback.setStateOnUiThread(STATE_FINISH_WITH_NO_END);
+             reset();
+-- 
+2.43.0
+

@@ -1,0 +1,324 @@
+From 9493f5fa9114ce86a4aeb8fd8078d23be20a5076 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 17:53:46 +0300
+Subject: [PATCH] =?UTF-8?q?Kapan=C4=B1=C5=9F=20s=C4=B1ras=C4=B1nda=20dokun?=
+ =?UTF-8?q?u=C5=9F:=20pencere=20havada=20kaybolmaz,=20ayn=C4=B1=20uygulama?=
+ =?UTF-8?q?ya=20dokununca=20geri=20u=C3=A7ar?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 89 (kullanıcı, 15. derleme: "animasyondayken hızlıca çıkıp
+yine uygulamanın olduğu yere tıklayınca ve bunu hızlıca tekrarlayınca açılan pencere havada
+kalmalı").
+
+fast_b15 ölçümü:
+- Eve kaydırmanın pencere animasyonu sürerken bir simgeye dokunulunca Launcher başlatmayı
+  erteliyor. AbsSwipeUpHandler.onDeferredActivityLaunch son uygulamalar animasyonunu hemen
+  eve bitiriyordu. Pencere havada (%90 boyutta) bir anda kayboluyordu.
+- Aynı uygulamaya dokunulunca da kapanış önce kesiliyor, uygulama sonra simgeden sıfırdan
+  açılıyordu.
+
+Şimdi:
+- Başka bir uygulamaya dokunulunca pencerenin inmesi bekleniyor. Dokunulan uygulama Launcher
+  devam edince (inişten hemen sonra) açılıyor.
+- Kapanan uygulamanın kendisine dokunulunca kapanış olduğu yerde iptal ediliyor.
+  SpringAnimationRunner her karede pencerenin yerini kaydediyor (LoxyLaunchHandoff
+  recordCloseFrame). Hedef LAST_TASK oluyor. TaskViewSimulator pencereyi bu kareden tam
+  ekrana yayla taşıyor. Yay durunca hareket uygulamaya dönüyor (resumeLastTask).
+- QuickstepLauncher.startActivitySafely dokunuşu ertelemeden önce kaydırma işleyicisine
+  soruyor (tryReopen).
+- Şart tutmazsa (PiP, bölünmüş ekran, eski kare) her şey AOSP yolundan gidiyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I5b3a887584e2b16e5afb1cb4a420affadbd83fe4
+---
+ .../launcher3/loxy/LoxyLaunchHandoff.java     | 100 ++++++++++++++++--
+ .../uioverrides/QuickstepLauncher.java        |   8 ++
+ .../android/quickstep/AbsSwipeUpHandler.java  |  67 +++++++++++-
+ .../quickstep/SwipeUpAnimationLogic.java      |   5 +
+ 4 files changed, 172 insertions(+), 8 deletions(-)
+
+diff --git a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+index 180dc5c..53efd37 100644
+--- a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
++++ b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+@@ -5,6 +5,7 @@
+ package com.android.launcher3.loxy;
+ 
+ import android.content.Context;
++import android.content.Intent;
+ import android.graphics.Matrix;
+ import android.graphics.Rect;
+ import android.graphics.RectF;
+@@ -14,6 +15,8 @@ import android.util.Log;
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
+ 
++import java.util.function.Predicate;
++
+ /**
+  * Hands an interrupted app launch over to the swipe gesture (LOXY_YAPILACAKLAR_1111 item 89).
+  *
+@@ -55,6 +58,20 @@ public final class LoxyLaunchHandoff {
+     private static float sLiveRadius;
+     private static float sLiveAlpha = 1f;
+ 
++    // Last frame of the swipe-home window animation (window flying to its icon).
++    private static int sCloseTask = -1;
++    private static long sCloseTime;
++    private static final RectF sCloseCrop = new RectF();
++    private static final RectF sCloseScreen = new RectF();
++    private static float sCloseRadius;
++    private static float sCloseAlpha = 1f;
++    /** A close frame older than this is no longer on screen. */
++    private static final long CLOSE_FRESH_MS = 150L;
++
++    // Re-open during the close: set by the swipe handler while its gesture runs (UI thread).
++    @Nullable private static Object sReopenOwner;
++    @Nullable private static Predicate<Intent> sReopen;
++
+     // Frozen by the cancel, taken by the gesture.
+     @Nullable private static Residual sFrozen;
+     private static long sFrozenTime;
+@@ -79,6 +96,81 @@ public final class LoxyLaunchHandoff {
+         }
+     }
+ 
++    /**
++     * Swipe-home window animation, every frame of the closing window (same arguments as
++     * {@link #recordFrame}).
++     */
++    public static void recordCloseFrame(int taskId, @NonNull Matrix matrix, @NonNull Rect crop,
++            float localRadius, float alpha) {
++        if (taskId == -1 || crop.isEmpty()) return;
++        synchronized (sLock) {
++            sCloseTask = taskId;
++            sCloseTime = SystemClock.uptimeMillis();
++            sCloseCrop.set(crop);
++            matrix.mapRect(sCloseScreen, sCloseCrop);
++            sCloseRadius = matrix.mapRadius(localRadius);
++            sCloseAlpha = Math.max(0f, Math.min(1f, alpha));
++        }
++    }
++
++    /**
++     * The closing window's current frame for {@code taskId}, with its spring, when the close is
++     * still on screen; the window then flies back from there (re-open during the close).
++     */
++    @Nullable
++    public static Residual takeClose(@NonNull Context context, int taskId) {
++        Residual r = null;
++        synchronized (sLock) {
++            if (sCloseTask == taskId
++                    && SystemClock.uptimeMillis() - sCloseTime <= CLOSE_FRESH_MS) {
++                r = new Residual(sCloseTask, sCloseCrop, sCloseScreen, sCloseRadius, sCloseAlpha);
++            }
++            sCloseTask = -1;
++        }
++        if (r == null) return null;
++        r.mOmega = omega(context);
++        Log.d(TAG, "re-open task " + taskId + " from " + r.mScreen);
++        return r;
++    }
++
++    /** The swipe handler of the running gesture decides about a tap on an app icon. */
++    public static void setReopenHandler(@NonNull Object owner, @NonNull Predicate<Intent> p) {
++        sReopenOwner = owner;
++        sReopen = p;
++    }
++
++    public static void clearReopenHandler(@NonNull Object owner) {
++        if (sReopenOwner == owner) {
++            sReopenOwner = null;
++            sReopen = null;
++        }
++    }
++
++    /**
++     * Launcher, when an app icon is tapped before the launcher has resumed (a swipe home is still
++     * animating): true when the tapped app is the one closing and its window flies back.
++     */
++    public static boolean tryReopen(@Nullable Intent intent) {
++        Predicate<Intent> p = sReopen;
++        if (p == null || intent == null) return false;
++        try {
++            return p.test(intent);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "re-open failed, normal launch", e);
++            return false;
++        }
++    }
++
++    private static float omega(@NonNull Context context) {
++        float k = 900f;
++        try {
++            k = LoxyMotionTuning.read(context, 0, true).move[0];
++        } catch (RuntimeException e) {
++            Log.w(TAG, "move spring unavailable, baseline stiffness", e);
++        }
++        return (float) Math.sqrt(Math.max(100f, k));
++    }
++
+     /** Launch remote cancelled (merged into another transition or aborted). Binder thread. */
+     public static void onLaunchCancelled() {
+         synchronized (sLock) {
+@@ -119,13 +211,7 @@ public final class LoxyLaunchHandoff {
+             Log.d(TAG, "no hand-off: task " + taskId + " frozen " + r.mTaskId + " age " + age);
+             return null;
+         }
+-        float k = 900f;
+-        try {
+-            k = LoxyMotionTuning.read(context, 0, true).move[0];
+-        } catch (RuntimeException e) {
+-            Log.w(TAG, "move spring unavailable, baseline stiffness", e);
+-        }
+-        r.mOmega = (float) Math.sqrt(Math.max(100f, k));
++        r.mOmega = omega(context);
+         Log.d(TAG, "hand-off task " + taskId + " from " + r.mScreen + " alpha " + r.mAlpha);
+         return r;
+     }
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index e115ae7..5573f17 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -466,6 +466,14 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+ 
+     @Override
+     public RunnableList startActivitySafely(View v, Intent intent, ItemInfo item) {
++        if (!hasBeenResumed()
++                && com.android.launcher3.loxy.LoxyLaunchHandoff.tryReopen(intent)) {
++            // Loxy: the app this swipe is closing was tapped again; its window flies back from
++            // where it is instead of landing, finishing home and launching from the icon.
++            RunnableList done = new RunnableList();
++            done.executeAllAndDestroy();
++            return done;
++        }
+         PredictionRowView<?> predictionRowView =
+                 getAppsView().getFloatingHeaderView().findFixedRowByType(PredictionRowView.class);
+         // Pause the prediction row updates until the transition (if it exists) ends.
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index 1964d07..65a2328 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -735,6 +735,8 @@ public abstract class AbsSwipeUpHandler<
+         // activity is not yet resumed, finish the animation to ensure we get resumed
+         mGestureState.getContainerInterface().setOnDeferredActivityLaunchCallback(
+                 mOnDeferredActivityLaunch);
++        com.android.launcher3.loxy.LoxyLaunchHandoff.setReopenHandler(this,
++                this::loxyReopenFromClose);
+ 
+         mGestureState.runOnceAtState(STATE_END_TARGET_SET,
+                 () -> mRotationTouchHelper.onEndTargetCalculated(mGestureState.getEndTarget(),
+@@ -744,6 +746,14 @@ public abstract class AbsSwipeUpHandler<
+     }
+ 
+     private void onDeferredActivityLaunch() {
++        if (mGestureState.getEndTarget() == HOME && mRunningWindowAnim != null
++                && mRecentsAnimationController != null
++                && !mGestureState.hasState(STATE_END_TARGET_ANIMATION_FINISHED)) {
++            // Loxy (item 89): another app was tapped while this window flies home. Let it land:
++            // finishing now made the window vanish in the air. The tapped app starts when the
++            // launcher resumes, right after the landing.
++            return;
++        }
+         mContainerInterface.switchRunningTaskViewToScreenshot(
+                 null, () -> mTaskAnimationManager.finishRunningRecentsAnimation(
+                         /* toHome= */ true,
+@@ -1148,7 +1158,16 @@ public abstract class AbsSwipeUpHandler<
+                     for (RemoteTargetHandle handle : mRemoteTargetHandles) {
+                         running |= handle.getTaskViewSimulator().hasLoxyLaunchResidual();
+                     }
+-                    if (!running) return;
++                    if (!running) {
++                        if (mLoxyReopening) {
++                            // The window is back at full screen: return to the app.
++                            mLoxyReopening = false;
++                            if (mRecentsAnimationController != null) {
++                                mGestureState.setState(STATE_END_TARGET_ANIMATION_FINISHED);
++                            }
++                        }
++                        return;
++                    }
+                     // Swiping home: the window animation owns the window (it started from the
+                     // blended geometry).
+                     if (mGestureState.getEndTarget() != HOME) applyScrollAndTransform();
+@@ -1156,6 +1175,51 @@ public abstract class AbsSwipeUpHandler<
+                 }
+             };
+ 
++    /** A re-open of the closing app is flying its window back (until the spring settles). */
++    private boolean mLoxyReopening;
++
++    /**
++     * The launcher's tap on {@code intent}'s app while this swipe home still animates. When it is
++     * the app being closed, the close is cancelled where it is and the window springs back to
++     * full screen, then the gesture returns to the app (LAST_TASK). Anything unexpected keeps
++     * the stock path (land, finish home, launch).
++     */
++    private boolean loxyReopenFromClose(Intent intent) {
++        if (mGestureState.getRunningTask() == null) return false;
++        String pkg = intent.getComponent() != null
++                ? intent.getComponent().getPackageName() : intent.getPackage();
++        if (pkg == null || !pkg.equals(mGestureState.getRunningTask().getPackageName())) {
++            return false;
++        }
++        if (mLoxyReopening) return true; // already flying back
++        if (mGestureState.getEndTarget() != HOME || mRecentsAnimationController == null
++                || mIsSwipingPipToHome || mRemoteTargetHandles == null
++                || mRemoteTargetHandles.length != 1
++                || mGestureState.hasState(STATE_END_TARGET_ANIMATION_FINISHED)) {
++            return false;
++        }
++        com.android.launcher3.loxy.LoxyLaunchHandoff.Residual residual =
++                com.android.launcher3.loxy.LoxyLaunchHandoff.takeClose(
++                        mContext, mGestureState.getTopRunningTaskId());
++        if (residual == null) return false;
++        endRunningWindowAnim(true /* cancel */);
++        mGestureState.setEndTarget(LAST_TASK);
++        if (mRecentsView != null) {
++            AnimatorSet reset = new AnimatorSet();
++            mRecentsView.onPrepareGestureEndAnimation(reset, LAST_TASK, mRemoteTargetHandles,
++                    /* isHandlingAtomicEvent= */ true);
++            reset.setDuration(0).start();
++        }
++        mRemoteTargetHandles[0].getTaskViewSimulator().setLoxyLaunchResidual(residual);
++        mLoxyReopening = true;
++        // The gesture geometry is the app at full screen; the spring hands the window over.
++        mCurrentShift.updateValue(0f);
++        Choreographer.getInstance().removeFrameCallback(mLoxyHandoffFrame);
++        Choreographer.getInstance().postFrameCallback(mLoxyHandoffFrame);
++        Log.d(TAG, "Loxy: re-open from the close, task " + mGestureState.getTopRunningTaskId());
++        return true;
++    }
++
+     private void loxyTakeLaunchHandoff() {
+         if (mRemoteTargetHandles == null || mRemoteTargetHandles.length != 1) return;
+         com.android.launcher3.loxy.LoxyLaunchHandoff.Residual residual =
+@@ -2562,6 +2626,7 @@ public abstract class AbsSwipeUpHandler<
+             mRecentsView.removeOnScrollChangedListener(mOnRecentsScrollListener);
+         }
+         mGestureState.getContainerInterface().setOnDeferredActivityLaunchCallback(null);
++        com.android.launcher3.loxy.LoxyLaunchHandoff.clearReopenHandler(this);
+     }
+ 
+     private void resetStateForAnimationCancel() {
+diff --git a/quickstep/src/com/android/quickstep/SwipeUpAnimationLogic.java b/quickstep/src/com/android/quickstep/SwipeUpAnimationLogic.java
+index 33c5b0c..899d8e2 100644
+--- a/quickstep/src/com/android/quickstep/SwipeUpAnimationLogic.java
++++ b/quickstep/src/com/android/quickstep/SwipeUpAnimationLogic.java
+@@ -624,6 +624,11 @@ public abstract class SwipeUpAnimationLogic implements
+             builder.setMatrix(mMatrix)
+                     .setWindowCrop(mCropRect)
+                     .setCornerRadius(params.getCornerRadius());
++            if (mTargetTaskView == null) {
++                // Loxy: a tap on this app's icon during the close flies the window back from here.
++                com.android.launcher3.loxy.LoxyLaunchHandoff.recordCloseFrame(app.taskId, mMatrix,
++                        mCropRect, params.getCornerRadius(), params.getTargetAlpha());
++            }
+         }
+ 
+         @Override
+-- 
+2.43.0
+

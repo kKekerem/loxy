@@ -1,0 +1,196 @@
+From 92871da7de714466c5ef52453dba783f9ecc609c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 18:11:57 +0300
+Subject: [PATCH] =?UTF-8?q?Launcher:=20ikon=20her=20yerde=20ayn=C4=B1,=20b?=
+ =?UTF-8?q?oyutland=C4=B1rma=20kenar=20band=C4=B1,=20b=C3=BCy=C3=BCyen=20l?=
+ =?UTF-8?q?ogo=20kal=C4=B1c=C4=B1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı 11 Kasım:
+- Çekmecede ikonlar düz, ana ekranda iki renkliydi: shouldUseTheme() çekmece ve
+  öneri satırında temayı yalnız yeniden renklendirme açıkken alıyordu. Artık her yerde.
+- Boyutlandırma: dokunma yalnız kenar ortasındaki noktalarda 28 dp daireydi; artık
+  kenarın tamamı 36 dp bant, en yakın kenar seçilir.
+- Büyütünce logo büyümüyordu: BubbleTextView.mIconSize final idi, her ikon yenilemesi
+  büyük boyutu geri alıyordu. loxySetIconSize() boyutu kalıcı tutar; geniş (tek satır)
+  karoda da logo karonun yüksekliğine büyür.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Id94788508b46e1705050fe92250fe7124e9fd484
+---
+ src/com/android/launcher3/BubbleTextView.java | 31 ++++++++++++----
+ .../launcher3/loxy/LoxyIconResizeFrame.java   | 25 ++++++++-----
+ .../android/launcher3/loxy/LoxyWideIcons.java | 35 +++++++++++++------
+ 3 files changed, 64 insertions(+), 27 deletions(-)
+
+diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
+index 19e7d2b..a6b1385 100644
+--- a/src/com/android/launcher3/BubbleTextView.java
++++ b/src/com/android/launcher3/BubbleTextView.java
+@@ -190,7 +190,9 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+ 
+     private boolean mLayoutHorizontal;
+     private final boolean mIsRtl;
+-    private final int mIconSize;
++    private int mIconSize;
++    /** The profile's icon size; Loxy resized icons override {@link #mIconSize}. */
++    private int mDefaultIconSize;
+ 
+     @ViewDebug.ExportedProperty(category = "launcher")
+     private boolean mHideBadge = false;
+@@ -380,6 +382,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+ 
+         mIconSize = a.getDimensionPixelSize(R.styleable.BubbleTextView_iconSizeOverride,
+                 defaultIconSize);
++        mDefaultIconSize = mIconSize;
+         a.recycle();
+ 
+         mRunningAppIndicatorHeight =
+@@ -692,12 +695,26 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+     }
+ 
+     protected boolean shouldUseTheme() {
+-        return mDisplay == DISPLAY_WORKSPACE || mDisplay == DISPLAY_FOLDER
+-                || mDisplay == DISPLAY_TASKBAR
+-                // Loxy: forced icon recolour also applies to the app drawer.
+-                || ((mDisplay == DISPLAY_ALL_APPS || mDisplay == DISPLAY_PREDICTION_ROW)
+-                        && com.android.launcher3.loxy.LoxyLauncherSettings
+-                                .isIconRecolorActiveOrDefault());
++        // Loxy (user, 11 Nov: drawer icons plain while the home screen showed the two colour
++        // ones): one icon look everywhere, the app drawer and its prediction row included. With
++        // no theme selected the flag changes nothing.
++        return true;
++    }
++
++    /**
++     * Loxy resized icons (LoxyWideIcons): draws the icon at {@code px} from now on, through
++     * every later icon update; 0 returns to the profile's size.
++     */
++    public void loxySetIconSize(int px) {
++        int size = px > 0 ? px : mDefaultIconSize;
++        if (size == mIconSize) return;
++        mIconSize = size;
++        if (mIcon != null) {
++            mIcon.setBounds(0, 0, mIconSize, mIconSize);
++            applyCompoundDrawables(mIcon);
++        }
++        requestLayout();
++        invalidate();
+     }
+ 
+     /**
+diff --git a/src/com/android/launcher3/loxy/LoxyIconResizeFrame.java b/src/com/android/launcher3/loxy/LoxyIconResizeFrame.java
+index 1e1166f..1b6ba76 100644
+--- a/src/com/android/launcher3/loxy/LoxyIconResizeFrame.java
++++ b/src/com/android/launcher3/loxy/LoxyIconResizeFrame.java
+@@ -35,7 +35,7 @@ import com.loxy.common.LoxySquircle;
+  */
+ public final class LoxyIconResizeFrame extends AbstractFloatingView {
+     private static final float DOT_RADIUS_DP = 7f;
+-    private static final float TOUCH_SLOP_DP = 28f;
++    private static final float TOUCH_SLOP_DP = 36f;
+     private static final float STROKE_DP = 2f;
+     private static final float CORNER_DP = 22f;
+ 
+@@ -191,14 +191,21 @@ public final class LoxyIconResizeFrame extends AbstractFloatingView {
+ 
+     // ------------------------------------------------------------------ touch
+     private int handleAt(float x, float y) {
+-        float slop = TOUCH_SLOP_DP * mDensity;
+-        float cx = mShown.centerX();
+-        float cy = mShown.centerY();
+-        if (Math.hypot(x - mShown.left, y - cy) < slop) return LEFT;
+-        if (Math.hypot(x - mShown.right, y - cy) < slop) return RIGHT;
+-        if (Math.hypot(x - cx, y - mShown.top) < slop) return TOP;
+-        if (Math.hypot(x - cx, y - mShown.bottom) < slop) return BOTTOM;
+-        return NONE;
++        // User, 11 Nov: only the thin line around the dots took the touch. Now the whole edge
++        // is a handle, a wide band on both sides of it; the nearest edge wins.
++        float band = TOUCH_SLOP_DP * mDensity;
++        boolean inY = y > mShown.top - band && y < mShown.bottom + band;
++        boolean inX = x > mShown.left - band && x < mShown.right + band;
++        float dl = inY ? Math.abs(x - mShown.left) : Float.MAX_VALUE;
++        float dr = inY ? Math.abs(x - mShown.right) : Float.MAX_VALUE;
++        float dt = inX ? Math.abs(y - mShown.top) : Float.MAX_VALUE;
++        float db = inX ? Math.abs(y - mShown.bottom) : Float.MAX_VALUE;
++        float min = Math.min(Math.min(dl, dr), Math.min(dt, db));
++        if (min >= band) return NONE;
++        if (min == dl) return LEFT;
++        if (min == dr) return RIGHT;
++        if (min == dt) return TOP;
++        return BOTTOM;
+     }
+ 
+     @Override
+diff --git a/src/com/android/launcher3/loxy/LoxyWideIcons.java b/src/com/android/launcher3/loxy/LoxyWideIcons.java
+index f6a73e7..1e7b39a 100644
+--- a/src/com/android/launcher3/loxy/LoxyWideIcons.java
++++ b/src/com/android/launcher3/loxy/LoxyWideIcons.java
+@@ -60,6 +60,8 @@ public final class LoxyWideIcons {
+     private static final float ICON_GAP_DP = 10f;
+     /** Large icon: share of the free cell area its side takes. */
+     private static final float LARGE_ICON_SHARE = 0.72f;
++    /** Share of the tile height the icon of a wide (one row) tile takes. */
++    private static final float WIDE_ICON_SHARE = 0.86f;
+     /** Size change pop: starts a little small and springs to full size with an overshoot. */
+     private static final float POP_FROM = 0.88f;
+ 
+@@ -124,18 +126,34 @@ public final class LoxyWideIcons {
+             int inset = Math.round(PLATE_INSET_DP * d);
+             Drawable plate = new LoxySquircleDrawable(PLATE_COLOR, PLATE_RADIUS_DP * d);
+             b.setBackground(new InsetDrawable(plate, inset));
++            // User, 11 Nov: the logo grows with the tile too, not only the label.
++            int size = wideIconSize(b, info);
++            if (size > 0) b.loxySetIconSize(size);
+         } else {
+-            // Large: the same icon drawn bigger, centred above its name.
+-            Drawable icon = b.getIcon();
++            // Large: the same icon drawn bigger, centred above its name. The size is kept by
++            // BubbleTextView itself, so later icon updates no longer shrink it back.
+             int size = largeIconSize(b, info);
+-            if (icon != null && size > 0) {
+-                icon.setBounds(0, 0, size, size);
+-                b.setCompoundDrawables(null, icon, null, null);
++            if (size > 0) {
++                b.loxySetIconSize(size);
+                 b.setGravity(Gravity.CENTER);
+             }
+         }
+     }
+ 
++    /** Icon of a one row wide tile: as tall as the tile allows, left of the name. */
++    private static int wideIconSize(BubbleTextView b, ItemInfo info) {
++        try {
++            WorkspaceProfile wp = ActivityContext.lookupContext(b.getContext())
++                    .getDeviceProfile().getWorkspaceProfile();
++            float d = b.getResources().getDisplayMetrics().density;
++            int h = wp.getCellHeightPx() - Math.round(2 * (PLATE_INSET_DP + 6f) * d);
++            int w = info.spanX * wp.getCellWidthPx() / 2;
++            return Math.max(b.getIconSize(), Math.round(Math.min(h, w) * WIDE_ICON_SHARE));
++        } catch (RuntimeException e) {
++            return 0;
++        }
++    }
++
+     private static int largeIconSize(BubbleTextView b, ItemInfo info) {
+         try {
+             WorkspaceProfile wp = ActivityContext.lookupContext(b.getContext())
+@@ -246,12 +264,7 @@ public final class LoxyWideIcons {
+             b.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx);
+             b.setEllipsize(ellipsize);
+             b.setBackground(background);
+-            Drawable icon = b.getIcon();
+-            if (icon != null && mode == MODE_LARGE) {
+-                int s = b.getIconSize();
+-                icon.setBounds(0, 0, s, s);
+-                b.setCompoundDrawables(null, icon, null, null);
+-            }
++            b.loxySetIconSize(0);
+         }
+     }
+ }
+-- 
+2.43.0
+

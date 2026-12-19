@@ -1,0 +1,143 @@
+From ba7a8c4f2140cc85c381e867fc7cd71e4966985e Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 22:37:07 +0300
+Subject: [PATCH] Loxy UI: Pixel icon style, colour roles only where they work
+
+- Icon mode "Pixel": the app glyph in white on a flat plate of the
+  accent secondary tone, in the chosen icon shape (user decision 27 Oct).
+- The icon colour roles are greyed out in the modes that do not paint with
+  them (detail: trio only), so none of them is a dead control.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ibb91f9f35ae8cb919e5b0e0bcb8826e8041d9fed
+---
+ res/values/loxy_arrays.xml                    |  2 ++
+ res/values/loxy_strings.xml                   |  2 +-
+ .../settings/loxy/LoxyIconRenderer.java       | 13 +++++++++--
+ .../settings/loxy/LoxyPageFragment.java       | 22 +++++++++++++++++++
+ 4 files changed, 36 insertions(+), 3 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index 05d11b7..72ef7e8 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -745,6 +745,7 @@
+     </string-array>
+     <string-array name="loxy_icon_mode_entries" translatable="false">
+         <item>Varsayılan</item>
++        <item>Pixel</item>
+         <item>Koyu</item>
+         <item>Açık cam</item>
+         <item>Koyu cam</item>
+@@ -754,6 +755,7 @@
+     </string-array>
+     <string-array name="loxy_icon_mode_values" translatable="false">
+         <item>default</item>
++        <item>pixel</item>
+         <item>dark</item>
+         <item>clear_light</item>
+         <item>clear_dark</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index c166d1a..f0c6bca 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -233,7 +233,7 @@
+     <string name="lxs_loxy_icon_color_glyph_s">Simgedeki çizimin rengi</string>
+     <string name="lxs_loxy_icon_color_detail_t">Ayrıntı ve kenar</string>
+     <string name="lxs_loxy_icon_color_detail_s">Üç tonda ayrıntı ve kenar rengi</string>
+-    <string name="lxs_cat_roles">Renk rolleri (çift ve üç ton)</string>
++    <string name="lxs_cat_roles">Renk rolleri (Pixel, renkli, çift ve üç ton)</string>
+     <string name="lxs_loxy_v_shape_t">İkon şekli</string>
+     <string name="lxs_loxy_icon_anim_t">Hareketli simgeler</string>
+     <string name="lxs_loxy_icon_anim_s">Canlı saat ve takvim; dokununca yaylı zıplama</string>
+diff --git a/src/com/android/settings/loxy/LoxyIconRenderer.java b/src/com/android/settings/loxy/LoxyIconRenderer.java
+index 3ba2c11..c1e3aae 100644
+--- a/src/com/android/settings/loxy/LoxyIconRenderer.java
++++ b/src/com/android/settings/loxy/LoxyIconRenderer.java
+@@ -156,6 +156,10 @@ final class LoxyIconRenderer {
+                 plate = resolve(p.bg, p.dark ? "accent1_800" : "accent1_100");
+                 fill(c, r, plate);
+                 break;
++            case "pixel":
++                plate = resolve(p.bg, "accent2_600");
++                fill(c, r, plate);
++                break;
+             case "clear_light":
+             case "clear_dark":
+                 drawWallGlass(c, r, screen, p, liquid);
+@@ -174,7 +178,8 @@ final class LoxyIconRenderer {
+         float lift = p.depth / 100f;
+         fg.inset(-size * 0.03f * lift, -size * 0.03f * lift);
+         fg.offset(lx * size * 0.015f * lift + px, ly * size * 0.015f * lift + py);
+-        if (!"none".equals(p.shadow) && p.shadowAmt > 0) {
++        boolean flat = "pixel".equals(p.mode);
++        if (!flat && !"none".equals(p.shadow) && p.shadowAmt > 0) {
+             float off = size * (0.02f + 0.06f * lift);
+             RectF sh = new RectF(fg);
+             sh.offset(-lx * off, -ly * off);
+@@ -200,6 +205,10 @@ final class LoxyIconRenderer {
+             case "duo":
+                 tintGlyph(c, icon, fg, resolve(p.glyph, p.dark ? "accent1_100" : "accent1_700"));
+                 break;
++            case "pixel":
++                tintGlyph(c, icon, fg, p.glyph == null || p.glyph.isEmpty() ? Color.WHITE
++                        : resolve(p.glyph, "accent1_100"));
++                break;
+             case "trio": {
+                 int detail = resolve(p.detail, p.dark ? "accent3_300" : "accent3_500");
+                 // Detail: a soft inner disc behind the glyph + the rim ring.
+@@ -245,7 +254,7 @@ final class LoxyIconRenderer {
+         }
+ 
+         // ---- specular rim light, inside the shape
+-        String spec = p.specular;
++        String spec = flat ? "off" : p.specular;
+         if ("auto".equals(spec)) {
+             spec = glassMode || (plate != 0 && luminance(plate) < 0.5f)
+                     || (plate == 0 && "default".equals(p.mode) && luminance(icon.color) < 0.45f)
+diff --git a/src/com/android/settings/loxy/LoxyPageFragment.java b/src/com/android/settings/loxy/LoxyPageFragment.java
+index 8f32def..7bd5f4e 100644
+--- a/src/com/android/settings/loxy/LoxyPageFragment.java
++++ b/src/com/android/settings/loxy/LoxyPageFragment.java
+@@ -142,6 +142,7 @@ public class LoxyPageFragment extends SettingsPreferenceFragment
+             ((LoxyPreviewPreference) preview).setStaged(mStore.stagedValues());
+         }
+         updateApplyRow();
++        updateRelevance();
+     }
+ 
+     @Override
+@@ -151,9 +152,30 @@ public class LoxyPageFragment extends SettingsPreferenceFragment
+             ((LoxyPreviewPreference) preview).refresh();
+         }
+         updateApplyRow();
++        updateRelevance();
+         applyComponentVariant(key);
+     }
+ 
++    /**
++     * Options that only change something in some states are greyed out in the others, so no
++     * control on a page is a dead switch (user decision 27 Oct).
++     */
++    private void updateRelevance() {
++        if (mStore == null) return;
++        // Icon colour roles: Pixel, tinted, duo and trio paint with them; detail is trio only.
++        String mode = mStore.getString(LoxyKeys.ICON_MODE, "default");
++        boolean roles = "pixel".equals(mode) || "tinted".equals(mode) || "duo".equals(mode)
++                || "trio".equals(mode);
++        enable(LoxyKeys.ICON_COLOR_BG, roles);
++        enable(LoxyKeys.ICON_COLOR_GLYPH, roles);
++        enable(LoxyKeys.ICON_COLOR_DETAIL, "trio".equals(mode));
++    }
++
++    private void enable(String key, boolean enabled) {
++        Preference p = findPreference(key);
++        if (p != null) p.setEnabled(enabled);
++    }
++
+     /**
+      * Component variants reach the rest of Settings right away: sliders re-bind with the new
+      * style; the switch style is a theme overlay, so the activity is recreated (only once the
+-- 
+2.43.0
+

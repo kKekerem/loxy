@@ -1,0 +1,50 @@
+From 7eb11c1b45ad27c92e3f9f9665edba6296826c90 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 13 Nov 2026 08:22:34 +0300
+Subject: [PATCH] =?UTF-8?q?Kapan=C4=B1=C5=9F=20s=C4=B1ras=C4=B1nda=20bekle?=
+ =?UTF-8?q?tilen=20dokunu=C5=9F:=20zaman=20a=C5=9F=C4=B1m=C4=B1=20ger?=
+ =?UTF-8?q?=C3=A7ekten=20a=C3=A7ar?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 106b: 1,5 sn'lik yedek, açılışı yine
+startActivitySafely üzerinden aynı kaydırma işleyicisine soruyordu; kaydırma bitmemişse
+açılış yeniden bekletiliyordu. Yedek bir kez çalışınca bu kaydırma artık açılış bekletmez.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I1f962948e4f6c24ec6f53a90abeca035eb97df8c
+---
+ quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index 17d9b04..5ff13e9 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -828,7 +828,7 @@ public abstract class AbsSwipeUpHandler<
+      * in the screenshot gap restarted the closing task at full screen with no animation).
+      */
+     private boolean loxyDeferLaunch(Runnable launch) {
+-        if (mGestureState.getEndTarget() != HOME
++        if (mLoxyHoldExpired || mGestureState.getEndTarget() != HOME
+                 || mStateCallback.hasStates(STATE_CURRENT_TASK_FINISHED)
+                 || mStateCallback.hasStates(STATE_HANDLER_INVALIDATED)) {
+             Log.d(TAG, "Loxy: launch not held, end " + mGestureState.getEndTarget()
+@@ -852,9 +852,13 @@ public abstract class AbsSwipeUpHandler<
+     /** A held tap launches at the latest this long after it was made. */
+     private static final long LOXY_HOLD_MAX_MS = 1500L;
+ 
++    /** The fallback fired: this swipe holds no more launches (they would wait again). */
++    private boolean mLoxyHoldExpired;
++
+     private final Runnable mLoxyHoldTimeout = () -> {
+         if (mLoxyPendingLaunch != null) {
+             Log.d(TAG, "Loxy: held launch timed out, launching");
++            mLoxyHoldExpired = true;
+             loxyRunPendingLaunch();
+         }
+     };
+-- 
+2.43.0
+

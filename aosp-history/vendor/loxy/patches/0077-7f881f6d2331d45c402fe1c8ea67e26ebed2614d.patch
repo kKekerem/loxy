@@ -1,0 +1,305 @@
+From 7f881f6d2331d45c402fe1c8ea67e26ebed2614d Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 14:25:01 +0300
+Subject: [PATCH] =?UTF-8?q?=C4=B0kon=20St=C3=BCdyosu:=20uygulama=20ba?=
+ =?UTF-8?q?=C5=9F=C4=B1na=20zemin=20ve=20simge=20rengi?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Yeni anahtar loxy_icon_app_colors ({"paket": {"bg": rol, "glyph": rol}}). Stüdyoda
+"Uygulama" satırı: Tüm uygulamalar ya da önizlemedeki bir uygulama; Zemin ve Simge
+satırları seçilene yazar, Otomatik o uygulamanın kendi rengini kaldırır. Önizleme her
+uygulamayı kendi rengiyle çizer.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../src/com/loxy/common/LoxyKeys.java         |   2 +
+ .../com/loxy/iconstudio/IconStudioActivity.kt | 121 ++++++++++++++++--
+ .../src/com/loxy/iconstudio/StudioPrefs.kt    |  55 +++++++-
+ 3 files changed, 163 insertions(+), 15 deletions(-)
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+index 0361aeb..ca1419e 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+@@ -172,6 +172,8 @@ public final class LoxyKeys {
+     public static final String ICON_COLOR_BG = "loxy_icon_color_bg";        // "accent1_600" style role or "#RRGGBB"
+     public static final String ICON_COLOR_GLYPH = "loxy_icon_color_glyph";
+     public static final String ICON_COLOR_DETAIL = "loxy_icon_color_detail";
++    // Per-app colours of the flat modes (Loxy İkon Stüdyosu): {"pkg": {"bg": role, "glyph": role}}
++    public static final String ICON_APP_COLORS = "loxy_icon_app_colors";
+     public static final String ICON_GLASS = "loxy_icon_glass";              // 0/1 glass coat in default mode (1)
+     public static final String ICON_SPECULAR = "loxy_icon_specular";        // off|auto|inside|outside (auto)
+     public static final String ICON_HL_TOP = "loxy_icon_hl_top";            // 0..100 (60)
+diff --git a/packages/LoxyIconStudio/src/com/loxy/iconstudio/IconStudioActivity.kt b/packages/LoxyIconStudio/src/com/loxy/iconstudio/IconStudioActivity.kt
+index 071b35c..66ec246 100755
+--- a/packages/LoxyIconStudio/src/com/loxy/iconstudio/IconStudioActivity.kt
++++ b/packages/LoxyIconStudio/src/com/loxy/iconstudio/IconStudioActivity.kt
+@@ -116,6 +116,9 @@ private fun StudioScreen() {
+     var detail by remember { mutableStateOf(StudioPrefs.role(cr, LoxyKeys.ICON_COLOR_DETAIL)) }
+     val shape = remember { StudioPrefs.shape(cr) }
+     val look = remember(mode, bg, glyph, detail) { StudioPrefs.look(context, mode, bg, glyph, detail) }
++    /** Per-app colours (raw JSON) and the app being coloured on its own (null = every app). */
++    var appRaw by remember { mutableStateOf(StudioPrefs.appColors(cr)) }
++    var target by remember { mutableStateOf<PreviewApp?>(null) }
+     val renderer = remember { IconRenderer(context) }
+     var apps by remember { mutableStateOf<List<PreviewApp>>(emptyList()) }
+     var icons by remember { mutableStateOf<List<ImageBitmap>>(emptyList()) }
+@@ -125,13 +128,22 @@ private fun StudioScreen() {
+         apps = withContext(renderDispatcher) { IconRenderer.previewApps(context, PREVIEW_COUNT) }
+         wallpaper = withContext(renderDispatcher) { loadWallpaper(context) }
+     }
+-    LaunchedEffect(look, apps) {
++    LaunchedEffect(look, appRaw, apps) {
+         if (apps.isEmpty()) return@LaunchedEffect
+         icons =
+             withContext(renderDispatcher) {
+-                apps.map { renderer.render(it, ICON_PX, look).asImageBitmap() }
++                apps.map {
++                    val pkg = it.info.componentName.packageName
++                    val own = StudioPrefs.lookForApp(context, look, appRaw, pkg)
++                    renderer.render(it, ICON_PX, own).asImageBitmap()
++                }
+             }
+     }
++    val targetPkg = target?.info?.componentName?.packageName
++    // The colour rows edit either every app or the chosen one.
++    val shownBg = if (targetPkg == null) bg else StudioPrefs.appRole(appRaw, targetPkg, "bg")
++    val shownGlyph =
++        if (targetPkg == null) glyph else StudioPrefs.appRole(appRaw, targetPkg, "glyph")
+ 
+     Column(
+         modifier =
+@@ -152,24 +164,36 @@ private fun StudioScreen() {
+                 }
+             }
+             if (look.flat) {
++                item {
++                    Section("Uygulama")
++                    TargetRow(apps, icons, target) { target = it }
++                }
+                 item {
+                     Section("Zemin")
+-                    SwatchRow(look, LoxyKeys.ICON_COLOR_BG, bg) {
+-                        bg = it
+-                        StudioPrefs.put(cr, LoxyKeys.ICON_COLOR_BG, it)
++                    SwatchRow(look, LoxyKeys.ICON_COLOR_BG, shownBg, targetPkg != null) {
++                        if (targetPkg == null) {
++                            bg = it
++                            StudioPrefs.put(cr, LoxyKeys.ICON_COLOR_BG, it)
++                        } else {
++                            appRaw = StudioPrefs.putAppRole(cr, targetPkg, "bg", it)
++                        }
+                     }
+                 }
+                 item {
+                     Section("Simge")
+-                    SwatchRow(look, LoxyKeys.ICON_COLOR_GLYPH, glyph) {
+-                        glyph = it
+-                        StudioPrefs.put(cr, LoxyKeys.ICON_COLOR_GLYPH, it)
++                    SwatchRow(look, LoxyKeys.ICON_COLOR_GLYPH, shownGlyph, targetPkg != null) {
++                        if (targetPkg == null) {
++                            glyph = it
++                            StudioPrefs.put(cr, LoxyKeys.ICON_COLOR_GLYPH, it)
++                        } else {
++                            appRaw = StudioPrefs.putAppRole(cr, targetPkg, "glyph", it)
++                        }
+                     }
+                 }
+-                if (mode == LoxyGlassShader.MODE_TRIO) {
++                if (mode == LoxyGlassShader.MODE_TRIO && targetPkg == null) {
+                     item {
+                         Section("Üçüncü renk")
+-                        SwatchRow(look, LoxyKeys.ICON_COLOR_DETAIL, detail) {
++                        SwatchRow(look, LoxyKeys.ICON_COLOR_DETAIL, detail, false) {
+                             detail = it
+                             StudioPrefs.put(cr, LoxyKeys.ICON_COLOR_DETAIL, it)
+                         }
+@@ -201,6 +225,8 @@ private fun StudioScreen() {
+                                 bg = ""
+                                 glyph = ""
+                                 detail = ""
++                                appRaw = ""
++                                target = null
+                             }
+                             .padding(vertical = 14.dp),
+                 )
+@@ -265,6 +291,71 @@ private fun Preview(apps: List<PreviewApp>, icons: List<ImageBitmap>, wallpaper:
+     }
+ }
+ 
++/** "Tüm uygulamalar" or one app of the preview: what the colour rows below edit. */
++@Composable
++private fun TargetRow(
++    apps: List<PreviewApp>,
++    icons: List<ImageBitmap>,
++    selected: PreviewApp?,
++    onPick: (PreviewApp?) -> Unit,
++) {
++    LazyRow(
++        contentPadding = PaddingValues(horizontal = 20.dp),
++        horizontalArrangement = Arrangement.spacedBy(8.dp),
++        verticalAlignment = Alignment.CenterVertically,
++    ) {
++        item {
++            TargetChip(label = "Tüm uygulamalar", icon = null, on = selected == null) {
++                onPick(null)
++            }
++        }
++        items(apps.size) { i ->
++            val app = apps[i]
++            TargetChip(
++                label = app.label,
++                icon = icons.getOrNull(i),
++                on = selected?.info?.componentName == app.info.componentName,
++            ) {
++                onPick(app)
++            }
++        }
++    }
++}
++
++@Composable
++private fun TargetChip(label: String, icon: ImageBitmap?, on: Boolean, onClick: () -> Unit) {
++    Row(
++        verticalAlignment = Alignment.CenterVertically,
++        modifier =
++            Modifier.clip(RoundedCornerShape(20.dp))
++                .background(
++                    if (on) MaterialTheme.colorScheme.primary
++                    else MaterialTheme.colorScheme.surfaceContainerHigh
++                )
++                .clickable(onClick = onClick)
++                .padding(
++                    start = if (icon != null) 8.dp else 18.dp,
++                    end = 18.dp,
++                    top = 8.dp,
++                    bottom = 8.dp,
++                ),
++    ) {
++        if (icon != null) {
++            Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(26.dp))
++            Spacer(Modifier.width(8.dp))
++        }
++        Text(
++            text = label,
++            color =
++                if (on) MaterialTheme.colorScheme.onPrimary
++                else MaterialTheme.colorScheme.onSurface,
++            fontSize = 15.sp,
++            maxLines = 1,
++            overflow = TextOverflow.Ellipsis,
++        )
++    }
++}
++
+ @Composable
+ private fun Section(title: String) {
+     Text(
+@@ -304,7 +395,13 @@ private fun ChipRow(options: List<Pair<String, String>>, selected: String, onPic
+ }
+ 
+ @Composable
+-private fun SwatchRow(look: IconLook, role: String, selected: String, onPick: (String) -> Unit) {
++private fun SwatchRow(
++    look: IconLook,
++    role: String,
++    selected: String,
++    inherit: Boolean,
++    onPick: (String) -> Unit,
++) {
+     val context = LocalContext.current
+     LazyRow(
+         contentPadding = PaddingValues(horizontal = 20.dp),
+@@ -319,7 +416,7 @@ private fun SwatchRow(look: IconLook, role: String, selected: String, onPick: (S
+                         spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                     label = "swatchRing",
+                 )
+-            val color = Color(StudioPrefs.swatchColor(context, look, swatch, role))
++            val color = Color(StudioPrefs.swatchColor(context, look, swatch, role, inherit))
+             Column(
+                 horizontalAlignment = Alignment.CenterHorizontally,
+                 modifier = Modifier.width(64.dp).clickable { onPick(swatch.value) },
+diff --git a/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt b/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt
+index 80289aa..f6f8d84 100755
+--- a/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt
++++ b/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt
+@@ -135,9 +135,51 @@ object StudioPrefs {
+         put(cr, LoxyKeys.ICON_COLOR_BG, "")
+         put(cr, LoxyKeys.ICON_COLOR_GLYPH, "")
+         put(cr, LoxyKeys.ICON_COLOR_DETAIL, "")
++        put(cr, LoxyKeys.ICON_APP_COLORS, "")
+         if (shape(cr) != DEFAULT_SHAPE) putShape(context, DEFAULT_SHAPE)
+     }
+ 
++    // ------------------------------------------------ per-app colours (flat modes)
++
++    /** Raw per-app colours: {"pkg": {"bg": role, "glyph": role}} (launcher LoxyIconStyle). */
++    fun appColors(cr: ContentResolver): String = role(cr, LoxyKeys.ICON_APP_COLORS)
++
++    /** The stored [part] ("bg" / "glyph") of [pkg] in [raw], "" when the app has none. */
++    fun appRole(raw: String, pkg: String, part: String): String =
++        parse(raw).optJSONObject(pkg)?.optString(part, "") ?: ""
++
++    /** Stores [value] as the [part] colour of [pkg] ("" removes it); returns the new raw JSON. */
++    fun putAppRole(cr: ContentResolver, pkg: String, part: String, value: String): String {
++        val json = parse(appColors(cr))
++        val app = json.optJSONObject(pkg) ?: JSONObject()
++        if (value.isEmpty()) app.remove(part) else app.put(part, value)
++        if (app.length() == 0) json.remove(pkg) else json.put(pkg, app)
++        val raw = if (json.length() == 0) "" else json.toString()
++        put(cr, LoxyKeys.ICON_APP_COLORS, raw)
++        return raw
++    }
++
++    /** [look] with the colours [pkg] has of its own in [raw]. */
++    fun lookForApp(context: Context, look: IconLook, raw: String, pkg: String): IconLook {
++        if (raw.isEmpty() || !look.flat) return look
++        val o = parse(raw).optJSONObject(pkg) ?: return look
++        val bg = o.optString("bg", "")
++        val glyph = o.optString("glyph", "")
++        return look.copy(
++            bg = if (bg.isEmpty()) look.bg else LoxyIconColors.resolve(context, bg, true)
++                .takeIf { it != 0 } ?: look.bg,
++            glyph = if (glyph.isEmpty()) look.glyph else LoxyIconColors.resolve(context, glyph, false)
++                .takeIf { it != 0 } ?: look.glyph,
++        )
++    }
++
++    private fun parse(raw: String): JSONObject =
++        try {
++            if (raw.isEmpty()) JSONObject() else JSONObject(raw)
++        } catch (e: JSONException) {
++            JSONObject()
++        }
++
+     private fun overlayJson(cr: ContentResolver): JSONObject =
+         try {
+             JSONObject(
+@@ -209,12 +251,19 @@ object StudioPrefs {
+     }
+ 
+     /** The colour a swatch shows for a role ([plate] for the background role). */
+-    fun swatchColor(context: Context, look: IconLook, swatch: Swatch, role: String): Int {
++    fun swatchColor(
++        context: Context,
++        look: IconLook,
++        swatch: Swatch,
++        role: String,
++        inherit: Boolean = false,
++    ): Int {
+         if (swatch.value.isNotEmpty()) {
+             return LoxyIconColors.resolve(context, swatch.value, role == LoxyKeys.ICON_COLOR_BG)
+         }
+-        // "Otomatik": what the mode uses without a stored role.
+-        val auto = look(context, look.mode, "", "", "")
++        // "Otomatik": for one app the colour every app has ([look]), else what the mode uses
++        // without a stored role.
++        val auto = if (inherit) look else look(context, look.mode, "", "", "")
+         return when (role) {
+             LoxyKeys.ICON_COLOR_BG -> auto.bg
+             LoxyKeys.ICON_COLOR_GLYPH -> auto.glyph
+-- 
+2.43.0
+

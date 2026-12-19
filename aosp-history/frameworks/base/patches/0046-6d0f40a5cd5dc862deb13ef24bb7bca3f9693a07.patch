@@ -1,0 +1,46 @@
+From 6d0f40a5cd5dc862deb13ef24bb7bca3f9693a07 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 18:14:00 +0300
+Subject: [PATCH] =?UTF-8?q?Kilit=20ekran=C4=B1:=20Loxy=20saatleri=20her=20?=
+ =?UTF-8?q?zaman=20b=C3=BCy=C3=BCk=20(iOS=20gibi)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Loxy saatin ayarları (cam, konum, yükseklik, LED matris AOD, tarih ve şarj satırı) yalnız
+büyük saatte var; Android 17 herhangi bir bildirim (USB hata ayıklama, zamanlayıcı) varken
+küçük saate geçtiği için kullanıcı hiçbir ayarın etkisini göremiyordu (11 Kasım).
+Seçili saat LOXY_* iken saat boyutu LARGE; bildirimler saatin altına iner.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I104282121efa8b57f2c35fbea240af6b8c2a48d2
+---
+ .../domain/interactor/KeyguardClockInteractor.kt       | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardClockInteractor.kt b/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardClockInteractor.kt
+index 689b330a5..4eb3e6cbd 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardClockInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/domain/interactor/KeyguardClockInteractor.kt
+@@ -124,10 +124,16 @@ constructor(
+         }
+ 
+     val clockSize: StateFlow<ClockSize> =
+-        selectedClockSize
+-            .flatMapLatestConflated { selectedSize ->
++        combine(selectedClockSize, keyguardClockRepository.currentClockId) { size, id -> size to id }
++            .flatMapLatestConflated { (selectedSize, clockId) ->
+                 if (selectedSize == ClockSizeSetting.SMALL) {
+                     flowOf(ClockSize.SMALL)
++                } else if (clockId.startsWith("LOXY")) {
++                    // Loxy (user, 11 Nov): the Loxy faces stay large like iOS, notifications go
++                    // under them. Their settings (glass, position, height, LED matrix AOD, date
++                    // and charge lines) only exist on the large clock, and any notification
++                    // (USB debugging, a timer) switched to the small one, so no setting showed.
++                    flowOf(ClockSize.LARGE)
+                 } else {
+                     dynamicClockSize
+                 }
+-- 
+2.43.0
+

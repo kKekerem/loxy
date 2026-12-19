@@ -1,0 +1,124 @@
+From 2a38554aa3aae521b9efc66475dcba0606683a9e Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 13:39:57 +0300
+Subject: [PATCH] =?UTF-8?q?Loxy=20ikonlar:=20d=C3=BCz=20iki/=C3=BC=C3=A7?=
+ =?UTF-8?q?=20renk=20modlar=C4=B1nda=20efekt=20yok=20(plaka=20+=20net=20si?=
+ =?UTF-8?q?mge)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı 11 Kasım: ikonların üstüne efekt konuyor, Samsung/Pixel gibi düz olmalı.
+duo/trio/pixel/tinted artık gölge, kenar ışığı, buzlanma, kırılma veya derinlik
+ölçeği olmadan çiziliyor; trio üçüncü rengi bulanıksız ofset kopya olarak çiziyor.
+Bake anahtarı bake3: eski ikonlar yeniden çizilir.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I5bad5bbab83bf70eebbc06d1f4d41ba106323e23
+---
+ .../launcher3/loxy/LoxyGlassIconRenderer.java | 44 ++++++++++++++++++-
+ .../android/launcher3/loxy/LoxyIconStyle.java |  5 ++-
+ .../loxy/LoxyLayeredIconDrawable.java         |  2 +-
+ 3 files changed, 47 insertions(+), 4 deletions(-)
+
+diff --git a/src/com/android/launcher3/loxy/LoxyGlassIconRenderer.java b/src/com/android/launcher3/loxy/LoxyGlassIconRenderer.java
+index 162b6f4..61a03c9 100644
+--- a/src/com/android/launcher3/loxy/LoxyGlassIconRenderer.java
++++ b/src/com/android/launcher3/loxy/LoxyGlassIconRenderer.java
+@@ -413,6 +413,10 @@ public final class LoxyGlassIconRenderer {
+     static void drawFallback(@NonNull Canvas canvas, @NonNull Layers l,
+             @NonNull LoxyIconStyle.Resolved r, @NonNull LoxyGlassShader.Params p,
+             @NonNull Path shapePath, int acrylic, float fgDx, float fgDy, int alpha) {
++        if (p.flat()) {
++            drawFlat(canvas, l, r, shapePath, alpha);
++            return;
++        }
+         synchronized (sLayerPaint) {
+             int size = l.size;
+             Paint paint = sLayerPaint;
+@@ -454,6 +458,42 @@ public final class LoxyGlassIconRenderer {
+         }
+     }
+ 
++    /**
++     * Flat two / three colour icons (user, 11 Nov: "the icons look like trash, you put effects
++     * on top"; Samsung One UI and Pixel themed icons are flat): the plate colour fills the shape
++     * and the glyph sits on it, crisp. No shadow, rim, frost, specular light, refraction or depth
++     * scale. Trio adds its detail colour as a hard, unblurred offset copy of the glyph: a flat
++     * second tone, not a shadow. The canvas must be in content space.
++     */
++    static void drawFlat(@NonNull Canvas canvas, @NonNull Layers l,
++            @NonNull LoxyIconStyle.Resolved r, @NonNull Path shapePath, int alpha) {
++        synchronized (sLayerPaint) {
++            int size = l.size;
++            Paint paint = sLayerPaint;
++            paint.setColorFilter(null);
++            paint.setStyle(Paint.Style.FILL);
++            paint.setColor(r.bg);
++            paint.setAlpha(Math.round(Color.alpha(r.bg) * alpha / 255f));
++            canvas.drawPath(shapePath, paint);
++            int save = canvas.save();
++            canvas.clipPath(shapePath);
++            sRect.set(0f, 0f, size, size);
++            if (LoxyGlassShader.MODE_TRIO.equals(r.style.params.mode)
++                    && Color.alpha(r.detail) != 0) {
++                float off = size * 0.03f;
++                paint.setColorFilter(new PorterDuffColorFilter(r.detail | 0xFF000000,
++                        PorterDuff.Mode.SRC_IN));
++                paint.setAlpha(alpha);
++                canvas.drawBitmap(l.fg, null, new RectF(off, off, size + off, size + off), paint);
++                paint.setColorFilter(null);
++            }
++            paint.setAlpha(alpha);
++            canvas.drawBitmap(l.fg, null, sRect, paint);
++            canvas.restoreToCount(save);
++            paint.setAlpha(255);
++        }
++    }
++
+     /**
+      * Bakes a static mode into a bitmap of the icon bounds (content square at {@link #AREA}).
+      * Uses the AGSL program on API 33+ unless the quality tier is 2 or more.
+@@ -466,7 +506,9 @@ public final class LoxyGlassIconRenderer {
+         Picture picture = new Picture();
+         Canvas c = picture.beginRecording(size, size);
+         c.scale(AREA, AREA, size / 2f, size / 2f);
+-        if (LoxyGlassShader.isSupported() && !p.lowTier()) {
++        if (p.flat()) {
++            drawFlat(c, l, r, shape.pathFor(size), 255);
++        } else if (LoxyGlassShader.isSupported() && !p.lowTier()) {
+             bakeWithShader(c, l, r, p, shape);
+         } else {
+             drawFallback(c, l, r, p, shape.pathFor(size), Color.GRAY, 0f, 0f, 255);
+diff --git a/src/com/android/launcher3/loxy/LoxyIconStyle.java b/src/com/android/launcher3/loxy/LoxyIconStyle.java
+index fac74de..1efb3b4 100644
+--- a/src/com/android/launcher3/loxy/LoxyIconStyle.java
++++ b/src/com/android/launcher3/loxy/LoxyIconStyle.java
+@@ -170,8 +170,9 @@ public final class LoxyIconStyle {
+             if (style.isDrawTime()) {
+                 return "live:" + p.mode + ":" + colors + ":" + (night ? 1 : 0);
+             }
+-            // v2 (11 Nov): the trio edge ring is gone; icons baked before must be redrawn.
+-            return "bake2:" + p.hash() + ":" + colors + ":" + (night ? 1 : 0);
++            // v3 (11 Nov): flat modes are drawn without any effect; icons baked before must
++            // be redrawn.
++            return "bake3:" + p.hash() + ":" + colors + ":" + (night ? 1 : 0);
+         }
+     }
+ 
+diff --git a/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java b/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+index ec80450..e79eef1 100644
+--- a/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
++++ b/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+@@ -172,7 +172,7 @@ public final class LoxyLayeredIconDrawable {
+             canvas.translate(bounds.left, bounds.top);
+             canvas.scale(bounds.width() / (float) size, bounds.height() / (float) size);
+             canvas.scale(area, area, size / 2f, size / 2f);
+-            boolean shaderPath = LoxyGlassShader.isSupported() && !p.lowTier()
++            boolean shaderPath = !p.flat() && LoxyGlassShader.isSupported() && !p.lowTier()
+                     && (!p.isClearMode() || backdrop != null);
+             if (shaderPath) {
+                 drawWithShader(canvas, r, p, size, bounds.width() * area, backdrop, shimmer,
+-- 
+2.43.0
+

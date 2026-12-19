@@ -1,0 +1,2 @@
+15fc07883fe8e6a37d511569d87ad8156656ef5f Android Developer <developer@aosp.local> Wed Oct 28 17:47:51 2026 +0300 Loxy: drop modules that need hardware/google/pixel
+77c0b1e33614d40a1b5bb088e411eea6c3b490a2 Android Developer <developer@aosp.local> Wed Oct 28 21:03:18 2026 +0300 Loxy: keep only vibrator, memtrack, mtkpower and their interfaces for begonia

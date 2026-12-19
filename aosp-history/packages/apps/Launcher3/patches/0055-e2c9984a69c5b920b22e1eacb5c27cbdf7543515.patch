@@ -1,0 +1,111 @@
+From e2c9984a69c5b920b22e1eacb5c27cbdf7543515 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Sat, 14 Nov 2026 10:11:13 +0300
+Subject: [PATCH] =?UTF-8?q?Geri=20u=C3=A7mada=20ini=C5=9F=20oldu=C4=9Fu=20?=
+ =?UTF-8?q?karede=20donuyor,=20s=C4=B1=C3=A7rama=20ve=20eve=20biti=C5=9F?=
+ =?UTF-8?q?=20yok=20(madde=20125=20devam=C4=B1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+125'teki geri uçma inişi endRunningWindowAnim(true) ile durduruyordu. Oysa
+RectFSpringAnim.cancel() uçuşu bitiriyor: yaylar sona atlıyor (pencere simgeye
+sıçrardı), animatör dinleyicileri iptal olmadan onAnimationEnd alıyor. Her
+AnimationSuccessListener bunu başarılı iniş sayıyor, kaydırma eve bitiyordu:
+uygulama geri gelmezdi.
+
+Artık RectFSpringAnim.loxyFreeze() uçuşu o anki karesinde durduruyor:
+- yaylar olduğu yerde iptal ediliyor;
+- güncelleme dinleyicileri onCancel alıyor, yüzen simge bitiyor;
+- animatör dinleyicileri önce onAnimationCancel, sonra onAnimationEnd alıyor;
+  başarılı inişi bekleyen hiçbir şey çalışmıyor.
+Geri uçma, kendi animasyonu başlayana kadar birleşmeyi kurulu tutuyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ifd627fa4f7e962e50e374aa44cb5fdfad613698e
+---
+ .../android/quickstep/AbsSwipeUpHandler.java  | 13 ++++++--
+ .../quickstep/util/RectFSpringAnim.java       | 32 +++++++++++++++++++
+ 2 files changed, 42 insertions(+), 3 deletions(-)
+
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index 64de5d7..8561f15 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -972,15 +972,22 @@ public abstract class AbsSwipeUpHandler<
+             from.set(icon);
+             alpha = 0f;
+         }
+-        mLoxyMergeArmedAt = -1L;
+-        // The landing stops where it is; its floating icon finishes (the workspace icon shows).
+-        endRunningWindowAnim(true /* cancel */);
++        // Loxy (item 125, follow-up): the landing stops in this frame, with no snap and no
++        // "landed" callbacks (RectFSpringAnim.cancel() would end it: the window would snap onto
++        // the icon and the swipe would finish to home); its floating icon finishes. The merge
++        // stays armed until the fly-back runs, so a finish to home asked meanwhile waits.
++        if (mLoxyHomeAnims != null) {
++            for (RectFSpringAnim a : mLoxyHomeAnims) {
++                if (a != null) a.loxyFreeze();
++            }
++        }
+         mLoxyHomeFinishDeferred = true; // no landing to wait for any more
+         mLoxyMerged = com.android.launcher3.loxy.LoxyMergedLaunch.startFrom(mContext, app, from,
+                 alpha, radius,
+                 com.android.systemui.shared.system.QuickStepContract.getWindowCornerRadius(
+                         mContext),
+                 this::loxyFinishMerged);
++        mLoxyMergeArmedAt = -1L;
+         if (mLoxyMerged == null) return false;
+         mContext.getMainThreadHandler().removeCallbacks(mLoxyMergeExpired);
+         Log.d(TAG, "Loxy: closing task " + app.taskId + " flies back from " + from);
+diff --git a/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java b/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java
+index 13b7345..873008e 100644
+--- a/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java
++++ b/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java
+@@ -409,11 +409,43 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
+             mAnimsStarted = false;
+             setCanRelease(true);
+             for (Animator.AnimatorListener animatorListener : mAnimatorListeners) {
++                if (mLoxyFrozen) {
++                    // Item 125: frozen, not landed: no listener may take it for a success.
++                    animatorListener.onAnimationCancel(null);
++                }
+                 animatorListener.onAnimationEnd(null);
+             }
+         }
+     }
+ 
++    /** Loxy (item 125): set by {@link #loxyFreeze()}. */
++    private boolean mLoxyFrozen;
++
++    /**
++     * Loxy (item 125): stops the flight in its current frame, with no snap to the target (unlike
++     * {@link #cancel()}, which ends it): the springs are cancelled where they are, the update
++     * listeners get onCancel (the floating icon finishes) and the animator listeners see a cancel,
++     * so nothing that waits for a successful landing (the swipe's finish to home) runs. The
++     * window stays where it is for whoever animates it next.
++     */
++    public void loxyFreeze() {
++        if (!mAnimsStarted) return;
++        mLoxyFrozen = true;
++        for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
++            onUpdateListener.onCancel();
++        }
++        mRectXAnimEnded = true;
++        mRectYAnimEnded = true;
++        mRectScaleAnimEnded = true;
++        for (SpringAnimation a : new SpringAnimation[] {mRectXSpring, mRectYSpring,
++                mRectScaleAnim}) {
++            if (a != null && a.isRunning()) {
++                a.cancel();
++            }
++        }
++        maybeOnEnd();
++    }
++
+     public void cancel() {
+         if (mAnimsStarted) {
+             for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
+-- 
+2.43.0
+

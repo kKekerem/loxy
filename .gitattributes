@@ -1,0 +1,3 @@
+aosp-history/** -text
+*.patch -text
+*.diff -text

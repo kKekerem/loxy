@@ -1,0 +1,195 @@
+From 4866b0e11e77b72142e950a47db45c50a47696c6 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 08:46:44 +0300
+Subject: [PATCH] =?UTF-8?q?SystemUI:=20ak=C4=B1c=C4=B1l=C4=B1k=20(rrect=20?=
+ =?UTF-8?q?=C3=A7er=C3=A7eveler),=20siyah=20cam=20paneller,=20sessiz=20kay?=
+ =?UTF-8?q?d=C4=B1rma,=20=C3=A7entik=20ses?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- LoxyMaterials/LoxyDialogs: squircle çerçeve yerine rrect (HWUI her karede yazılım
+  maskesi çizip yüklüyordu; panel kareleri ~30 ms)
+- surface_effect_N vurgu paletinden mavi geliyordu: siyah/beyaz cam
+- Bildirim kaydırma titreşimleri kapalı
+- Ses: çentik modunda panel yalnız adanın isteğiyle, solda açılır
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Idba625d3769fa01079cbf4a0b3677c685499cafd
+---
+ .../android/systemui/loxy/LoxyMaterials.kt    |  5 +++--
+ .../systemui/loxy/dialog/LoxyDialogs.kt       |  9 ++++----
+ .../systemui/loxy/volume/LoxyVolumeDialog.kt  | 22 +++++++++++++++++--
+ .../MagneticNotificationRowManagerImpl.kt     | 10 ++++++++-
+ .../theme/ThemeOverlayController.java         | 18 +++++++++++++++
+ .../VolumeDialogVisibilityInteractor.kt       |  8 +++++++
+ 6 files changed, 62 insertions(+), 10 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt b/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt
+index 20b55fe5c..fc97868f0 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt
+@@ -244,8 +244,9 @@ class LoxySquircleDrawable(
+     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+ 
+     override fun getOutline(outline: android.graphics.Outline) {
+-        if (!path.isEmpty) {
+-            outline.setPath(path)
++        // A rounded rect, not the superellipse: see LoxySquircle.addClipRect.
++        if (!rect.isEmpty) {
++            LoxySquircle.setOutline(outline, rect, radiusPx, LoxySquircle.CORNER_ALL)
+         }
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/dialog/LoxyDialogs.kt b/packages/SystemUI/src/com/android/systemui/loxy/dialog/LoxyDialogs.kt
+index 5ec431d99..6f00378d5 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/dialog/LoxyDialogs.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/dialog/LoxyDialogs.kt
+@@ -225,11 +225,10 @@ class LoxyDialogBackground(context: Context, fill: Int) : GradientDrawable() {
+             super.getOutline(outline)
+             return
+         }
+-        try {
+-            outline.setPath(path)
+-        } catch (e: RuntimeException) {
+-            super.getOutline(outline)
+-        }
++        // A rounded rect, not the superellipse: see LoxySquircle.addClipRect.
++        val radii = cornerRadii
++        val r = if (radii != null && radii.isNotEmpty()) radii.max() else cornerRadius
++        LoxySquircle.setOutline(outline, rect, r, LoxySquircle.CORNER_ALL)
+     }
+ }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/volume/LoxyVolumeDialog.kt b/packages/SystemUI/src/com/android/systemui/loxy/volume/LoxyVolumeDialog.kt
+index d78776276..4b2548d14 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/volume/LoxyVolumeDialog.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/volume/LoxyVolumeDialog.kt
+@@ -40,6 +40,10 @@ object LoxyVolumeDialog {
+     private const val TAG = "LoxyVolumeDialog"
+     const val POSITION_RIGHT = "right"
+     const val POSITION_LEFT = "left"
++    /** The level shows in the island; a tap there opens this dialog on the left (11 Nov). */
++    const val POSITION_NOTCH = "notch"
++    /** How long after the island's tap a show request opens the panel in notch mode. */
++    private const val EXPAND_WINDOW_MS = 4000L
+ 
+     @JvmStatic
+     fun isLeft(context: Context): Boolean {
+@@ -47,8 +51,22 @@ object LoxyVolumeDialog {
+         freeFraction(context, LoxySysuiKeys.VOLUME_X)?.let {
+             return it < 0.5f
+         }
+-        return LoxyPrefs.getString(context, LoxyKeys.VOLUME_POSITION, POSITION_RIGHT) ==
+-            POSITION_LEFT
++        val position = LoxyPrefs.getString(context, LoxyKeys.VOLUME_POSITION, POSITION_NOTCH)
++        return position == POSITION_LEFT || position == POSITION_NOTCH
++    }
++
++    /**
++     * Notch mode with the island on screen: volume keys only change the level the island shows;
++     * the dialog opens when the island asked for it ([LoxyKeys.VOLUME_EXPAND]) moments ago.
++     */
++    @JvmStatic
++    fun suppressedForNotch(): Boolean {
++        if (LoxyPrefs.getString(LoxyKeys.VOLUME_POSITION, POSITION_NOTCH) != POSITION_NOTCH) {
++            return false
++        }
++        if (!LoxyPrefs.getBool(LoxySysuiKeys.ISLAND_VISIBLE, false)) return false
++        val asked = LoxyPrefs.getString(LoxyKeys.VOLUME_EXPAND, "0").toLongOrNull() ?: 0L
++        return System.currentTimeMillis() - asked > EXPAND_WINDOW_MS
+     }
+ 
+     /**
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
+index b9d534949..453b8cbdd 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/MagneticNotificationRowManagerImpl.kt
+@@ -250,6 +250,8 @@ constructor(
+     }
+ 
+     private fun playPullHaptics(mappedTranslation: Float, canSwipedBeDismissed: Boolean) {
++        // Loxy (user, 11 Nov): swiping notifications away is silent, no buzz while pulling.
++        if (LOXY_SILENT_SWIPE) return
+         val currentTime = systemClock.elapsedRealtime()
+         if ((currentTime - lastVibrationTime) < VIBRATION_TIME_THRESHOLD) return
+         lastVibrationTime = currentTime
+@@ -272,7 +274,10 @@ constructor(
+         )
+     }
+ 
+-    private fun playThresholdHaptics() = msdlPlayer.playToken(MSDLToken.SWIPE_THRESHOLD_INDICATOR)
++    private fun playThresholdHaptics() {
++        if (LOXY_SILENT_SWIPE) return
++        msdlPlayer.playToken(MSDLToken.SWIPE_THRESHOLD_INDICATOR)
++    }
+ 
+     private fun snapNeighborsBack(velocity: Float? = null) {
+         currentMagneticListeners.forEachIndexed { i, target ->
+@@ -564,6 +569,9 @@ constructor(
+         private const val STRONG_VIBRATION_SCALE = 0.4f
+         // Exponent applied to a normalized translation to make the linear translation exponential
+         private const val VIBRATION_SCALE_EXPONENT = 1.27f
++        // Loxy: no haptics when swiping notifications (pull and dismiss threshold).
++        private const val LOXY_SILENT_SWIPE = true
++
+         // Exponent applied to a vibration scale to compensate for human vibration perception
+         private const val VIBRATION_PERCEPTION_EXPONENT = 1 / 0.89f
+         // How much time we wait (in milliseconds) before we play a new pulling vibration
+diff --git a/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java b/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java
+index 60ed911f9..5b4569b22 100644
+--- a/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java
++++ b/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java
+@@ -772,12 +772,30 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
+     private int loxyArgb(String name, DynamicColor color, ColorScheme scheme, boolean dark) {
+         DynamicScheme s = scheme.getMaterialScheme();
+         int argb = color.getArgb(s);
++        if (name.startsWith("surface_effect")) return loxyEffect(name, argb, dark);
+         TonalPalette palette = color.palette.apply(s);
+         if (palette != s.neutralPalette && palette != s.neutralVariantPalette) return argb;
+         int surface = loxySurface(name, dark, dark && mLoxyExtraDark);
+         return surface != 0 ? surface : loxyGrey(argb);
+     }
+ 
++    /**
++     * The blur surfaces of the shade, quick settings and the launcher's app drawer
++     * (surface_effect_N). AOSP takes 0, 2 and 3 from the accent palette, so with the blue accent
++     * the panels were a solid-looking deep blue (user, 11 Nov). Loxy: black (white) glass at the
++     * same opacity; the others lose their chroma.
++     */
++    private static int loxyEffect(String name, int argb, boolean dark) {
++        switch (name) {
++            case "surface_effect_0":
++                return (argb & 0xFF000000) | (dark ? 0x000000 : 0xFFFFFF);
++            case "surface_effect_0_fallback":
++                return dark ? 0xFF0A0A0A : 0xFFF3F3F3;
++            default:
++                return loxyGrey(argb);
++        }
++    }
++
+     /** The same tone without chroma. */
+     private static int loxyGrey(int argb) {
+         return (argb & 0xFF000000) | (Hct.from(0, 0, Hct.fromInt(argb).getTone()).toInt()
+diff --git a/packages/SystemUI/src/com/android/systemui/volume/dialog/domain/interactor/VolumeDialogVisibilityInteractor.kt b/packages/SystemUI/src/com/android/systemui/volume/dialog/domain/interactor/VolumeDialogVisibilityInteractor.kt
+index 847059777..cb1759e14 100644
+--- a/packages/SystemUI/src/com/android/systemui/volume/dialog/domain/interactor/VolumeDialogVisibilityInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/volume/dialog/domain/interactor/VolumeDialogVisibilityInteractor.kt
+@@ -98,6 +98,14 @@ constructor(
+             .mapNotNull { event ->
+                 val visibilityModel = event.toVisibilityModel()
+ 
++                // Loxy: notch volume, the island shows the level; the panel opens on its tap.
++                if (
++                    visibilityModel is Visible &&
++                        com.android.systemui.loxy.volume.LoxyVolumeDialog.suppressedForNotch()
++                ) {
++                    return@mapNotNull null
++                }
++
+                 // If volume slider in QS is not supposed to be shown, or if the event doesn't map
+                 // to a Visible state, then we don't need to check for QS visibility.
+                 if (!showVolumeSliderInQsShade || visibilityModel !is Visible) {
+-- 
+2.43.0
+

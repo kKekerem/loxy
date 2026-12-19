@@ -1,0 +1,257 @@
+From 28c1cff9e6d725522760f7448b31affddfc3e267 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 15 Oct 2026 23:37:00 +0300
+Subject: [PATCH] Loxy UI: launcher settings, no brand names in labels
+
+- Home: dock style, drawer button, drawer layout; icons: animated icons.
+- Icon pack picker offers the built-in Loxy system icons.
+- Option labels describe the look without other OS brand names.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I8f5e2120aac6cc5e4d9698d5e8f6d82e0e19ce9a
+---
+ res/values/loxy_arrays.xml                    | 44 ++++++++++++++-----
+ res/values/loxy_strings.xml                   | 12 ++++-
+ res/xml/loxy_page_home.xml                    | 24 ++++++++++
+ res/xml/loxy_page_icons.xml                   |  5 +++
+ .../settings/loxy/LoxyIconPackFragment.java   |  2 +
+ 5 files changed, 73 insertions(+), 14 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index 461390e..6675ca7 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -192,7 +192,7 @@
+         <item>hd</item>
+     </string-array>
+     <string-array name="loxy_clock_face_entries" translatable="false">
+-        <item>Loxy Cam (iOS tarzı, düzenlenebilir)</item>
++        <item>Loxy Cam (düzenlenebilir)</item>
+         <item>Lüks Serif (Didone)</item>
+         <item>Geometrik Sans</item>
+         <item>Siber</item>
+@@ -286,7 +286,7 @@
+         <item>off</item>
+     </string-array>
+     <string-array name="loxy_unlock_anim_entries" translatable="false">
+-        <item>Yakınlaşma (iOS)</item>
++        <item>Yakınlaşma</item>
+         <item>Yukarı kayma</item>
+     </string-array>
+     <string-array name="loxy_unlock_anim_values" translatable="false">
+@@ -310,9 +310,9 @@
+     <string-array name="loxy_island_mode_entries" translatable="false">
+         <item>Donanıma göre otomatik</item>
+         <item>Dinamik ada</item>
+-        <item>Çentik kanatları (iPhone 13)</item>
++        <item>Çentik kanatları</item>
+         <item>Yazılım hapı</item>
+-        <item>Now Bar (alt)</item>
++        <item>Alt canlı şerit</item>
+         <item>Kapalı</item>
+     </string-array>
+     <string-array name="loxy_island_mode_values" translatable="false">
+@@ -337,7 +337,7 @@
+     </string-array>
+     <string-array name="loxy_power_style_entries" translatable="false">
+         <item>4 büyük cam düğme</item>
+-        <item>Kaydırarak kapat (iOS)</item>
++        <item>Kaydırarak kapat</item>
+         <item>Yan dikey menü</item>
+     </string-array>
+     <string-array name="loxy_power_style_values" translatable="false">
+@@ -346,9 +346,9 @@
+         <item>side</item>
+     </string-array>
+     <string-array name="loxy_notif_card_entries" translatable="false">
+-        <item>Pixel (AOSP)</item>
+-        <item>iOS cam yığın</item>
+-        <item>One UI</item>
++        <item>Standart (AOSP)</item>
++        <item>Cam yığın</item>
++        <item>Yuvarlak blok</item>
+         <item>Minimal</item>
+     </string-array>
+     <string-array name="loxy_notif_card_values" translatable="false">
+@@ -395,7 +395,7 @@
+     </string-array>
+     <string-array name="loxy_battery_style_entries" translatable="false">
+         <item>Simge (AOSP)</item>
+-        <item>Hap + yüzde (iOS)</item>
++        <item>Hap + yüzde</item>
+         <item>Daire</item>
+         <item>Çubuk</item>
+         <item>Nokta matris</item>
+@@ -420,7 +420,7 @@
+         <item>right</item>
+     </string-array>
+     <string-array name="loxy_qs_layout_entries" translatable="false">
+-        <item>Bölünmüş (One UI: sol bildirim, sağ kontrol)</item>
++        <item>Bölünmüş (sol bildirim, sağ kontrol)</item>
+         <item>Tek panel</item>
+     </string-array>
+     <string-array name="loxy_qs_layout_values" translatable="false">
+@@ -487,7 +487,7 @@
+         <item>Kapalı (orijinal renkler)</item>
+         <item>Tek renk</item>
+         <item>Çift ton</item>
+-        <item>Cam (iOS tinted)</item>
++        <item>Cam (renkli saydam)</item>
+     </string-array>
+     <string-array name="loxy_icon_recolor_values" translatable="false">
+         <item>off</item>
+@@ -495,6 +495,26 @@
+         <item>duotone</item>
+         <item>glass</item>
+     </string-array>
++    <string-array name="loxy_dock_style_entries" translatable="false">
++        <item>Yüzen hap</item>
++        <item>Kenardan kenara</item>
++        <item>Arka plansız</item>
++    </string-array>
++    <string-array name="loxy_dock_style_values" translatable="false">
++        <item>float</item>
++        <item>edge</item>
++        <item>none</item>
++    </string-array>
++    <string-array name="loxy_drawer_layout_entries" translatable="false">
++        <item>Dikey liste</item>
++        <item>Sayfalı</item>
++        <item>Alfabetik başlıklı</item>
++    </string-array>
++    <string-array name="loxy_drawer_layout_values" translatable="false">
++        <item>vertical</item>
++        <item>paged</item>
++        <item>alpha</item>
++    </string-array>
+     <string-array name="loxy_motion_variant_entries" translatable="false">
+         <item>Simgeden genişleyen squircle</item>
+         <item>Parabolik yükseliş</item>
+@@ -505,7 +525,7 @@
+         <item>Yandan kayan pano</item>
+         <item>Dijital ızgara</item>
+         <item>Temiz (sekmesiz)</item>
+-        <item>One UI masif zoom</item>
++        <item>Masif zoom</item>
+     </string-array>
+     <string-array name="loxy_motion_variant_values" translatable="false">
+         <item>0</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index 83674fe..a506ccb 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -45,6 +45,7 @@
+     <string name="loxy_app_style_reset">Varsayılana dön</string>
+     <string name="loxy_hidden_apps_title">Gizli uygulamalar</string>
+     <string name="loxy_icon_pack_none">Yok (sistem ikonları)</string>
++    <string name="loxy_icon_pack_loxy">Loxy sistem simgeleri</string>
+     <string name="loxy_led_clear">Temizle</string>
+     <string name="loxy_led_add_frame">Kare ekle</string>
+     <string name="loxy_led_delete_frame">Kareyi sil</string>
+@@ -74,7 +75,7 @@
+     <string name="lxs_lx_p_aod_t">Always On Display</string>
+     <string name="lxs_lx_p_aod_s">AOD stilleri ve LED matris</string>
+     <string name="lxs_lx_p_home_t">Ana ekran</string>
+-    <string name="lxs_lx_p_home_s">Izgara, klasörler, gizli uygulamalar, arama</string>
++    <string name="lxs_lx_p_home_s">Izgara, dock, uygulamalar menüsü, gizli uygulamalar</string>
+     <string name="lxs_lx_p_icons_t">İkonlar</string>
+     <string name="lxs_lx_p_icons_s">Şekil, renklendirme, ikon paketleri</string>
+     <string name="lxs_lx_p_wall_t">Duvar kağıtları</string>
+@@ -85,7 +86,7 @@
+     <string name="lxs_lx_p_sb_t">Durum çubuğu ve hızlı ayarlar</string>
+     <string name="lxs_lx_p_sb_s">Pil stili, saat konumu, ağ hızı, panel düzeni</string>
+     <string name="lxs_lx_p_island_t">Canlı kapsül</string>
+-    <string name="lxs_lx_p_island_s">Dinamik ada, çentik, Now Bar</string>
++    <string name="lxs_lx_p_island_s">Dinamik ada, çentik, alt canlı şerit</string>
+     <string name="lxs_cat_panels">Bildirimler ve paneller</string>
+     <string name="lxs_lx_p_motion_t">Animasyonlar</string>
+     <string name="lxs_lx_p_motion_s">Uygulama açma/kapama, ekran, kilit, parmak izi, şarj</string>
+@@ -175,11 +176,18 @@
+     <string name="lxs_loxy_home_search_t">Arama çubuğu</string>
+     <string name="lxs_loxy_home_search_s">Ana ekranda arama çubuğunu göster</string>
+     <string name="lxs_cat_grid">Düzen</string>
++    <string name="lxs_loxy_dock_style_t">Dock şekli</string>
++    <string name="lxs_loxy_drawer_button_t">Uygulamalar menüsü düğmesi</string>
++    <string name="lxs_loxy_drawer_button_s">Dock\'un sonunda menüyü açan düğme</string>
++    <string name="lxs_cat_dock">Dock</string>
++    <string name="lxs_loxy_drawer_layout_t">Menü düzeni</string>
+     <string name="lxs_lx_hidden_apps_t">Gizli uygulamalar</string>
+     <string name="lxs_lx_hidden_apps_s">Uygulamalar menüsünden gizle</string>
+     <string name="lxs_cat_drawer">Uygulamalar menüsü</string>
+     <string name="lxs_loxy_v_shape_t">İkon şekli</string>
+     <string name="lxs_loxy_icon_recolor_t">Palete göre yeniden renklendir</string>
++    <string name="lxs_loxy_icon_anim_t">Hareketli simgeler</string>
++    <string name="lxs_loxy_icon_anim_s">Canlı saat ve takvim; dokununca yaylı zıplama</string>
+     <string name="lxs_cat_shape">Şekil ve renk</string>
+     <string name="lxs_lx_icon_pack_t">İkon paketi seç</string>
+     <string name="lxs_lx_icon_pack_s">Nova/Lawnchair uyumlu paketler</string>
+diff --git a/res/xml/loxy_page_home.xml b/res/xml/loxy_page_home.xml
+index ed88159..2db0c51 100644
+--- a/res/xml/loxy_page_home.xml
++++ b/res/xml/loxy_page_home.xml
+@@ -48,9 +48,33 @@
+             android:defaultValue="true" />
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="lxcat_dock"
++        android:title="@string/lxs_cat_dock">
++        <ListPreference
++            android:key="loxy_dock_style"
++            android:title="@string/lxs_loxy_dock_style_t"
++            android:entries="@array/loxy_dock_style_entries"
++            android:entryValues="@array/loxy_dock_style_values"
++            android:defaultValue="float"
++            app:useSimpleSummaryProvider="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_drawer_button"
++            android:title="@string/lxs_loxy_drawer_button_t"
++            android:summary="@string/lxs_loxy_drawer_button_s"
++            android:defaultValue="true" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_drawer"
+         android:title="@string/lxs_cat_drawer">
++        <ListPreference
++            android:key="loxy_drawer_layout"
++            android:title="@string/lxs_loxy_drawer_layout_t"
++            android:entries="@array/loxy_drawer_layout_entries"
++            android:entryValues="@array/loxy_drawer_layout_values"
++            android:defaultValue="vertical"
++            app:useSimpleSummaryProvider="true" />
+         <Preference
+             android:key="lx_hidden_apps"
+             android:title="@string/lxs_lx_hidden_apps_t"
+diff --git a/res/xml/loxy_page_icons.xml b/res/xml/loxy_page_icons.xml
+index 8fc8856..2fbede5 100644
+--- a/res/xml/loxy_page_icons.xml
++++ b/res/xml/loxy_page_icons.xml
+@@ -26,6 +26,11 @@
+             android:entryValues="@array/loxy_icon_recolor_values"
+             android:defaultValue="off"
+             app:useSimpleSummaryProvider="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_icon_anim"
++            android:title="@string/lxs_loxy_icon_anim_t"
++            android:summary="@string/lxs_loxy_icon_anim_s"
++            android:defaultValue="true" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/src/com/android/settings/loxy/LoxyIconPackFragment.java b/src/com/android/settings/loxy/LoxyIconPackFragment.java
+index 6e9b7ec..e334a95 100644
+--- a/src/com/android/settings/loxy/LoxyIconPackFragment.java
++++ b/src/com/android/settings/loxy/LoxyIconPackFragment.java
+@@ -52,6 +52,8 @@ public class LoxyIconPackFragment extends SettingsPreferenceFragment {
+         PackageManager pm = ctx.getPackageManager();
+         Map<String, CharSequence> packs = new LinkedHashMap<>();
+         packs.put("", getString(R.string.loxy_icon_pack_none));
++        // Built-in Loxy line icons for the core apps (Launcher3 LoxySystemIcons).
++        packs.put("loxy", getString(R.string.loxy_icon_pack_loxy));
+         for (String action : PACK_ACTIONS) {
+             for (ResolveInfo ri : pm.queryIntentActivities(new Intent(action), 0)) {
+                 packs.putIfAbsent(ri.activityInfo.packageName, ri.loadLabel(pm));
+-- 
+2.43.0
+

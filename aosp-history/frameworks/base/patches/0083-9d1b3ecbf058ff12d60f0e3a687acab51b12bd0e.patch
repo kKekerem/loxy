@@ -1,0 +1,289 @@
+From 9d1b3ecbf058ff12d60f0e3a687acab51b12bd0e Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 10 Dec 2026 18:56:40 +0300
+Subject: [PATCH] =?UTF-8?q?AOD:=20el=20yakla=C5=9F=C4=B1nca=20ve=20karanl?=
+ =?UTF-8?q?=C4=B1kta=20s=C3=B6nmesin;=20yaln=C4=B1z=20cepte=20ve=20y=C3=BC?=
+ =?UTF-8?q?z=C3=BCst=C3=BCyken=20dursun?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 211 (kullanıcı, 10 Ara: "aodda el yakınlık sensörüne gidince
+ekrna hemen kapanıyo ve karanlık olunca da aynı bunu düzelt").
+
+- DozeTriggers: yakınlık "yakın" deyince AOD artık hemen durmaz. 3 sn kesintisiz kapalı kalır ve
+  telefon yüzü yukarı yatmıyorsa (cep/çanta) durur; el geçişi ya da masada üstüne uzanan el AOD'u
+  söndürmez. Düz yatınca durma yalnız yüzüstüyken (Apple'ın her zaman açık ekranı gibi).
+- DozeScreenBrightness: bu LCD'de doze parlaklık tablosu yok ve varsayılan 0.0 (arka ışık seviye 1,
+  göze siyah): AOD girişinden 4 sn sonra ekran sönmüş görünüyordu, karanlıkta en çok. AOD artık
+  ortam ışığını izler (karanlıkta kısık, gündüz parlak), hiç siyaha inmez.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: If9c7403f48736526f011a90142950c94c58a79cf
+---
+ .../systemui/doze/DozeScreenBrightness.java   |  67 ++++++++++-
+ .../android/systemui/doze/DozeTriggers.java   | 107 +++++++++++++++++-
+ 2 files changed, 168 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/doze/DozeScreenBrightness.java b/packages/SystemUI/src/com/android/systemui/doze/DozeScreenBrightness.java
+index 59310bfef..cb7595f30 100644
+--- a/packages/SystemUI/src/com/android/systemui/doze/DozeScreenBrightness.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/DozeScreenBrightness.java
+@@ -125,6 +125,62 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
+      */
+     private int mDebugBrightnessBucket = -1;
+ 
++    // ------------------------------------------------------------------ Loxy: AOD brightness
++    // User, 10 Dec 2026: "aodda ... karanlık olunca da [ekran kapanıyor]". This LCD has no doze
++    // brightness sensor table and its default doze brightness is 0.0 (backlight level 1, black to
++    // the eye), so 4 s after the AOD starts (display state DOZE) it looked switched off — worst in
++    // the dark. Like Apple's always-on display, the AOD now follows the room's light: dimmer in a
++    // dark room, brighter in daylight, never black.
++    private static final float[] LOXY_LUX = {2f, 15f, 80f, 400f, 1500f};
++    private static final float[] LOXY_AOD_BRIGHTNESS = {0.012f, 0.025f, 0.05f, 0.11f, 0.2f, 0.32f};
++    /** The dimmest AOD the backlight still shows. */
++    private static final float LOXY_AOD_MIN = 0.012f;
++    private boolean mLoxyLightRegistered;
++    private int mLoxyBucket = -1;
++    private final SensorEventListener mLoxyLight = new SensorEventListener() {
++        @Override
++        public void onSensorChanged(SensorEvent e) {
++            float lux = e.values[0];
++            int b = 0;
++            while (b < LOXY_LUX.length && lux >= LOXY_LUX[b]) b++;
++            // a little hysteresis: one bucket down only below 70 % of its edge
++            if (mLoxyBucket >= 0 && b == mLoxyBucket - 1 && lux >= LOXY_LUX[b] * 0.7f) return;
++            if (b == mLoxyBucket) return;
++            mLoxyBucket = b;
++            loxyApply();
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {
++        }
++    };
++
++    private boolean loxyOwnsBrightness() {
++        return !isLightSensorPresent();
++    }
++
++    private void loxySetLight(boolean on) {
++        if (!loxyOwnsBrightness()) return;
++        if (on && !mLoxyLightRegistered) {
++            Sensor s = mContext.getSystemService(SensorManager.class)
++                    .getDefaultSensor(Sensor.TYPE_LIGHT);
++            if (s == null) return;
++            mLoxyLightRegistered = mSensorManager.registerListener(mLoxyLight, s,
++                    SensorManager.SENSOR_DELAY_NORMAL, mHandler);
++        } else if (!on && mLoxyLightRegistered) {
++            mSensorManager.unregisterListener(mLoxyLight);
++            mLoxyLightRegistered = false;
++            mLoxyBucket = -1;
++        }
++    }
++
++    private void loxyApply() {
++        if (mLoxyBucket < 0 || mPaused || mScreenOff) return;
++        float b = LOXY_AOD_BRIGHTNESS[Math.min(mLoxyBucket, LOXY_AOD_BRIGHTNESS.length - 1)];
++        mDozeLog.d("Loxy: AOD brightness " + b + " (light bucket " + mLoxyBucket + ")");
++        mDozeService.setDozeScreenBrightness(b);
++    }
++
+     @Inject
+     @SuppressLint("AndroidFrameworkRequiresPermission")
+     public DozeScreenBrightness(
+@@ -194,14 +250,17 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
+             case DOZE_AOD_DOCKED:
+             case DOZE_AOD_MINMODE:
+                 setLightSensorEnabled(true);
++                loxySetLight(true);
+                 break;
+             case DOZE:
+             case DOZE_SUSPEND_TRIGGERS:
+                 setLightSensorEnabled(false);
++                loxySetLight(false);
+                 resetBrightnessToDefault();
+                 break;
+             case DOZE_AOD_PAUSED:
+                 setLightSensorEnabled(false);
++                loxySetLight(false);
+                 break;
+             case FINISH:
+                 onDestroy();
+@@ -216,6 +275,7 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
+     private void onDestroy() {
+         stopListeningForWallpaperSupportsAmbientMode();
+         setLightSensorEnabled(false);
++        loxySetLight(false);
+         mDevicePostureController.removeCallback(mDevicePostureCallback);
+         if (SceneContainerFlag.isEnabled()) {
+             mDozeHost.setAodDimmingScrim(0f);
+@@ -323,8 +383,11 @@ public class DozeScreenBrightness extends BroadcastReceiver implements DozeMachi
+     }
+ 
+     private void resetBrightnessToDefault() {
+-        mDozeService.setDozeScreenBrightness(clampToDimBrightnessForScreenOff(
+-                clampToUserSettingOrAutoBrightness(mDefaultDozeBrightness)));
++        float b = clampToDimBrightnessForScreenOff(
++                clampToUserSettingOrAutoBrightness(mDefaultDozeBrightness));
++        // Loxy: never the black level 0.0 (see LOXY_AOD_MIN); the light sensor refines it
++        if (loxyOwnsBrightness()) b = Math.max(b, LOXY_AOD_MIN);
++        mDozeService.setDozeScreenBrightness(b);
+         mDozeHost.setAodDimmingScrim(0f);
+         mDozeHost.setAodWallpaperDimmingScrim(0f);
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java b/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java
+index 834f6e5ff..f68b5b919 100644
+--- a/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java
++++ b/packages/SystemUI/src/com/android/systemui/doze/DozeTriggers.java
+@@ -401,7 +401,102 @@ public class DozeTriggers implements DozeMachine.Part {
+     /** |z| of gravity (m/s^2) above which the phone lies flat: within ~26 degrees. */
+     private static final float LOXY_FLAT_MIN_Z = 8.8f;
+     private boolean mLoxyFlatPaused;
++    /** Gravity on the screen axis from the last sample (m/s^2; + face up, - face down). */
++    private float mLoxyLastZ;
+     private boolean mLoxyStationaryArmed;
++
++    // ------------------------------------------------------------------ Loxy: pocket, not a hand
++    // User, 10 Dec 2026: "aodda el yakınlık sensörüne gidince ekran hemen kapanıyo". A hand over
++    // the sensor (reaching for the phone, a wave) no longer pauses the AOD. Covered for
++    // LOXY_POCKET_MS without a break and not lying face up (a phone in a pocket or bag stands
++    // upright or lies face down): then it pauses, as Apple's always-on display does in a pocket.
++    private static final long LOXY_POCKET_MS = 3000;
++    /** Gravity on the screen axis above this (m/s^2) is lying face up: a hand, not a pocket. */
++    private static final float LOXY_POCKET_MAX_Z = 6.0f;
++    private static final String LOXY_POCKET_TAG = "DozeTriggers.pocket";
++    private boolean mLoxyNear;
++    private boolean mLoxyPocketSampling;
++    private final android.hardware.SensorEventListener mLoxyPocketAccel =
++            new android.hardware.SensorEventListener() {
++                @Override
++                public void onSensorChanged(android.hardware.SensorEvent e) {
++                    if (!mLoxyPocketSampling) return;
++                    loxyPocketEnd();
++                    loxyPocketDecide(e.values[2]);
++                }
++
++                @Override
++                public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {}
++            };
++    private final Runnable mLoxyPocketTimeout = () -> {
++        if (mLoxyPocketSampling) {
++            loxyPocketEnd();
++            loxyPocketDecide(0f); // no reading: covered this long counts as a pocket
++        }
++    };
++
++    /** Holds the processor through the LOXY_POCKET_MS wait (the AOD lets it sleep otherwise). */
++    private boolean mLoxyWaitHeld;
++    private final Runnable mLoxyPocketWait = () -> {
++        loxyPocketSample();
++        loxyReleaseWait();
++    };
++
++    private void loxyReleaseWait() {
++        if (mLoxyWaitHeld) {
++            mLoxyWaitHeld = false;
++            mWakeLock.release(LOXY_POCKET_TAG);
++        }
++    }
++
++    private void loxyNear(boolean near) {
++        mLoxyNear = near;
++        android.os.Handler h = mContext.getMainThreadHandler();
++        h.removeCallbacks(mLoxyPocketWait);
++        loxyReleaseWait();
++        if (near) {
++            mWakeLock.acquire(LOXY_POCKET_TAG);
++            mLoxyWaitHeld = true;
++            h.postDelayed(mLoxyPocketWait, LOXY_POCKET_MS);
++        } else {
++            loxyPocketEnd();
++        }
++    }
++
++    private void loxyPocketSample() {
++        if (!mLoxyNear || mMachine == null || mLoxyPocketSampling) return;
++        if (mMachine.getState() != DozeMachine.State.DOZE_AOD) return;
++        android.hardware.Sensor acc =
++                mSensorManager.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
++        if (acc == null) {
++            loxyPocketDecide(0f);
++            return;
++        }
++        mLoxyPocketSampling = true;
++        mWakeLock.acquire(LOXY_POCKET_TAG);
++        mSensorManager.registerListener(mLoxyPocketAccel, acc,
++                android.hardware.SensorManager.SENSOR_DELAY_NORMAL);
++        mContext.getMainThreadHandler().postDelayed(mLoxyPocketTimeout, 1500);
++    }
++
++    private void loxyPocketEnd() {
++        if (!mLoxyPocketSampling) return;
++        mLoxyPocketSampling = false;
++        mContext.getMainThreadHandler().removeCallbacks(mLoxyPocketTimeout);
++        mSensorManager.unregisterListener(mLoxyPocketAccel);
++        mWakeLock.release(LOXY_POCKET_TAG);
++    }
++
++    private void loxyPocketDecide(float z) {
++        if (!mLoxyNear || mMachine == null) return;
++        if (mMachine.getState() != DozeMachine.State.DOZE_AOD) return;
++        if (z > LOXY_POCKET_MAX_Z) {
++            mDozeLog.d("Loxy: covered but face up (z " + z + "), AOD stays");
++            return;
++        }
++        mDozeLog.d("Loxy: covered " + LOXY_POCKET_MS + " ms (z " + z + "), in a pocket, pausing AOD");
++        mMachine.requestState(DozeMachine.State.DOZE_AOD_PAUSING);
++    }
+     private boolean mLoxyMotionArmed;
+     private boolean mLoxySampling;
+ 
+@@ -428,6 +523,7 @@ public class DozeTriggers implements DozeMachine.Part {
+                 @Override
+                 public void onSensorChanged(android.hardware.SensorEvent e) {
+                     if (!mLoxySampling) return;
++                    mLoxyLastZ = e.values[2];
+                     loxyEndSample();
+                     loxyOnFlatSample(Math.abs(e.values[2]) >= LOXY_FLAT_MIN_Z);
+                 }
+@@ -480,9 +576,10 @@ public class DozeTriggers implements DozeMachine.Part {
+ 
+     private void loxyOnFlatSample(boolean flat) {
+         if (mMachine == null) return;
+-        if (flat && mMachine.getState() == DozeMachine.State.DOZE_AOD) {
++        // 10 Dec (Apple's always-on display): face down pauses it, face up on a table it stays on
++        if (flat && mLoxyLastZ < 0f && mMachine.getState() == DozeMachine.State.DOZE_AOD) {
+             mLoxyFlatPaused = true;
+-            mDozeLog.d("Loxy: lying flat, pausing AOD");
++            mDozeLog.d("Loxy: lying face down, pausing AOD");
+             mMachine.requestState(DozeMachine.State.DOZE_AOD_PAUSING);
+         }
+         // Flat or not: the next movement re-evaluates (picked up, or put down flat later).
+@@ -518,6 +615,7 @@ public class DozeTriggers implements DozeMachine.Part {
+             mLoxyMotionArmed = false;
+         }
+         mLoxyFlatPaused = false;
++        loxyNear(false);
+     }
+ 
+     private void onProximityFar(boolean far) {
+@@ -543,12 +641,13 @@ public class DozeTriggers implements DozeMachine.Part {
+             mDozeHost.onIgnoreTouchWhilePulsing(near);
+         }
+ 
++        loxyNear(near);
+         if (far && (paused || pausing) && !mLoxyFlatPaused) {
+             mDozeLog.d("Prox FAR, unpausing AOD");
+             mMachine.requestState(DozeMachine.State.DOZE_AOD);
+         } else if (near && aod) {
+-            mDozeLog.d("Prox NEAR, starting pausing AOD countdown");
+-            mMachine.requestState(DozeMachine.State.DOZE_AOD_PAUSING);
++            // Loxy: no pause on a hand; loxyNear() pauses only a pocket (see above)
++            mDozeLog.d("Loxy: prox NEAR, pocket check in " + LOXY_POCKET_MS + " ms");
+         }
+     }
+ 
+-- 
+2.43.0
+

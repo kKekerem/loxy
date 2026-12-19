@@ -1,0 +1,2267 @@
+From 850a0db3e06158e0bbadbc08267cc3e3f9a94da0 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 16:39:30 +0300
+Subject: [PATCH] WIP Loxy UI: icon glass, motion tuning, Good Lock pages
+ (generated XML, data store, icon renderer)
+
+Generated pages for the icon modes and glass details, motion fine tuning,
+navigation / edge gestures, multi-window and the activity log; the data
+store maps AOSP back-gesture floats, Global multi-window switches, the edge
+gesture JSON and float motion keys. Not built yet.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I7c71924230c6dcadf95c0a97f33d6386a9ebb5d8
+---
+ res/values/loxy_arrays.xml                    |  62 +++
+ res/values/loxy_strings.xml                   | 138 ++++-
+ res/xml/loxy_cat_look.xml                     |   6 +
+ res/xml/loxy_cat_motion.xml                   |   8 +
+ res/xml/loxy_cat_system.xml                   |  30 ++
+ res/xml/loxy_page_boot.xml                    |   2 +-
+ res/xml/loxy_page_home.xml                    |   5 +
+ res/xml/loxy_page_icons.xml                   | 160 +++++-
+ res/xml/loxy_page_island.xml                  |  16 +
+ res/xml/loxy_page_log.xml                     |  45 ++
+ res/xml/loxy_page_materials.xml               |   8 +
+ res/xml/loxy_page_motion.xml                  |  38 +-
+ res/xml/loxy_page_motion_tune.xml             | 146 ++++++
+ res/xml/loxy_page_multiwindow.xml             |  36 ++
+ res/xml/loxy_page_navigation.xml              |  81 +++
+ res/xml/loxy_page_notifications.xml           |  20 +
+ res/xml/loxy_page_performance.xml             |   2 +-
+ res/xml/loxy_page_sound.xml                   |   2 +-
+ res/xml/loxy_page_statusbar.xml               |   6 +
+ .../android/settings/loxy/LoxyIconAssets.java | 248 +++++++++
+ .../settings/loxy/LoxyIconRenderer.java       | 488 ++++++++++++++++++
+ .../settings/loxy/LoxyPageFragment.java       |  31 ++
+ .../android/settings/loxy/LoxyPresets.java    |   5 +-
+ .../settings/loxy/LoxySecureDataStore.java    | 152 ++++++
+ .../loxy/ltd/LoxySliderPreference.java        |   5 +
+ 25 files changed, 1689 insertions(+), 51 deletions(-)
+ create mode 100644 res/xml/loxy_page_log.xml
+ create mode 100644 res/xml/loxy_page_motion_tune.xml
+ create mode 100644 res/xml/loxy_page_multiwindow.xml
+ create mode 100644 res/xml/loxy_page_navigation.xml
+ create mode 100644 src/com/android/settings/loxy/LoxyIconAssets.java
+ create mode 100644 src/com/android/settings/loxy/LoxyIconRenderer.java
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index 4d67608..83eab70 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -635,6 +635,68 @@
+         <item>balanced</item>
+         <item>performance</item>
+     </string-array>
++    <string-array name="loxy_icon_mode_entries" translatable="false">
++        <item>Varsayılan</item>
++        <item>Koyu</item>
++        <item>Açık cam</item>
++        <item>Koyu cam</item>
++        <item>Renkli ton</item>
++        <item>Çift ton</item>
++        <item>Üç ton</item>
++    </string-array>
++    <string-array name="loxy_icon_mode_values" translatable="false">
++        <item>default</item>
++        <item>dark</item>
++        <item>clear_light</item>
++        <item>clear_dark</item>
++        <item>tinted</item>
++        <item>duo</item>
++        <item>trio</item>
++    </string-array>
++    <string-array name="loxy_icon_specular_entries" translatable="false">
++        <item>Otomatik</item>
++        <item>İçte</item>
++        <item>Dışta</item>
++        <item>Kapalı</item>
++    </string-array>
++    <string-array name="loxy_icon_specular_values" translatable="false">
++        <item>auto</item>
++        <item>inside</item>
++        <item>outside</item>
++        <item>off</item>
++    </string-array>
++    <string-array name="loxy_icon_shadow_entries" translatable="false">
++        <item>Nötr</item>
++        <item>Renkli</item>
++        <item>Yok</item>
++    </string-array>
++    <string-array name="loxy_icon_shadow_values" translatable="false">
++        <item>neutral</item>
++        <item>chromatic</item>
++        <item>none</item>
++    </string-array>
++    <string-array name="loxy_edge_action_entries" translatable="false">
++        <item>Kapalı</item>
++        <item>Geri</item>
++        <item>Ana ekran</item>
++        <item>Son uygulamalar</item>
++        <item>Bildirimler</item>
++        <item>Hızlı ayarlar</item>
++        <item>Ekran görüntüsü</item>
++        <item>El feneri</item>
++        <item>Ekranı kilitle</item>
++    </string-array>
++    <string-array name="loxy_edge_action_values" translatable="false">
++        <item>none</item>
++        <item>back</item>
++        <item>home</item>
++        <item>recents</item>
++        <item>notifications</item>
++        <item>quick_settings</item>
++        <item>screenshot</item>
++        <item>flashlight</item>
++        <item>lock</item>
++    </string-array>
+     <string-array name="loxy_app_color_names" translatable="false">
+         <item>Otomatik (duvar kağıdı)</item>
+         <item>Loxy Siyan</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index ffab0ff..aa5fb11 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -68,14 +68,16 @@
+     <string name="lxs_lx_c_sound_t">Ses ve dokunma</string>
+     <string name="lxs_lx_c_sound_s">Ses teması, titreşim, klavye</string>
+     <string name="lxs_lx_c_system_t">Sistem</string>
+-    <string name="lxs_lx_c_system_s">Performans, ses paneli, güç menüsü, sıfırlama</string>
++    <string name="lxs_lx_c_system_s">Gezinme, çoklu pencere, günlük, ayarlar düzeni, performans</string>
+     <string name="lxs_cat_main">Kategoriler</string>
+     <string name="lxs_lx_p_appearance_t">Tema ve renk</string>
+     <string name="lxs_lx_p_appearance_s">Güneşe göre tema, ekstra koyu, vurgu rengi, ikon rengi</string>
+     <string name="lxs_lx_p_display_t">Ekran ve yazı</string>
+     <string name="lxs_lx_p_display_s">Arayüz ölçeği, yazı tipi, yazı boyutu, çözünürlük</string>
+-    <string name="lxs_lx_p_materials_t">Malzemeler</string>
++    <string name="lxs_lx_p_materials_t">Malzemeler ve cam yoğunluğu</string>
+     <string name="lxs_lx_p_materials_s">Her parça için opak, yarı saydam, şeffaf veya sıvı cam</string>
++    <string name="lxs_lx_saved_themes_t">Temalarım</string>
++    <string name="lxs_lx_saved_themes_s">Şu anki görünümü bir adla kaydet, sonra geri yükle</string>
+     <string name="lxs_cat_look">Görünüm</string>
+     <string name="lxs_lx_p_lock_t">Kilit ekranı ve saat</string>
+     <string name="lxs_lx_p_lock_s">Saat stilleri, cam saat, konum, bildirim görünümü</string>
+@@ -84,19 +86,21 @@
+     <string name="lxs_lx_p_home_t">Ana ekran</string>
+     <string name="lxs_lx_p_home_s">Izgara, dock, uygulamalar menüsü, gizli uygulamalar</string>
+     <string name="lxs_lx_p_icons_t">İkonlar</string>
+-    <string name="lxs_lx_p_icons_s">Şekil, renklendirme, ikon paketleri</string>
++    <string name="lxs_lx_p_icons_s">Görünüm modu, cam ayrıntıları, şekil, ikon paketi</string>
+     <string name="lxs_lx_p_wall_t">Duvar kağıtları</string>
+     <string name="lxs_lx_p_wall_s">Loxy arşivi, video, hareketli, yağmur/kar/sis</string>
+     <string name="lxs_cat_screens">Ekranlar</string>
+     <string name="lxs_lx_p_notif_t">Bildirimler</string>
+-    <string name="lxs_lx_p_notif_s">Geliş animasyonu, kart stili, uygulama başına stil, kenar ışığı</string>
++    <string name="lxs_lx_p_notif_s">Geliş animasyonu, kart stili, geçmiş, filtreler, kenar ışığı</string>
+     <string name="lxs_lx_p_sb_t">Durum çubuğu ve hızlı ayarlar</string>
+-    <string name="lxs_lx_p_sb_s">Pil stili, saat konumu, ağ hızı, panel düzeni</string>
++    <string name="lxs_lx_p_sb_s">Pil stili, saat konumu, simgeleri gizleme, panel düzeni</string>
+     <string name="lxs_lx_p_island_t">Canlı kapsül</string>
+-    <string name="lxs_lx_p_island_s">Dinamik ada, çentik, alt canlı şerit</string>
++    <string name="lxs_lx_p_island_s">Dinamik ada, çentik, uygulama başına gösterim</string>
+     <string name="lxs_cat_panels">Bildirimler ve paneller</string>
+     <string name="lxs_lx_p_motion_t">Animasyonlar</string>
+     <string name="lxs_lx_p_motion_s">Uygulama açma/kapama, ekran, kilit, parmak izi, şarj</string>
++    <string name="lxs_lx_p_motion_tune_t">Açılış ve kapanış ince ayarı</string>
++    <string name="lxs_lx_p_motion_tune_s">Yay sönümü ve sertliği, ana ekran ve duvar kağıdı ölçeği, bulanıklık</string>
+     <string name="lxs_lx_p_boot_t">Açılış ve kapanış</string>
+     <string name="lxs_lx_p_boot_s">Açılış animasyonu, önizleme, video, \"powered by android\" süresi</string>
+     <string name="lxs_cat_motion">Hareket</string>
+@@ -105,6 +109,14 @@
+     <string name="lxs_lx_p_keyboard_t">Klavye</string>
+     <string name="lxs_lx_p_keyboard_s">Klavye teması, tuş animasyonu, hareketli emoji</string>
+     <string name="lxs_cat_sound">Ses ve dokunma</string>
++    <string name="lxs_lx_p_nav_t">Gezinme ve kenar hareketleri</string>
++    <string name="lxs_lx_p_nav_s">Geri hareketi hassasiyeti, kenardan kaydırma eylemleri</string>
++    <string name="lxs_lx_p_mw_t">Çoklu pencere</string>
++    <string name="lxs_lx_p_mw_s">Her uygulamada bölünmüş ekran, serbest pencereler</string>
++    <string name="lxs_lx_p_log_t">Günlük ve geçmiş</string>
++    <string name="lxs_lx_p_log_s">Bildirim ve ayar değişikliği günlüğü</string>
++    <string name="lxs_lx_settings_layout_t">Ayarlar düzeni</string>
++    <string name="lxs_lx_settings_layout_s">Ayarlar ana sayfasındaki girişleri gizle ve sırala</string>
+     <string name="lxs_lx_p_perf_t">Performans</string>
+     <string name="lxs_lx_p_perf_s">Uyarlanabilir kalite, cam bulanıklığı</string>
+     <string name="lxs_lx_p_volpow_t">Ses paneli ve güç menüsü</string>
+@@ -115,7 +127,7 @@
+     <string name="lxs_loxy_action_reset_all_s">Tüm Loxy UI ayarlarını varsayılana döndürür</string>
+     <string name="lxs_cat_reset">Sıfırlama</string>
+     <string name="lxs_loxy_theme_mode_t">Tema modu</string>
+-    <string name="lxs_cat_theme">Ses teması</string>
++    <string name="lxs_cat_theme">Tema</string>
+     <string name="lxs_loxy_v_accent_t">Vurgu rengi</string>
+     <string name="lxs_accent_hex_t">Özel renk (HEX)</string>
+     <string name="lxs_accent_hex_d">Örn. #38BDF8</string>
+@@ -139,10 +151,11 @@
+     <string name="lxs_loxy_material_power_t">Güç menüsü</string>
+     <string name="lxs_loxy_material_island_t">Canlı kapsül</string>
+     <string name="lxs_cat_parts">Parça parça</string>
++    <string name="lxs_loxy_glass_liquid_t">Cam yoğunluğu</string>
+     <string name="lxs_loxy_glass_blur_t">Cam bulanıklığı</string>
+     <string name="lxs_loxy_glass_tint_t">Cam renk yoğunluğu</string>
+     <string name="lxs_loxy_translucent_t">Yarı saydam opaklık</string>
+-    <string name="lxs_cat_glass">Cam</string>
++    <string name="lxs_cat_glass">Cam ayarları</string>
+     <string name="lxs_loxy_ui_scale_t">Arayüz ölçeği (%)</string>
+     <string name="lxs_loxy_resolution_t">Çözünürlük</string>
+     <string name="lxs_cat_scale">Ölçek</string>
+@@ -171,8 +184,8 @@
+     <string name="lxs_cat_widgets">Widget\'lar, AOD ve kısayollar</string>
+     <string name="lxs_loxy_lock_notif_mode_t">Kilit ekranında bildirim görünümü</string>
+     <string name="lxs_cat_notif">Bildirimler</string>
+-    <string name="lxs_loxy_unlock_anim_t">Kilit açma</string>
+-    <string name="lxs_loxy_fp_anim_t">Parmak izi</string>
++    <string name="lxs_loxy_unlock_anim_t">Kilit açma animasyonu</string>
++    <string name="lxs_loxy_fp_anim_t">Parmak izi animasyonu</string>
+     <string name="lxs_loxy_boot_flow_t">İlk kilit açılışında</string>
+     <string name="lxs_cat_unlock">Kilit açma</string>
+     <string name="lxs_loxy_aod_style_t">Stil (Loxy saat stillerinde)</string>
+@@ -194,6 +207,8 @@
+     <string name="lxs_loxy_folder_style_t">Klasör stili</string>
+     <string name="lxs_loxy_home_search_t">Arama çubuğu</string>
+     <string name="lxs_loxy_home_search_s">Ana ekranda arama çubuğunu göster</string>
++    <string name="lxs_loxy_home_lock_t">Ana ekran düzenini kilitle</string>
++    <string name="lxs_loxy_home_lock_s">Simgeler ve widget\'lar taşınamaz, kaldırılamaz</string>
+     <string name="lxs_cat_grid">Düzen ve ikonlar</string>
+     <string name="lxs_loxy_dock_style_t">Dock şekli</string>
+     <string name="lxs_loxy_drawer_button_t">Uygulamalar menüsü düğmesi</string>
+@@ -203,13 +218,40 @@
+     <string name="lxs_lx_hidden_apps_t">Gizli uygulamalar</string>
+     <string name="lxs_lx_hidden_apps_s">Uygulamalar menüsünden gizle</string>
+     <string name="lxs_cat_drawer">Uygulamalar menüsü</string>
++    <string name="lxs_loxy_icon_mode_t">Simge görünümü</string>
++    <string name="lxs_cat_mode">Görünüm modu</string>
++    <string name="lxs_loxy_icon_color_bg_t">Zemin</string>
++    <string name="lxs_loxy_icon_color_bg_s">Simgenin arka plan rengi</string>
++    <string name="lxs_loxy_icon_color_glyph_t">Glif</string>
++    <string name="lxs_loxy_icon_color_glyph_s">Simgedeki çizimin rengi</string>
++    <string name="lxs_loxy_icon_color_detail_t">Ayrıntı ve kenar</string>
++    <string name="lxs_loxy_icon_color_detail_s">Üç tonda ayrıntı ve kenar rengi</string>
++    <string name="lxs_cat_roles">Renk rolleri (çift ve üç ton)</string>
+     <string name="lxs_loxy_v_shape_t">İkon şekli</string>
+-    <string name="lxs_loxy_icon_recolor_t">Palete göre yeniden renklendir</string>
+     <string name="lxs_loxy_icon_anim_t">Hareketli simgeler</string>
+     <string name="lxs_loxy_icon_anim_s">Canlı saat ve takvim; dokununca yaylı zıplama</string>
+-    <string name="lxs_cat_shape">Şekil ve renk</string>
++    <string name="lxs_cat_shape">Şekil ve hareket</string>
++    <string name="lxs_loxy_icon_glass_t">Cam kaplama</string>
++    <string name="lxs_loxy_icon_glass_s">Varsayılan modda simgelerin üstünde ince cam</string>
++    <string name="lxs_loxy_icon_specular_t">Parlama yeri</string>
++    <string name="lxs_loxy_icon_hl_top_t">Üst kenar ışığı</string>
++    <string name="lxs_loxy_icon_hl_bottom_t">Alt kenar ışığı</string>
++    <string name="lxs_loxy_icon_edge_def_t">Kenar keskinliği</string>
++    <string name="lxs_loxy_icon_refraction_t">Kırılma (eksi değer ters kırar)</string>
++    <string name="lxs_loxy_icon_refr_height_t">Kırılma derinliği</string>
++    <string name="lxs_loxy_icon_dispersion_t">Kenarda renk ayrışması</string>
++    <string name="lxs_loxy_icon_translucency_t">Saydamlık</string>
++    <string name="lxs_loxy_icon_frost_t">Buzlanma</string>
++    <string name="lxs_loxy_icon_shadow_t">Katman gölgesi</string>
++    <string name="lxs_loxy_icon_shadow_amt_t">Gölge yoğunluğu</string>
++    <string name="lxs_loxy_icon_depth_t">Katman ayrımı</string>
++    <string name="lxs_loxy_icon_light_angle_t">Işık açısı (°, 90 = yukarıdan)</string>
++    <string name="lxs_loxy_icon_tilt_t">Eğime göre parıltı ve paralaks</string>
++    <string name="lxs_loxy_action_icon_glass_reset_t">Cam ayrıntılarını sıfırla</string>
++    <string name="lxs_loxy_action_icon_glass_reset_s">Bu bölümdeki değerler varsayılana döner</string>
++    <string name="lxs_cat_glass_2">Cam ayrıntıları</string>
+     <string name="lxs_lx_icon_pack_t">İkon paketi seç</string>
+-    <string name="lxs_lx_icon_pack_s">Yüklü üçüncü taraf ikon paketleri</string>
++    <string name="lxs_lx_icon_pack_s">Lawnicons, Loxy sistem simgeleri ya da yüklü paketler</string>
+     <string name="lxs_cat_pack">İkon paketi</string>
+     <string name="lxs_loxy_action_test_notification_t">Test bildirimi gönder</string>
+     <string name="lxs_loxy_action_test_notification_s">Şu anki ayarlarla gerçek bir bildirim gelir</string>
+@@ -218,6 +260,11 @@
+     <string name="lxs_lx_app_styles_t">Uygulama başına stil</string>
+     <string name="lxs_lx_app_styles_s">Her uygulama için renk, kenar ışığı ve ses</string>
+     <string name="lxs_cat_style">Stil</string>
++    <string name="lxs_lx_notif_history_t">Bildirim geçmişi</string>
++    <string name="lxs_lx_notif_history_s">Son 24 saatte gelen ve kapatılan bildirimler</string>
++    <string name="lxs_lx_notif_filters_t">Anahtar kelime filtreleri</string>
++    <string name="lxs_lx_notif_filters_s">Belirli kelimeleri içeren bildirimleri gizle ya da vurgula</string>
++    <string name="lxs_cat_history">Geçmiş ve filtreler</string>
+     <string name="lxs_loxy_edge_light_t">Kenar ışığı</string>
+     <string name="lxs_loxy_edge_light_s">Bildirim gelince ekran kenarları parlar</string>
+     <string name="lxs_loxy_edge_style_t">Işık stili</string>
+@@ -232,6 +279,8 @@
+     <string name="lxs_clock_seconds_s">Durum çubuğu saatinde saniye</string>
+     <string name="lxs_loxy_sb_net_speed_t">Ağ hızı</string>
+     <string name="lxs_loxy_sb_net_speed_s">İndirme ve yükleme hızını göster</string>
++    <string name="lxs_lx_sb_icons_t">Durum çubuğu simgeleri</string>
++    <string name="lxs_lx_sb_icons_s">Simgeleri tek tek gizle ya da göster</string>
+     <string name="lxs_cat_sb">Durum çubuğu</string>
+     <string name="lxs_loxy_qs_layout_t">Panel düzeni</string>
+     <string name="lxs_loxy_qs_tile_shape_t">Karo şekli</string>
+@@ -244,6 +293,11 @@
+     <string name="lxs_cat_qs">Hızlı ayarlar</string>
+     <string name="lxs_loxy_island_mode_t">Kapsül türü</string>
+     <string name="lxs_cat_island">Canlı kapsül</string>
++    <string name="lxs_lx_island_apps_t">Uygulamalar</string>
++    <string name="lxs_lx_island_apps_s">Her uygulama için adada göster, yalnızca kompakt ya da gizle</string>
++    <string name="lxs_loxy_island_split_t">İki etkinlik yan yana</string>
++    <string name="lxs_loxy_island_split_s">Ada bölünür: ana etkinlik ve yanında küçük baloncuk</string>
++    <string name="lxs_cat_apps">Uygulamalar</string>
+     <string name="lxs_loxy_volume_position_t">Kenar</string>
+     <string name="lxs_lx_volume_drag_t">Konumu ekranda ayarla</string>
+     <string name="lxs_lx_volume_drag_s">Paneli sürükleyerek yerini seç</string>
+@@ -253,18 +307,63 @@
+     <string name="lxs_loxy_power_style_t">Stil</string>
+     <string name="lxs_loxy_power_advanced_t">Gelişmiş yeniden başlatma</string>
+     <string name="lxs_loxy_power_advanced_s">Kurtarma, bootloader, SystemUI, güvenli mod</string>
+-    <string name="lxs_cat_power">Kapatma ve yeniden başlatma</string>
++    <string name="lxs_cat_power">Güç menüsü</string>
+     <string name="lxs_loxy_motion_open_t">Uygulama açılışı</string>
+     <string name="lxs_loxy_motion_close_t">Uygulama kapanışı</string>
+-    <string name="lxs_loxy_motion_speed_t">Hız (%)</string>
+-    <string name="lxs_loxy_motion_bounce_t">Esneklik</string>
++    <string name="lxs_lx_motion_tune_sub_t">İnce ayar</string>
++    <string name="lxs_lx_motion_tune_sub_s">Hız, yay sönümü ve sertliği, ölçek, köşe, bulanıklık</string>
+     <string name="lxs_cat_app">Uygulamalar</string>
+     <string name="lxs_loxy_screen_off_anim_t">Ekran kapanma</string>
+     <string name="lxs_loxy_screen_on_anim_t">Ekran açılma</string>
++    <string name="lxs_loxy_unlock_anim_t_2">Kilit açma</string>
++    <string name="lxs_loxy_fp_anim_t_2">Parmak izi</string>
+     <string name="lxs_cat_screen">Ekran ve kilit</string>
+     <string name="lxs_loxy_charge_anim_t">Şarj animasyonu</string>
+     <string name="lxs_loxy_charge_height_t">Enerji yüksekliği (%)</string>
+     <string name="lxs_cat_charge">Şarj</string>
++    <string name="lxs_loxy_motion_speed_t">Hız (%)</string>
++    <string name="lxs_loxy_motion_bounce_t">Esneklik</string>
++    <string name="lxs_cat_simple">Basit</string>
++    <string name="lxs_loxy_motion_move_damping_t">Sönüm</string>
++    <string name="lxs_loxy_motion_move_stiffness_t">Sertlik</string>
++    <string name="lxs_cat_move">Konum yayı</string>
++    <string name="lxs_loxy_motion_scale_damping_t">Sönüm</string>
++    <string name="lxs_loxy_motion_scale_stiffness_t">Sertlik</string>
++    <string name="lxs_cat_scale_2">Boyut yayı</string>
++    <string name="lxs_loxy_motion_home_scale_t">Ana ekran küçülmesi</string>
++    <string name="lxs_loxy_motion_wall_scale_t">Duvar kağıdı yakınlaşması</string>
++    <string name="lxs_loxy_motion_corner_t">Pencere köşesi geçişi (%)</string>
++    <string name="lxs_cat_scene">Ana ekran ve pencere</string>
++    <string name="lxs_loxy_motion_icon_blur_t">Simge bulanıklığı</string>
++    <string name="lxs_loxy_motion_icon_blur_s">Açılışta ana ekran simgeleri bulanıklaşır</string>
++    <string name="lxs_loxy_motion_wall_blur_t">Duvar kağıdı bulanıklığı</string>
++    <string name="lxs_loxy_motion_wall_blur_s">Akıcılığı düşürebilir; zayıf GPU\'da kendiliğinden kapanır</string>
++    <string name="lxs_loxy_motion_blur_level_t">Bulanıklık düzeyi</string>
++    <string name="lxs_cat_blur">Bulanıklık</string>
++    <string name="lxs_loxy_action_motion_tune_reset_t">İnce ayarı sıfırla</string>
++    <string name="lxs_loxy_action_motion_tune_reset_s">Bu sayfadaki değerler varsayılana döner</string>
++    <string name="lxs_loxy_v_back_left_t">Sol kenar hassasiyeti</string>
++    <string name="lxs_loxy_v_back_right_t">Sağ kenar hassasiyeti</string>
++    <string name="lxs_lx_sys_nav_t">Sistem gezinmesi</string>
++    <string name="lxs_lx_sys_nav_s">Hareketle gezinme ya da 3 düğmeli gezinme</string>
++    <string name="lxs_cat_back">Geri hareketi (hareketle gezinmede)</string>
++    <string name="lxs_loxy_v_edge_left_up_t">Sol kenar, yukarı</string>
++    <string name="lxs_loxy_v_edge_left_down_t">Sol kenar, aşağı</string>
++    <string name="lxs_loxy_v_edge_right_up_t">Sağ kenar, yukarı</string>
++    <string name="lxs_loxy_v_edge_right_down_t">Sağ kenar, aşağı</string>
++    <string name="lxs_cat_edge_2">Kenardan kaydırma</string>
++    <string name="lxs_loxy_v_force_resizable_t">Her uygulamada bölünmüş ekran</string>
++    <string name="lxs_loxy_v_force_resizable_s">Uygulama izin vermese de bölünmüş ekranda ve pencerede açılır</string>
++    <string name="lxs_loxy_v_freeform_t">Serbest pencereler</string>
++    <string name="lxs_loxy_v_freeform_s">Uygulamaları yüzen pencerede açma desteği; yeniden başlatınca etkinleşir</string>
++    <string name="lxs_cat_mw">Çoklu pencere</string>
++    <string name="lxs_loxy_activity_log_t">Günlüğü tut</string>
++    <string name="lxs_loxy_activity_log_s">Bildirimler ve ayar değişiklikleri 7 gün saklanır</string>
++    <string name="lxs_lx_log_all_t">Günlüğü görüntüle</string>
++    <string name="lxs_lx_log_all_s">Gelen ve kaldırılan bildirimler, değişen ayarlar</string>
++    <string name="lxs_lx_log_settings_t">Ayar değişikliği geçmişi</string>
++    <string name="lxs_lx_log_settings_s">Hangi ayar ne zaman değişti</string>
++    <string name="lxs_cat_log">Etkinlik günlüğü</string>
+     <string name="lxs_loxy_action_bootanim_preview_t">Önizle</string>
+     <string name="lxs_loxy_action_bootanim_preview_s">Etkin açılış animasyonunu telefon çerçevesinde oynat</string>
+     <string name="lxs_loxy_action_bootanim_import_t">Yükle (.zip veya video)</string>
+@@ -275,6 +374,7 @@
+     <string name="lxs_cat_boot">Açılış animasyonu</string>
+     <string name="lxs_cat_flow">Başlatma sırası</string>
+     <string name="lxs_loxy_power_anim_t">Güç menüsünden geçiş</string>
++    <string name="lxs_cat_power_2">Kapatma ve yeniden başlatma</string>
+     <string name="lxs_lx_wall_pick_t">Loxy duvar kağıdı galerisi</string>
+     <string name="lxs_lx_wall_pick_s">Loxy çiftleri (temaya göre koyu/açık), klasikler, canlı kristal ve hava efekti</string>
+     <string name="lxs_lx_wall_sys_t">Sistem duvar kağıdı seçici</string>
+@@ -285,6 +385,7 @@
+     <string name="lxs_loxy_sound_theme_t">Tema</string>
+     <string name="lxs_loxy_action_test_sound_t">Dinle</string>
+     <string name="lxs_loxy_action_test_sound_s">Seçili temanın bildirim sesini çalar</string>
++    <string name="lxs_cat_theme_2">Ses teması</string>
+     <string name="lxs_loxy_haptic_profile_t">Titreşim profili</string>
+     <string name="lxs_loxy_haptic_audio_t">Sese bağlı titreşim</string>
+     <string name="lxs_loxy_haptic_audio_s">Ses yükselirken titreşim de yavaşça yükselir</string>
+@@ -298,6 +399,7 @@
+     <string name="lxs_cat_kb">Klavye</string>
+     <string name="lxs_loxy_quality_mode_t">Kalite modu</string>
+     <string name="lxs_cat_q">Görsel kalite</string>
++    <string name="lxs_cat_glass_3">Cam</string>
+     <string name="lxs_page_loxy_ui_main">Loxy UI</string>
+     <string name="lxs_page_loxy_cat_look">Görünüm</string>
+     <string name="lxs_page_loxy_cat_screens">Ekranlar</string>
+@@ -320,6 +422,10 @@
+     <string name="lxs_page_loxy_page_island">Canlı kapsül</string>
+     <string name="lxs_page_loxy_page_volume_power">Ses paneli ve güç menüsü</string>
+     <string name="lxs_page_loxy_page_motion">Animasyonlar</string>
++    <string name="lxs_page_loxy_page_motion_tune">Açılış ve kapanış ince ayarı</string>
++    <string name="lxs_page_loxy_page_navigation">Gezinme ve kenar hareketleri</string>
++    <string name="lxs_page_loxy_page_multiwindow">Çoklu pencere</string>
++    <string name="lxs_page_loxy_page_log">Günlük ve geçmiş</string>
+     <string name="lxs_page_loxy_page_boot">Açılış ve kapanış</string>
+     <string name="lxs_page_loxy_page_wallpaper">Duvar kağıtları ve efektler</string>
+     <string name="lxs_page_loxy_page_sound">Ses teması ve titreşim</string>
+diff --git a/res/xml/loxy_cat_look.xml b/res/xml/loxy_cat_look.xml
+index 918c7a7..6441903 100644
+--- a/res/xml/loxy_cat_look.xml
++++ b/res/xml/loxy_cat_look.xml
+@@ -36,5 +36,11 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_page_materials" />
+         </Preference>
++        <Preference
++            android:key="lx_saved_themes"
++            android:title="@string/lxs_lx_saved_themes_t"
++            android:summary="@string/lxs_lx_saved_themes_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxySavedThemesFragment" />
+     </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_cat_motion.xml b/res/xml/loxy_cat_motion.xml
+index 8fca7d0..ad06783 100644
+--- a/res/xml/loxy_cat_motion.xml
++++ b/res/xml/loxy_cat_motion.xml
+@@ -20,6 +20,14 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_page_motion" />
+         </Preference>
++        <Preference
++            android:key="lx_p_motion_tune"
++            android:title="@string/lxs_lx_p_motion_tune_t"
++            android:summary="@string/lxs_lx_p_motion_tune_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_motion_tune" />
++        </Preference>
+         <Preference
+             android:key="lx_p_boot"
+             android:title="@string/lxs_lx_p_boot_t"
+diff --git a/res/xml/loxy_cat_system.xml b/res/xml/loxy_cat_system.xml
+index 0b5446a..ccdb5c7 100644
+--- a/res/xml/loxy_cat_system.xml
++++ b/res/xml/loxy_cat_system.xml
+@@ -12,6 +12,36 @@
+     <PreferenceCategory
+         android:key="lxcat_system"
+         android:title="@string/lxs_cat_system">
++        <Preference
++            android:key="lx_p_nav"
++            android:title="@string/lxs_lx_p_nav_t"
++            android:summary="@string/lxs_lx_p_nav_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_navigation" />
++        </Preference>
++        <Preference
++            android:key="lx_p_mw"
++            android:title="@string/lxs_lx_p_mw_t"
++            android:summary="@string/lxs_lx_p_mw_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_multiwindow" />
++        </Preference>
++        <Preference
++            android:key="lx_p_log"
++            android:title="@string/lxs_lx_p_log_t"
++            android:summary="@string/lxs_lx_p_log_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_log" />
++        </Preference>
++        <Preference
++            android:key="lx_settings_layout"
++            android:title="@string/lxs_lx_settings_layout_t"
++            android:summary="@string/lxs_lx_settings_layout_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxySettingsLayoutFragment" />
+         <Preference
+             android:key="lx_p_perf"
+             android:title="@string/lxs_lx_p_perf_t"
+diff --git a/res/xml/loxy_page_boot.xml b/res/xml/loxy_page_boot.xml
+index 1d04a78..830d315 100644
+--- a/res/xml/loxy_page_boot.xml
++++ b/res/xml/loxy_page_boot.xml
+@@ -51,7 +51,7 @@
+ 
+     <PreferenceCategory
+         android:key="lxcat_power"
+-        android:title="@string/lxs_cat_power">
++        android:title="@string/lxs_cat_power_2">
+         <ListPreference
+             android:key="loxy_power_anim"
+             android:title="@string/lxs_loxy_power_anim_t"
+diff --git a/res/xml/loxy_page_home.xml b/res/xml/loxy_page_home.xml
+index 737be89..26ae75f 100644
+--- a/res/xml/loxy_page_home.xml
++++ b/res/xml/loxy_page_home.xml
+@@ -54,6 +54,11 @@
+             android:title="@string/lxs_loxy_home_search_t"
+             android:summary="@string/lxs_loxy_home_search_s"
+             android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_home_lock"
++            android:title="@string/lxs_loxy_home_lock_t"
++            android:summary="@string/lxs_loxy_home_lock_s"
++            android:defaultValue="false" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/res/xml/loxy_page_icons.xml b/res/xml/loxy_page_icons.xml
+index 2fbede5..37683ba 100644
+--- a/res/xml/loxy_page_icons.xml
++++ b/res/xml/loxy_page_icons.xml
+@@ -9,6 +9,34 @@
+     <com.android.settings.loxy.LoxyPreviewPreference
+         android:key="loxy_preview" />
+ 
++    <PreferenceCategory
++        android:key="lxcat_mode"
++        android:title="@string/lxs_cat_mode">
++        <com.android.settings.loxy.LoxyChoiceStripPreference
++            android:key="loxy_icon_mode"
++            android:title="@string/lxs_loxy_icon_mode_t"
++            android:entries="@array/loxy_icon_mode_entries"
++            android:entryValues="@array/loxy_icon_mode_values"
++            android:defaultValue="default" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_roles"
++        android:title="@string/lxs_cat_roles">
++        <com.android.settings.loxy.LoxyColorRolePreference
++            android:key="loxy_icon_color_bg"
++            android:title="@string/lxs_loxy_icon_color_bg_t"
++            android:summary="@string/lxs_loxy_icon_color_bg_s" />
++        <com.android.settings.loxy.LoxyColorRolePreference
++            android:key="loxy_icon_color_glyph"
++            android:title="@string/lxs_loxy_icon_color_glyph_t"
++            android:summary="@string/lxs_loxy_icon_color_glyph_s" />
++        <com.android.settings.loxy.LoxyColorRolePreference
++            android:key="loxy_icon_color_detail"
++            android:title="@string/lxs_loxy_icon_color_detail_t"
++            android:summary="@string/lxs_loxy_icon_color_detail_s" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_shape"
+         android:title="@string/lxs_cat_shape">
+@@ -19,13 +47,6 @@
+             android:entryValues="@array/loxy_shape_values"
+             android:defaultValue="com.loxy.overlay.shape.squircle"
+             app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_icon_recolor"
+-            android:title="@string/lxs_loxy_icon_recolor_t"
+-            android:entries="@array/loxy_icon_recolor_entries"
+-            android:entryValues="@array/loxy_icon_recolor_values"
+-            android:defaultValue="off"
+-            app:useSimpleSummaryProvider="true" />
+         <SwitchPreferenceCompat
+             android:key="loxy_icon_anim"
+             android:title="@string/lxs_loxy_icon_anim_t"
+@@ -33,6 +54,131 @@
+             android:defaultValue="true" />
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="lxcat_glass"
++        android:title="@string/lxs_cat_glass_2">
++        <SwitchPreferenceCompat
++            android:key="loxy_icon_glass"
++            android:title="@string/lxs_loxy_icon_glass_t"
++            android:summary="@string/lxs_loxy_icon_glass_s"
++            android:defaultValue="true" />
++        <ListPreference
++            android:key="loxy_icon_specular"
++            android:title="@string/lxs_loxy_icon_specular_t"
++            android:entries="@array/loxy_icon_specular_entries"
++            android:entryValues="@array/loxy_icon_specular_values"
++            android:defaultValue="auto"
++            app:useSimpleSummaryProvider="true" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_hl_top"
++            android:title="@string/lxs_loxy_icon_hl_top_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="60" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_hl_bottom"
++            android:title="@string/lxs_loxy_icon_hl_bottom_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="35" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_edge_def"
++            android:title="@string/lxs_loxy_icon_edge_def_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="50" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_refraction"
++            android:title="@string/lxs_loxy_icon_refraction_t"
++            app:min="-100"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="30" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_refr_height"
++            android:title="@string/lxs_loxy_icon_refr_height_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="40" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_dispersion"
++            android:title="@string/lxs_loxy_icon_dispersion_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="15" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_translucency"
++            android:title="@string/lxs_loxy_icon_translucency_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="40" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_frost"
++            android:title="@string/lxs_loxy_icon_frost_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="30" />
++        <ListPreference
++            android:key="loxy_icon_shadow"
++            android:title="@string/lxs_loxy_icon_shadow_t"
++            android:entries="@array/loxy_icon_shadow_entries"
++            android:entryValues="@array/loxy_icon_shadow_values"
++            android:defaultValue="neutral"
++            app:useSimpleSummaryProvider="true" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_shadow_amt"
++            android:title="@string/lxs_loxy_icon_shadow_amt_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="35" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_depth"
++            android:title="@string/lxs_loxy_icon_depth_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="40" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_light_angle"
++            android:title="@string/lxs_loxy_icon_light_angle_t"
++            app:min="0"
++            android:max="359"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="90" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_icon_tilt"
++            android:title="@string/lxs_loxy_icon_tilt_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="0" />
++        <Preference
++            android:key="loxy_action_icon_glass_reset"
++            android:title="@string/lxs_loxy_action_icon_glass_reset_t"
++            android:summary="@string/lxs_loxy_action_icon_glass_reset_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_pack"
+         android:title="@string/lxs_cat_pack">
+diff --git a/res/xml/loxy_page_island.xml b/res/xml/loxy_page_island.xml
+index fd381dd..74cdf06 100644
+--- a/res/xml/loxy_page_island.xml
++++ b/res/xml/loxy_page_island.xml
+@@ -31,6 +31,22 @@
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="lxcat_apps"
++        android:title="@string/lxs_cat_apps">
++        <Preference
++            android:key="lx_island_apps"
++            android:title="@string/lxs_lx_island_apps_t"
++            android:summary="@string/lxs_lx_island_apps_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyIslandAppsFragment" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_split"
++            android:title="@string/lxs_loxy_island_split_t"
++            android:summary="@string/lxs_loxy_island_split_s"
++            android:defaultValue="true" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_apply"
+         android:title="@string/lxs_cat_apply">
+diff --git a/res/xml/loxy_page_log.xml b/res/xml/loxy_page_log.xml
+new file mode 100644
+index 0000000..feddba8
+--- /dev/null
++++ b/res/xml/loxy_page_log.xml
+@@ -0,0 +1,45 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Generated by D:\Loxy-HQ\tools\settings\gen_loxy_settings_xml.py -->
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:key="loxy_page_log"
++    android:title="@string/lxs_page_loxy_page_log">
++
++    <com.android.settings.loxy.LoxyPreviewPreference
++        android:key="loxy_preview" />
++
++    <PreferenceCategory
++        android:key="lxcat_log"
++        android:title="@string/lxs_cat_log">
++        <SwitchPreferenceCompat
++            android:key="loxy_activity_log"
++            android:title="@string/lxs_loxy_activity_log_t"
++            android:summary="@string/lxs_loxy_activity_log_s"
++            android:defaultValue="false" />
++        <Preference
++            android:key="lx_log_all"
++            android:title="@string/lxs_lx_log_all_t"
++            android:summary="@string/lxs_lx_log_all_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyActivityLogFragment" />
++        <Preference
++            android:key="lx_log_settings"
++            android:title="@string/lxs_lx_log_settings_t"
++            android:summary="@string/lxs_lx_log_settings_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyActivityLogFragment">
++            <extra android:name="loxy_log_type" android:value="setting" />
++        </Preference>
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_apply"
++        android:title="@string/lxs_cat_apply">
++        <Preference
++            android:key="loxy_action_apply"
++            android:title="@string/lxs_loxy_action_apply_t"
++            android:summary="@string/lxs_loxy_action_apply_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++</PreferenceScreen>
+diff --git a/res/xml/loxy_page_materials.xml b/res/xml/loxy_page_materials.xml
+index c6e65fd..a0bae76 100644
+--- a/res/xml/loxy_page_materials.xml
++++ b/res/xml/loxy_page_materials.xml
+@@ -88,6 +88,14 @@
+     <PreferenceCategory
+         android:key="lxcat_glass"
+         android:title="@string/lxs_cat_glass">
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_glass_liquid"
++            android:title="@string/lxs_loxy_glass_liquid_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="70" />
+         <com.android.settings.loxy.ltd.LoxySliderPreference
+             android:key="loxy_glass_blur"
+             android:title="@string/lxs_loxy_glass_blur_t"
+diff --git a/res/xml/loxy_page_motion.xml b/res/xml/loxy_page_motion.xml
+index 30b102a..6974340 100644
+--- a/res/xml/loxy_page_motion.xml
++++ b/res/xml/loxy_page_motion.xml
+@@ -22,36 +22,26 @@
+     <PreferenceCategory
+         android:key="lxcat_app"
+         android:title="@string/lxs_cat_app">
+-        <ListPreference
++        <com.android.settings.loxy.LoxyChoiceStripPreference
+             android:key="loxy_motion_open"
+             android:title="@string/lxs_loxy_motion_open_t"
+             android:entries="@array/loxy_motion_variant_entries"
+             android:entryValues="@array/loxy_motion_variant_values"
+-            android:defaultValue="0"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
++            android:defaultValue="0" />
++        <com.android.settings.loxy.LoxyChoiceStripPreference
+             android:key="loxy_motion_close"
+             android:title="@string/lxs_loxy_motion_close_t"
+             android:entries="@array/loxy_motion_variant_entries"
+             android:entryValues="@array/loxy_motion_variant_values"
+-            android:defaultValue="0"
+-            app:useSimpleSummaryProvider="true" />
+-        <com.android.settings.loxy.ltd.LoxySliderPreference
+-            android:key="loxy_motion_speed"
+-            android:title="@string/lxs_loxy_motion_speed_t"
+-            app:min="50"
+-            android:max="200"
+-            app:seekBarIncrement="5"
+-            app:showSeekBarValue="true"
+-            android:defaultValue="115" />
+-        <com.android.settings.loxy.ltd.LoxySliderPreference
+-            android:key="loxy_motion_bounce"
+-            android:title="@string/lxs_loxy_motion_bounce_t"
+-            app:min="0"
+-            android:max="100"
+-            app:seekBarIncrement="5"
+-            app:showSeekBarValue="true"
+-            android:defaultValue="50" />
++            android:defaultValue="0" />
++        <Preference
++            android:key="lx_motion_tune_sub"
++            android:title="@string/lxs_lx_motion_tune_sub_t"
++            android:summary="@string/lxs_lx_motion_tune_sub_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_motion_tune" />
++        </Preference>
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+@@ -73,14 +63,14 @@
+             app:useSimpleSummaryProvider="true" />
+         <ListPreference
+             android:key="loxy_unlock_anim"
+-            android:title="@string/lxs_loxy_unlock_anim_t"
++            android:title="@string/lxs_loxy_unlock_anim_t_2"
+             android:entries="@array/loxy_unlock_anim_entries"
+             android:entryValues="@array/loxy_unlock_anim_values"
+             android:defaultValue="zoom"
+             app:useSimpleSummaryProvider="true" />
+         <ListPreference
+             android:key="loxy_fp_anim"
+-            android:title="@string/lxs_loxy_fp_anim_t"
++            android:title="@string/lxs_loxy_fp_anim_t_2"
+             android:entries="@array/loxy_fp_anim_entries"
+             android:entryValues="@array/loxy_fp_anim_values"
+             android:defaultValue="pressure_ripple"
+diff --git a/res/xml/loxy_page_motion_tune.xml b/res/xml/loxy_page_motion_tune.xml
+new file mode 100644
+index 0000000..12691f1
+--- /dev/null
++++ b/res/xml/loxy_page_motion_tune.xml
+@@ -0,0 +1,146 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Generated by D:\Loxy-HQ\tools\settings\gen_loxy_settings_xml.py -->
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:key="loxy_page_motion_tune"
++    android:title="@string/lxs_page_loxy_page_motion_tune">
++
++    <com.android.settings.loxy.LoxyPreviewPreference
++        android:key="loxy_preview" />
++
++    <PreferenceCategory
++        android:key="lxcat_simple"
++        android:title="@string/lxs_cat_simple">
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_speed"
++            android:title="@string/lxs_loxy_motion_speed_t"
++            app:min="50"
++            android:max="200"
++            app:seekBarIncrement="5"
++            app:showSeekBarValue="true"
++            android:defaultValue="115" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_bounce"
++            android:title="@string/lxs_loxy_motion_bounce_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="5"
++            app:showSeekBarValue="true"
++            android:defaultValue="50" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_move"
++        android:title="@string/lxs_cat_move">
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_move_damping"
++            android:title="@string/lxs_loxy_motion_move_damping_t"
++            app:min="50"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="100" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_move_stiffness"
++            android:title="@string/lxs_loxy_motion_move_stiffness_t"
++            app:min="100"
++            android:max="1500"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="224" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_scale"
++        android:title="@string/lxs_cat_scale_2">
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_scale_damping"
++            android:title="@string/lxs_loxy_motion_scale_damping_t"
++            app:min="50"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="93" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_scale_stiffness"
++            android:title="@string/lxs_loxy_motion_scale_stiffness_t"
++            app:min="100"
++            android:max="1500"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="300" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_scene"
++        android:title="@string/lxs_cat_scene">
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_home_scale"
++            android:title="@string/lxs_loxy_motion_home_scale_t"
++            app:min="80"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="92" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_wall_scale"
++            android:title="@string/lxs_loxy_motion_wall_scale_t"
++            app:min="100"
++            android:max="140"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="106" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_corner"
++            android:title="@string/lxs_loxy_motion_corner_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="100" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_blur"
++        android:title="@string/lxs_cat_blur">
++        <SwitchPreferenceCompat
++            android:key="loxy_motion_icon_blur"
++            android:title="@string/lxs_loxy_motion_icon_blur_t"
++            android:summary="@string/lxs_loxy_motion_icon_blur_s"
++            android:defaultValue="false" />
++        <SwitchPreferenceCompat
++            android:key="loxy_motion_wall_blur"
++            android:title="@string/lxs_loxy_motion_wall_blur_t"
++            android:summary="@string/lxs_loxy_motion_wall_blur_s"
++            android:defaultValue="true" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_motion_blur_level"
++            android:title="@string/lxs_loxy_motion_blur_level_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="40" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_reset"
++        android:title="@string/lxs_cat_reset">
++        <Preference
++            android:key="loxy_action_motion_tune_reset"
++            android:title="@string/lxs_loxy_action_motion_tune_reset_t"
++            android:summary="@string/lxs_loxy_action_motion_tune_reset_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_apply"
++        android:title="@string/lxs_cat_apply">
++        <Preference
++            android:key="loxy_action_apply"
++            android:title="@string/lxs_loxy_action_apply_t"
++            android:summary="@string/lxs_loxy_action_apply_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++</PreferenceScreen>
+diff --git a/res/xml/loxy_page_multiwindow.xml b/res/xml/loxy_page_multiwindow.xml
+new file mode 100644
+index 0000000..6b728e9
+--- /dev/null
++++ b/res/xml/loxy_page_multiwindow.xml
+@@ -0,0 +1,36 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Generated by D:\Loxy-HQ\tools\settings\gen_loxy_settings_xml.py -->
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:key="loxy_page_multiwindow"
++    android:title="@string/lxs_page_loxy_page_multiwindow">
++
++    <com.android.settings.loxy.LoxyPreviewPreference
++        android:key="loxy_preview" />
++
++    <PreferenceCategory
++        android:key="lxcat_mw"
++        android:title="@string/lxs_cat_mw">
++        <SwitchPreferenceCompat
++            android:key="loxy_v_force_resizable"
++            android:title="@string/lxs_loxy_v_force_resizable_t"
++            android:summary="@string/lxs_loxy_v_force_resizable_s"
++            android:defaultValue="false" />
++        <SwitchPreferenceCompat
++            android:key="loxy_v_freeform"
++            android:title="@string/lxs_loxy_v_freeform_t"
++            android:summary="@string/lxs_loxy_v_freeform_s"
++            android:defaultValue="false" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_apply"
++        android:title="@string/lxs_cat_apply">
++        <Preference
++            android:key="loxy_action_apply"
++            android:title="@string/lxs_loxy_action_apply_t"
++            android:summary="@string/lxs_loxy_action_apply_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++</PreferenceScreen>
+diff --git a/res/xml/loxy_page_navigation.xml b/res/xml/loxy_page_navigation.xml
+new file mode 100644
+index 0000000..22b63e8
+--- /dev/null
++++ b/res/xml/loxy_page_navigation.xml
+@@ -0,0 +1,81 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Generated by D:\Loxy-HQ\tools\settings\gen_loxy_settings_xml.py -->
++<PreferenceScreen
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:key="loxy_page_navigation"
++    android:title="@string/lxs_page_loxy_page_navigation">
++
++    <com.android.settings.loxy.LoxyPreviewPreference
++        android:key="loxy_preview" />
++
++    <PreferenceCategory
++        android:key="lxcat_back"
++        android:title="@string/lxs_cat_back">
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_v_back_left"
++            android:title="@string/lxs_loxy_v_back_left_t"
++            app:min="0"
++            android:max="2"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="false"
++            android:defaultValue="1" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_v_back_right"
++            android:title="@string/lxs_loxy_v_back_right_t"
++            app:min="0"
++            android:max="2"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="false"
++            android:defaultValue="1" />
++        <Preference
++            android:key="lx_sys_nav"
++            android:title="@string/lxs_lx_sys_nav_t"
++            android:summary="@string/lxs_lx_sys_nav_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.gestures.SystemNavigationGestureSettings" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_edge"
++        android:title="@string/lxs_cat_edge_2">
++        <ListPreference
++            android:key="loxy_v_edge_left_up"
++            android:title="@string/lxs_loxy_v_edge_left_up_t"
++            android:entries="@array/loxy_edge_action_entries"
++            android:entryValues="@array/loxy_edge_action_values"
++            android:defaultValue="none"
++            app:useSimpleSummaryProvider="true" />
++        <ListPreference
++            android:key="loxy_v_edge_left_down"
++            android:title="@string/lxs_loxy_v_edge_left_down_t"
++            android:entries="@array/loxy_edge_action_entries"
++            android:entryValues="@array/loxy_edge_action_values"
++            android:defaultValue="none"
++            app:useSimpleSummaryProvider="true" />
++        <ListPreference
++            android:key="loxy_v_edge_right_up"
++            android:title="@string/lxs_loxy_v_edge_right_up_t"
++            android:entries="@array/loxy_edge_action_entries"
++            android:entryValues="@array/loxy_edge_action_values"
++            android:defaultValue="none"
++            app:useSimpleSummaryProvider="true" />
++        <ListPreference
++            android:key="loxy_v_edge_right_down"
++            android:title="@string/lxs_loxy_v_edge_right_down_t"
++            android:entries="@array/loxy_edge_action_entries"
++            android:entryValues="@array/loxy_edge_action_values"
++            android:defaultValue="none"
++            app:useSimpleSummaryProvider="true" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_apply"
++        android:title="@string/lxs_cat_apply">
++        <Preference
++            android:key="loxy_action_apply"
++            android:title="@string/lxs_loxy_action_apply_t"
++            android:summary="@string/lxs_loxy_action_apply_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++</PreferenceScreen>
+diff --git a/res/xml/loxy_page_notifications.xml b/res/xml/loxy_page_notifications.xml
+index 86453bf..100ce1f 100644
+--- a/res/xml/loxy_page_notifications.xml
++++ b/res/xml/loxy_page_notifications.xml
+@@ -44,6 +44,26 @@
+             android:fragment="com.android.settings.loxy.LoxyAppStylesFragment" />
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="lxcat_history"
++        android:title="@string/lxs_cat_history">
++        <Preference
++            android:key="lx_notif_history"
++            android:title="@string/lxs_lx_notif_history_t"
++            android:summary="@string/lxs_lx_notif_history_s"
++            android:persistent="false">
++            <intent android:action="android.settings.NOTIFICATION_HISTORY"
++                android:targetPackage="com.android.settings"
++                android:targetClass="com.android.settings.notification.history.NotificationHistoryActivity" />
++        </Preference>
++        <Preference
++            android:key="lx_notif_filters"
++            android:title="@string/lxs_lx_notif_filters_t"
++            android:summary="@string/lxs_lx_notif_filters_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyNotifFiltersFragment" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_edge"
+         android:title="@string/lxs_cat_edge">
+diff --git a/res/xml/loxy_page_performance.xml b/res/xml/loxy_page_performance.xml
+index 8950f71..0ad4096 100644
+--- a/res/xml/loxy_page_performance.xml
++++ b/res/xml/loxy_page_performance.xml
+@@ -23,7 +23,7 @@
+ 
+     <PreferenceCategory
+         android:key="lxcat_glass"
+-        android:title="@string/lxs_cat_glass">
++        android:title="@string/lxs_cat_glass_3">
+         <com.android.settings.loxy.ltd.LoxySliderPreference
+             android:key="loxy_glass_blur"
+             android:title="@string/lxs_loxy_glass_blur_t"
+diff --git a/res/xml/loxy_page_sound.xml b/res/xml/loxy_page_sound.xml
+index 666268a..78ba5ba 100644
+--- a/res/xml/loxy_page_sound.xml
++++ b/res/xml/loxy_page_sound.xml
+@@ -11,7 +11,7 @@
+ 
+     <PreferenceCategory
+         android:key="lxcat_theme"
+-        android:title="@string/lxs_cat_theme">
++        android:title="@string/lxs_cat_theme_2">
+         <ListPreference
+             android:key="loxy_sound_theme"
+             android:title="@string/lxs_loxy_sound_theme_t"
+diff --git a/res/xml/loxy_page_statusbar.xml b/res/xml/loxy_page_statusbar.xml
+index 0d6122d..b772d62 100644
+--- a/res/xml/loxy_page_statusbar.xml
++++ b/res/xml/loxy_page_statusbar.xml
+@@ -41,6 +41,12 @@
+             android:title="@string/lxs_loxy_sb_net_speed_t"
+             android:summary="@string/lxs_loxy_sb_net_speed_s"
+             android:defaultValue="false" />
++        <Preference
++            android:key="lx_sb_icons"
++            android:title="@string/lxs_lx_sb_icons_t"
++            android:summary="@string/lxs_lx_sb_icons_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyStatusIconsFragment" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/src/com/android/settings/loxy/LoxyIconAssets.java b/src/com/android/settings/loxy/LoxyIconAssets.java
+new file mode 100644
+index 0000000..3364db3
+--- /dev/null
++++ b/src/com/android/settings/loxy/LoxyIconAssets.java
+@@ -0,0 +1,248 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.settings.loxy;
++
++import android.app.WallpaperManager;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.drawable.AdaptiveIconDrawable;
++import android.graphics.drawable.Drawable;
++import android.os.Handler;
++import android.os.Looper;
++
++import java.text.Collator;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * Real data for the icon, motion and capsule previews of Loxy UI (no fake data, §8d): the
++ * launchable apps with their icon LAYERS kept apart (background, foreground, monochrome glyph),
++ * the current home wallpaper and one shared blurred copy of it (the "frost" texture every glass
++ * icon samples from its own position, LOXY_SIMGE_VE_ANIMASYON_SARTNAMESI.md §1.4).
++ *
++ * <p>Loaded once per process on a worker thread; views register a listener and redraw when the
++ * data arrives.
++ */
++final class LoxyIconAssets {
++    private LoxyIconAssets() {}
++
++    /** One launchable app. Bitmaps are square and full bleed (adaptive icon extent). */
++    static final class Icon {
++        String pkg;
++        String label;
++        /** Background layer; null for a legacy (non adaptive) icon. */
++        Bitmap back;
++        /** Foreground layer, or the legacy icon inset on a transparent square. */
++        Bitmap fore;
++        /** Monochrome glyph (Android 13 themed icon layer), else the foreground's silhouette. */
++        Bitmap glyph;
++        boolean hasMono;
++        /** Back + fore merged (the icon as the app ships it). */
++        Bitmap flat;
++        /** Average colour of the icon (chromatic shadow, capsule tint). */
++        int color;
++    }
++
++    interface Listener {
++        void onAssetsReady();
++    }
++
++    private static final int MAX_ICONS = 16;
++    private static final Object LOCK = new Object();
++    private static volatile List<Icon> sIcons;
++    private static volatile Bitmap sWall;
++    private static boolean sLoading;
++    private static final List<Listener> sWaiting = new ArrayList<>();
++    private static final Handler MAIN = new Handler(Looper.getMainLooper());
++
++    private static Bitmap sBlurSrc;
++    private static Bitmap sBlur;
++    private static int sBlurPasses;
++
++    /** The loaded icons (empty until ready, never null). */
++    static List<Icon> icons() {
++        List<Icon> l = sIcons;
++        return l != null ? l : Collections.emptyList();
++    }
++
++    /** The home wallpaper scaled to at most 640 px tall, or null. */
++    static Bitmap wallpaper() {
++        return sWall;
++    }
++
++    static boolean ready() {
++        return sIcons != null;
++    }
++
++    /** Finds a loaded icon by package. */
++    static Icon find(String pkg) {
++        for (Icon i : icons()) {
++            if (i.pkg.equals(pkg)) return i;
++        }
++        return null;
++    }
++
++    /**
++     * The shared blurred wallpaper. {@code frost} 0..100 picks the number of dual-filter
++     * passes (down-sample by two, then up-sample by two: the dual Kawase idea, no Gaussian).
++     */
++    static Bitmap blurredWallpaper(int frost) {
++        Bitmap src = sWall;
++        if (src == null) return null;
++        int passes = 1 + Math.round(Math.max(0, Math.min(100, frost)) / 100f * 4f);
++        synchronized (LOCK) {
++            if (sBlur != null && sBlurSrc == src && sBlurPasses == passes) return sBlur;
++            Bitmap b = src;
++            List<int[]> sizes = new ArrayList<>();
++            for (int i = 0; i < passes; i++) {
++                sizes.add(new int[] {b.getWidth(), b.getHeight()});
++                b = Bitmap.createScaledBitmap(b, Math.max(2, b.getWidth() / 2),
++                        Math.max(2, b.getHeight() / 2), true);
++            }
++            for (int i = sizes.size() - 1; i >= 0; i--) {
++                b = Bitmap.createScaledBitmap(b, sizes.get(i)[0], sizes.get(i)[1], true);
++            }
++            sBlurSrc = src;
++            sBlur = b;
++            sBlurPasses = passes;
++            return b;
++        }
++    }
++
++    /** Starts loading (once) and calls {@code l} on the main thread when the data is there. */
++    static void ensure(Context context, Listener l) {
++        synchronized (LOCK) {
++            if (sIcons != null) return;
++            if (l != null && !sWaiting.contains(l)) sWaiting.add(l);
++            if (sLoading) return;
++            sLoading = true;
++        }
++        final Context app = context.getApplicationContext();
++        final int px = Math.round(72 * app.getResources().getDisplayMetrics().density);
++        new Thread(() -> {
++            List<Icon> icons = load(app, px);
++            Bitmap wall = loadWallpaper(app);
++            final List<Listener> notify;
++            synchronized (LOCK) {
++                sWall = wall;
++                sIcons = icons;
++                sLoading = false;
++                notify = new ArrayList<>(sWaiting);
++                sWaiting.clear();
++            }
++            MAIN.post(() -> {
++                for (Listener x : notify) x.onAssetsReady();
++            });
++        }, "LoxyIconAssets").start();
++    }
++
++    static void remove(Listener l) {
++        synchronized (LOCK) {
++            sWaiting.remove(l);
++        }
++    }
++
++    // ------------------------------------------------------------------ loading
++    private static List<Icon> load(Context ctx, int px) {
++        List<Icon> out = new ArrayList<>();
++        try {
++            PackageManager pm = ctx.getPackageManager();
++            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
++            List<ResolveInfo> list = pm.queryIntentActivities(main, 0);
++            final Collator col = Collator.getInstance(Locale.getDefault());
++            List<Object[]> labelled = new ArrayList<>();
++            for (ResolveInfo ri : list) {
++                if (ri.activityInfo == null) continue;
++                labelled.add(new Object[] {ri.loadLabel(pm).toString(), ri});
++            }
++            labelled.sort((a, b) -> col.compare((String) a[0], (String) b[0]));
++            List<String> seen = new ArrayList<>();
++            for (Object[] o : labelled) {
++                if (out.size() >= MAX_ICONS) break;
++                ResolveInfo ri = (ResolveInfo) o[1];
++                if (seen.contains(ri.activityInfo.packageName)) continue;
++                seen.add(ri.activityInfo.packageName);
++                Drawable d = ri.loadIcon(pm);
++                if (d == null) continue;
++                Icon icon = new Icon();
++                icon.pkg = ri.activityInfo.packageName;
++                icon.label = (String) o[0];
++                layers(icon, d, px);
++                out.add(icon);
++            }
++        } catch (RuntimeException ignored) {
++            // no icons: the previews draw an empty, correct scene
++        }
++        return out;
++    }
++
++    /** Splits an icon into its layers (see {@link Icon}). */
++    static void layers(Icon icon, Drawable d, int px) {
++        int ext = px / 4; // adaptive layers are 108 dp for a 72 dp mask: draw them full bleed
++        if (d instanceof AdaptiveIconDrawable) {
++            AdaptiveIconDrawable a = (AdaptiveIconDrawable) d;
++            if (a.getBackground() != null) {
++                icon.back = render(a.getBackground(), px, ext);
++            }
++            if (a.getForeground() != null) {
++                icon.fore = render(a.getForeground(), px, ext);
++            }
++            Drawable mono = a.getMonochrome();
++            if (mono != null) {
++                icon.glyph = render(mono, px, ext);
++                icon.hasMono = true;
++            }
++        } else {
++            Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
++            int in = px / 7;
++            d.setBounds(in, in, px - in, px - in);
++            d.draw(new Canvas(b));
++            icon.fore = b;
++        }
++        if (icon.fore == null) icon.fore = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
++        if (icon.glyph == null) icon.glyph = icon.fore.extractAlpha();
++        icon.flat = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
++        Canvas c = new Canvas(icon.flat);
++        if (icon.back != null) {
++            c.drawBitmap(icon.back, 0, 0, null);
++        } else {
++            c.drawColor(Color.WHITE);
++        }
++        c.drawBitmap(icon.fore, 0, 0, null);
++        Bitmap one = Bitmap.createScaledBitmap(icon.flat, 1, 1, true);
++        icon.color = one.getPixel(0, 0) | 0xFF000000;
++    }
++
++    private static Bitmap render(Drawable d, int px, int ext) {
++        Bitmap b = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
++        d.setBounds(-ext, -ext, px + ext, px + ext);
++        d.draw(new Canvas(b));
++        return b;
++    }
++
++    private static Bitmap loadWallpaper(Context ctx) {
++        try {
++            WallpaperManager wm = WallpaperManager.getInstance(ctx);
++            Drawable d = wm.getDrawable(WallpaperManager.FLAG_SYSTEM);
++            if (d == null) return null;
++            int iw = Math.max(1, d.getIntrinsicWidth()), ih = Math.max(1, d.getIntrinsicHeight());
++            float sc = Math.min(1f, 640f / ih);
++            int w = Math.max(1, Math.round(iw * sc)), h = Math.max(1, Math.round(ih * sc));
++            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
++            d.setBounds(0, 0, w, h);
++            d.draw(new Canvas(b));
++            return b;
++        } catch (RuntimeException e) {
++            return null;
++        }
++    }
++}
+diff --git a/src/com/android/settings/loxy/LoxyIconRenderer.java b/src/com/android/settings/loxy/LoxyIconRenderer.java
+new file mode 100644
+index 0000000..e01811e
+--- /dev/null
++++ b/src/com/android/settings/loxy/LoxyIconRenderer.java
+@@ -0,0 +1,488 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.settings.loxy;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.res.Configuration;
++import android.graphics.Bitmap;
++import android.graphics.BlurMaskFilter;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.LinearGradient;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.PorterDuff;
++import android.graphics.PorterDuffColorFilter;
++import android.graphics.RadialGradient;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.Shader;
++import android.provider.Settings;
++import android.text.TextUtils;
++
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxyKeys;
++import com.loxy.common.LoxySquircle;
++
++import org.json.JSONObject;
++
++import java.util.Collections;
++import java.util.Map;
++
++/**
++ * Draws one app icon in a Loxy icon mode with the glass parameters of
++ * LOXY_SIMGE_VE_ANIMASYON_SARTNAMESI.md §1.2 / §1.3, for the Loxy UI previews.
++ *
++ * <p>This is a Canvas approximation of the launcher's renderer (§1.4): layer shadow from the
++ * foreground silhouette, depth (layer lift), top / bottom rim light along the light angle with a
++ * band width from edge definition, inside / outside specular, glass modes that sample ONE shared
++ * blurred wallpaper texture at the icon's own screen position with a refraction zoom and
++ * chromatic dispersion at the rim, translucency, frost, the system glass intensity and a tilt
++ * shimmer.
++ * TODO(lead): when the Launcher track lands LoxyCommon's LoxyGlassShader, draw the glass modes
++ * through it here so the preview is pixel-identical to the home screen.
++ */
++final class LoxyIconRenderer {
++    /** Every value the renderer reads; {@link #read} fills it from Settings + staged values. */
++    static final class Params {
++        String mode = "default";
++        String bg = "";
++        String glyph = "";
++        String detail = "";
++        boolean glass = true;
++        String specular = "auto";
++        int hlTop = 60, hlBottom = 35, edgeDef = 50, refraction = 30, refrHeight = 40;
++        int dispersion = 15, translucency = 40, frost = 30;
++        String shadow = "neutral";
++        int shadowAmt = 35, depth = 40, lightAngle = 90, tilt = 0, liquid = 70;
++        String shape = "squircle";
++        boolean dark;
++
++        Params copy() {
++            Params p = new Params();
++            p.mode = mode; p.bg = bg; p.glyph = glyph; p.detail = detail; p.glass = glass;
++            p.specular = specular; p.hlTop = hlTop; p.hlBottom = hlBottom; p.edgeDef = edgeDef;
++            p.refraction = refraction; p.refrHeight = refrHeight; p.dispersion = dispersion;
++            p.translucency = translucency; p.frost = frost; p.shadow = shadow;
++            p.shadowAmt = shadowAmt; p.depth = depth; p.lightAngle = lightAngle; p.tilt = tilt;
++            p.liquid = liquid; p.shape = shape; p.dark = dark;
++            return p;
++        }
++    }
++
++    static Params read(Context ctx, Map<String, Object> staged) {
++        if (staged == null) staged = Collections.emptyMap();
++        ContentResolver cr = ctx.getContentResolver();
++        Params p = new Params();
++        p.mode = str(cr, staged, LoxyKeys.ICON_MODE, "default");
++        p.bg = str(cr, staged, LoxyKeys.ICON_COLOR_BG, "");
++        p.glyph = str(cr, staged, LoxyKeys.ICON_COLOR_GLYPH, "");
++        p.detail = str(cr, staged, LoxyKeys.ICON_COLOR_DETAIL, "");
++        p.glass = num(cr, staged, LoxyKeys.ICON_GLASS, 1) != 0;
++        p.specular = str(cr, staged, LoxyKeys.ICON_SPECULAR, "auto");
++        p.hlTop = num(cr, staged, LoxyKeys.ICON_HL_TOP, 60);
++        p.hlBottom = num(cr, staged, LoxyKeys.ICON_HL_BOTTOM, 35);
++        p.edgeDef = num(cr, staged, LoxyKeys.ICON_EDGE_DEF, 50);
++        p.refraction = num(cr, staged, LoxyKeys.ICON_REFRACTION, 30);
++        p.refrHeight = num(cr, staged, LoxyKeys.ICON_REFR_HEIGHT, 40);
++        p.dispersion = num(cr, staged, LoxyKeys.ICON_DISPERSION, 15);
++        p.translucency = num(cr, staged, LoxyKeys.ICON_TRANSLUCENCY, 40);
++        p.frost = num(cr, staged, LoxyKeys.ICON_FROST, 30);
++        p.shadow = str(cr, staged, LoxyKeys.ICON_SHADOW, "neutral");
++        p.shadowAmt = num(cr, staged, LoxyKeys.ICON_SHADOW_AMT, 35);
++        p.depth = num(cr, staged, LoxyKeys.ICON_DEPTH, 40);
++        p.lightAngle = num(cr, staged, LoxyKeys.ICON_LIGHT_ANGLE, 90);
++        p.tilt = num(cr, staged, LoxyKeys.ICON_TILT, 0);
++        p.liquid = num(cr, staged, LoxyKeys.GLASS_LIQUID, 70);
++        String shapePkg = str(cr, staged, LoxySecureDataStore.V_SHAPE, "");
++        if (TextUtils.isEmpty(shapePkg) || shapePkg.startsWith("loxy_v_")) {
++            shapePkg = overlayShape(cr);
++        }
++        for (String s : new String[] {"circle", "rounded", "teardrop", "hexagon", "pebble"}) {
++            if (shapePkg.endsWith("." + s)) p.shape = s;
++        }
++        p.dark = (ctx.getResources().getConfiguration().uiMode
++                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
++        return p;
++    }
++
++    private final Context mContext;
++    private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
++    private final Paint mStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Rect mSrc = new Rect();
++
++    LoxyIconRenderer(Context context) {
++        mContext = context;
++        mStroke.setStyle(Paint.Style.STROKE);
++    }
++
++    /**
++     * Draws {@code icon} into {@code r}. {@code screen} is the rect the wallpaper covers in
++     * canvas coordinates (glass modes sample it at the icon position); {@code tiltX/Y} -1..1
++     * is the device tilt used when {@code p.tilt > 0}.
++     */
++    void draw(Canvas c, RectF r, LoxyIconAssets.Icon icon, Params p, RectF screen,
++            float tiltX, float tiltY) {
++        if (icon == null || r.width() < 2) return;
++        float size = r.width();
++        double ang = Math.toRadians(p.lightAngle);
++        // Light direction in screen space (90° = from above: the light vector points up).
++        float lx = (float) Math.cos(ang), ly = -(float) Math.sin(ang);
++        float tilt = p.tilt / 100f;
++        float px = tiltX * tilt * size * 0.05f, py = tiltY * tilt * size * 0.05f;
++        boolean glassMode = "clear_light".equals(p.mode) || "clear_dark".equals(p.mode);
++        float liquid = Math.max(0f, Math.min(1.4f, p.liquid / 70f));
++
++        Path shape = shapePath(r, p.shape);
++        int save = c.save();
++        c.clipPath(shape);
++
++        // ---- plate (background layer)
++        int plate = 0; // 0 = image, else plate colour (for auto specular)
++        switch (p.mode) {
++            case "dark":
++                plate = role("neutral1_900", 0xFF1B1B1F);
++                fill(c, r, plate);
++                break;
++            case "tinted":
++                plate = p.dark ? role("neutral1_900", 0xFF1B1B1F) : role("neutral1_10", 0xFFFCFCFF);
++                fill(c, r, plate);
++                break;
++            case "duo":
++            case "trio":
++                plate = resolve(p.bg, p.dark ? "accent1_800" : "accent1_100");
++                fill(c, r, plate);
++                break;
++            case "clear_light":
++            case "clear_dark":
++                drawWallGlass(c, r, screen, p, liquid);
++                plate = "clear_dark".equals(p.mode) ? 0xFF202020 : 0xFFE0E0E0;
++                break;
++            default:
++                if (icon.back != null) {
++                    drawBitmap(c, icon.back, r, 255);
++                } else {
++                    fill(c, r, Color.WHITE);
++                }
++        }
++
++        // ---- layer shadow: the foreground silhouette, blurred and pushed away from the light
++        RectF fg = new RectF(r);
++        float lift = p.depth / 100f;
++        fg.inset(-size * 0.03f * lift, -size * 0.03f * lift);
++        fg.offset(lx * size * 0.015f * lift + px, ly * size * 0.015f * lift + py);
++        if (!"none".equals(p.shadow) && p.shadowAmt > 0) {
++            float off = size * (0.02f + 0.06f * lift);
++            RectF sh = new RectF(fg);
++            sh.offset(-lx * off, -ly * off);
++            int col = "chromatic".equals(p.shadow)
++                    ? LoxyDesign.tint(icon.color, Color.BLACK, 0.45f) : Color.BLACK;
++            mPaint.setColorFilter(null);
++            mPaint.setMaskFilter(new BlurMaskFilter(Math.max(1f, size * 0.05f),
++                    BlurMaskFilter.Blur.NORMAL));
++            mPaint.setColor(LoxyDesign.withAlpha(col, 0.7f * p.shadowAmt / 100f));
++            drawMask(c, icon.glyph, sh);
++            mPaint.setMaskFilter(null);
++        }
++
++        // ---- foreground / glyph
++        switch (p.mode) {
++            case "dark":
++                drawBitmap(c, icon.fore, fg, 255);
++                break;
++            case "tinted":
++                tintGlyph(c, icon, fg, p.dark ? role("accent1_200", 0xFFB0C6FF)
++                        : role("accent1_600", 0xFF3E5F90));
++                break;
++            case "duo":
++                tintGlyph(c, icon, fg, resolve(p.glyph, p.dark ? "accent1_100" : "accent1_700"));
++                break;
++            case "trio": {
++                int detail = resolve(p.detail, p.dark ? "accent3_300" : "accent3_500");
++                // Detail: a soft inner disc behind the glyph + the rim ring.
++                mPaint.setShader(new RadialGradient(r.centerX(), r.centerY(), size * 0.42f,
++                        LoxyDesign.withAlpha(detail, 0.55f), LoxyDesign.withAlpha(detail, 0f),
++                        Shader.TileMode.CLAMP));
++                c.drawRect(r, mPaint);
++                mPaint.setShader(null);
++                tintGlyph(c, icon, fg, resolve(p.glyph, p.dark ? "accent1_100" : "accent1_700"));
++                mStroke.setShader(null);
++                mStroke.setMaskFilter(null);
++                mStroke.setStrokeWidth(size * 0.07f);
++                mStroke.setColor(detail);
++                c.drawPath(shape, mStroke);
++                break;
++            }
++            case "clear_light":
++                tintGlyph(c, icon, fg, Color.WHITE);
++                break;
++            case "clear_dark":
++                tintGlyph(c, icon, fg, LoxyDesign.tint(Color.WHITE, icon.color, 0.25f));
++                break;
++            default:
++                drawBitmap(c, icon.fore, fg, 255);
++                if (p.glass) {
++                    // Thin glass coat: a translucent sheen whose strength is the translucency.
++                    float a = (0.06f + 0.16f * (1f - p.translucency / 100f)) * liquid;
++                    mPaint.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom,
++                            LoxyDesign.withAlpha(Color.WHITE, a), LoxyDesign.withAlpha(Color.WHITE, 0f),
++                            Shader.TileMode.CLAMP));
++                    c.drawRect(r, mPaint);
++                    mPaint.setShader(null);
++                }
++        }
++
++        // ---- tilt shimmer (iOS 26 style; off by default in iOS 27)
++        if (tilt > 0f) {
++            float sx = r.centerX() + tiltX * size * 0.5f, sy = r.centerY() + tiltY * size * 0.5f;
++            mPaint.setShader(new RadialGradient(sx, sy, size * 0.6f,
++                    LoxyDesign.withAlpha(Color.WHITE, 0.30f * tilt), 0, Shader.TileMode.CLAMP));
++            c.drawRect(r, mPaint);
++            mPaint.setShader(null);
++        }
++
++        // ---- specular rim light, inside the shape
++        String spec = p.specular;
++        if ("auto".equals(spec)) {
++            spec = glassMode || (plate != 0 && luminance(plate) < 0.5f)
++                    || (plate == 0 && "default".equals(p.mode) && luminance(icon.color) < 0.45f)
++                    ? "outside" : "inside";
++        }
++        if (!"off".equals(spec)) {
++            float band = size * (0.13f - 0.10f * p.edgeDef / 100f);
++            float soft = Math.max(0.5f, band * 0.6f * (1f - p.edgeDef / 100f));
++            if ("inside".equals(spec)) rim(c, shape, r, lx, ly, band, soft, p, liquid, 1f);
++        }
++        c.restoreToCount(save);
++
++        // ---- outside specular: the band sits on the rim, mostly outside the shape
++        if ("outside".equals(spec)) {
++            float band = size * (0.10f - 0.07f * p.edgeDef / 100f);
++            float soft = Math.max(0.5f, band * 0.5f * (1f - p.edgeDef / 100f));
++            rim(c, shape, r, lx, ly, band, soft, p, liquid, 0.8f);
++        }
++
++        // ---- chromatic dispersion at the rim (glass modes and the glass coat)
++        if (p.dispersion > 0 && (glassMode || ("default".equals(p.mode) && p.glass))) {
++            float d = size * 0.012f * p.dispersion / 100f * (1f + Math.abs(p.refraction) / 100f);
++            float a = 0.55f * p.dispersion / 100f * liquid;
++            mStroke.setMaskFilter(null);
++            mStroke.setShader(null);
++            mStroke.setStrokeWidth(Math.max(1f, size * 0.02f));
++            int s2 = c.save();
++            c.translate(-d, 0);
++            mStroke.setColor(LoxyDesign.withAlpha(0xFFFF3B30, a));
++            c.drawPath(shape, mStroke);
++            c.restoreToCount(s2);
++            s2 = c.save();
++            c.translate(d, 0);
++            mStroke.setColor(LoxyDesign.withAlpha(0xFF0A84FF, a));
++            c.drawPath(shape, mStroke);
++            c.restoreToCount(s2);
++        }
++    }
++
++    /** Glass plate: the shared blurred wallpaper under the icon, refracted, frosted, tinted. */
++    private void drawWallGlass(Canvas c, RectF r, RectF screen, Params p, float liquid) {
++        Bitmap sharp = LoxyIconAssets.wallpaper();
++        if (sharp == null || screen == null || screen.width() < 1) {
++            fill(c, r, "clear_dark".equals(p.mode) ? 0xFF2A2A2A : 0xFFBDBDBD);
++        } else {
++            // Refraction: the icon acts like a lens; positive values magnify the centre,
++            // negative values shrink it. refr_height decides how strong the lens is.
++            float lens = 1f + 0.35f * (p.refraction / 100f) * (0.3f + 0.7f * p.refrHeight / 100f);
++            RectF src = new RectF(r);
++            float cx = r.centerX(), cy = r.centerY();
++            src.set(cx - r.width() / 2f / lens, cy - r.height() / 2f / lens,
++                    cx + r.width() / 2f / lens, cy + r.height() / 2f / lens);
++            sample(c, sharp, screen, src, r, 255);
++            int frost = Math.round(Math.min(100, p.frost * liquid));
++            Bitmap blur = LoxyIconAssets.blurredWallpaper(frost);
++            if (blur != null) {
++                sample(c, blur, screen, src, r, Math.round(255 * Math.min(1f,
++                        0.35f + 0.65f * frost / 100f)));
++            }
++        }
++        // Body tint: lower translucency = more of the tint, less of the wallpaper.
++        float body = (1f - p.translucency / 100f) * 0.5f + 0.08f;
++        int tint = "clear_dark".equals(p.mode) ? LoxyDesign.withAlpha(0xFF101010, 0.30f + body)
++                : LoxyDesign.withAlpha(Color.BLACK, 0.06f + body * 0.35f);
++        fill(c, r, tint);
++    }
++
++    /** Draws the part of {@code wall} (covering {@code screen}) under {@code src} into dst. */
++    private void sample(Canvas c, Bitmap wall, RectF screen, RectF src, RectF dst, int alpha) {
++        float scale = Math.max(screen.width() / wall.getWidth(), screen.height() / wall.getHeight());
++        float ox = screen.centerX() - wall.getWidth() * scale / 2f;
++        float oy = screen.centerY() - wall.getHeight() * scale / 2f;
++        mSrc.set(Math.round((src.left - ox) / scale), Math.round((src.top - oy) / scale),
++                Math.round((src.right - ox) / scale), Math.round((src.bottom - oy) / scale));
++        mPaint.setColorFilter(null);
++        mPaint.setAlpha(alpha);
++        c.drawBitmap(wall, mSrc, dst, mPaint);
++        mPaint.setAlpha(255);
++    }
++
++    /** Top and bottom rim light: a stroke along the shape with a gradient along the light. */
++    private void rim(Canvas c, Path shape, RectF r, float lx, float ly, float band, float soft,
++            Params p, float liquid, float k) {
++        float cx = r.centerX(), cy = r.centerY(), h = r.width() / 2f;
++        int top = LoxyDesign.withAlpha(Color.WHITE, Math.min(1f, k * 0.95f * p.hlTop / 100f * liquid));
++        int bottom = LoxyDesign.withAlpha(Color.WHITE,
++                Math.min(1f, k * 0.75f * p.hlBottom / 100f * liquid));
++        int clear = LoxyDesign.withAlpha(Color.WHITE, 0f);
++        mStroke.setShader(new LinearGradient(cx + lx * h, cy + ly * h, cx - lx * h, cy - ly * h,
++                new int[] {top, clear, clear, bottom}, new float[] {0f, 0.38f, 0.62f, 1f},
++                Shader.TileMode.CLAMP));
++        mStroke.setStrokeWidth(band);
++        mStroke.setMaskFilter(soft > 0.6f ? new BlurMaskFilter(soft, BlurMaskFilter.Blur.NORMAL)
++                : null);
++        c.drawPath(shape, mStroke);
++        mStroke.setShader(null);
++        mStroke.setMaskFilter(null);
++    }
++
++    private void tintGlyph(Canvas c, LoxyIconAssets.Icon icon, RectF dst, int color) {
++        if (icon.hasMono) {
++            mPaint.setColorFilter(new PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN));
++            c.drawBitmap(icon.glyph, null, dst, mPaint);
++            mPaint.setColorFilter(null);
++        } else {
++            mPaint.setColor(color);
++            drawMask(c, icon.glyph, dst);
++        }
++    }
++
++    /** Draws an alpha mask (ALPHA_8 silhouette or a mono layer) in the paint colour. */
++    private void drawMask(Canvas c, Bitmap mask, RectF dst) {
++        if (mask == null) return;
++        if (mask.getConfig() == Bitmap.Config.ALPHA_8) {
++            c.drawBitmap(mask, null, dst, mPaint);
++        } else {
++            mPaint.setColorFilter(new PorterDuffColorFilter(mPaint.getColor(),
++                    PorterDuff.Mode.SRC_IN));
++            c.drawBitmap(mask, null, dst, mPaint);
++            mPaint.setColorFilter(null);
++        }
++    }
++
++    private void drawBitmap(Canvas c, Bitmap b, RectF dst, int alpha) {
++        if (b == null) return;
++        mPaint.setColorFilter(null);
++        mPaint.setShader(null);
++        mPaint.setAlpha(alpha);
++        c.drawBitmap(b, null, dst, mPaint);
++        mPaint.setAlpha(255);
++    }
++
++    private void fill(Canvas c, RectF r, int color) {
++        mPaint.setShader(null);
++        mPaint.setColorFilter(null);
++        mPaint.setColor(color);
++        c.drawRect(r, mPaint);
++    }
++
++    // ------------------------------------------------------------------ colours
++    /** "accent1_600" style Monet role or "#RRGGBB"; empty = {@code defRole}. */
++    int resolve(String value, String defRole) {
++        int v = parseRole(mContext, value);
++        return v != 0 ? v : role(defRole, 0xFF808080);
++    }
++
++    private int role(String role, int fallback) {
++        int v = parseRole(mContext, role);
++        return v != 0 ? v : fallback;
++    }
++
++    /** Resolves a stored colour role; 0 when empty or unknown. */
++    static int parseRole(Context ctx, String value) {
++        if (TextUtils.isEmpty(value)) return 0;
++        if (value.startsWith("#")) {
++            try {
++                return Color.parseColor(value) | 0xFF000000;
++            } catch (IllegalArgumentException e) {
++                return 0;
++            }
++        }
++        int id = ctx.getResources().getIdentifier("system_" + value, "color", "android");
++        if (id == 0) return 0;
++        try {
++            return ctx.getColor(id);
++        } catch (RuntimeException e) {
++            return 0;
++        }
++    }
++
++    // ------------------------------------------------------------------ shape
++    static Path shapePath(RectF r, String shape) {
++        Path p = new Path();
++        float w = r.width();
++        switch (shape) {
++            case "circle":
++                p.addOval(r, Path.Direction.CW);
++                break;
++            case "rounded":
++                p.addRoundRect(r, w * 0.2f, w * 0.2f, Path.Direction.CW);
++                break;
++            case "teardrop": {
++                float rad = w / 2f, small = w * 0.12f;
++                p.addRoundRect(r, new float[] {rad, rad, rad, rad, small, small, rad, rad},
++                        Path.Direction.CW);
++                break;
++            }
++            case "hexagon":
++                for (int i = 0; i < 6; i++) {
++                    double a = Math.toRadians(60 * i - 90);
++                    float x = r.centerX() + (float) Math.cos(a) * w * 0.52f;
++                    float y = r.centerY() + (float) Math.sin(a) * w * 0.52f;
++                    if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
++                }
++                p.close();
++                break;
++            case "pebble":
++                LoxySquircle.addRect(p, r, w / 2f, 2.6f);
++                break;
++            default:
++                LoxySquircle.addRect(p, r, w / 2f, LoxySquircle.N_ICON);
++        }
++        return p;
++    }
++
++    // ------------------------------------------------------------------ values
++    private static String overlayShape(ContentResolver cr) {
++        String raw = Settings.Secure.getString(cr,
++                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES);
++        try {
++            return TextUtils.isEmpty(raw) ? "" : new JSONObject(raw)
++                    .optString("android.theme.customization.adaptive_icon_shape", "");
++        } catch (org.json.JSONException e) {
++            return "";
++        }
++    }
++
++    private static String str(ContentResolver cr, Map<String, Object> staged, String key,
++            String def) {
++        Object v = staged.get(key);
++        if (v != null) return String.valueOf(v);
++        if (key.startsWith("loxy_v_")) return def;
++        return LoxyKeys.getString(cr, key, def);
++    }
++
++    private static int num(ContentResolver cr, Map<String, Object> staged, String key, int def) {
++        Object v = staged.get(key);
++        if (v instanceof Integer) return (Integer) v;
++        if (v instanceof Boolean) return ((Boolean) v) ? 1 : 0;
++        try {
++            return LoxyKeys.getInt(cr, key, def);
++        } catch (RuntimeException e) {
++            return def;
++        }
++    }
++
++    static float luminance(int c) {
++        return (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)) / 255f;
++    }
++}
+diff --git a/src/com/android/settings/loxy/LoxyPageFragment.java b/src/com/android/settings/loxy/LoxyPageFragment.java
+index 3c6379e..8f32def 100644
+--- a/src/com/android/settings/loxy/LoxyPageFragment.java
++++ b/src/com/android/settings/loxy/LoxyPageFragment.java
+@@ -75,8 +75,30 @@ public class LoxyPageFragment extends SettingsPreferenceFragment
+         PAGES.put("loxy_page_sound", R.xml.loxy_page_sound);
+         PAGES.put("loxy_page_keyboard", R.xml.loxy_page_keyboard);
+         PAGES.put("loxy_page_performance", R.xml.loxy_page_performance);
++        PAGES.put("loxy_page_motion_tune", R.xml.loxy_page_motion_tune);
++        PAGES.put("loxy_page_navigation", R.xml.loxy_page_navigation);
++        PAGES.put("loxy_page_multiwindow", R.xml.loxy_page_multiwindow);
++        PAGES.put("loxy_page_log", R.xml.loxy_page_log);
+     }
+ 
++    /** §1.3 glass detail keys ("Cam ayrıntılarını sıfırla" clears them). */
++    private static final String[] ICON_GLASS_KEYS = {
++        LoxyKeys.ICON_GLASS, LoxyKeys.ICON_SPECULAR, LoxyKeys.ICON_HL_TOP,
++        LoxyKeys.ICON_HL_BOTTOM, LoxyKeys.ICON_EDGE_DEF, LoxyKeys.ICON_REFRACTION,
++        LoxyKeys.ICON_REFR_HEIGHT, LoxyKeys.ICON_DISPERSION, LoxyKeys.ICON_TRANSLUCENCY,
++        LoxyKeys.ICON_FROST, LoxyKeys.ICON_SHADOW, LoxyKeys.ICON_SHADOW_AMT,
++        LoxyKeys.ICON_DEPTH, LoxyKeys.ICON_LIGHT_ANGLE, LoxyKeys.ICON_TILT,
++    };
++
++    /** §2.2 tuning keys ("İnce ayarı sıfırla" clears them). */
++    private static final String[] MOTION_TUNE_KEYS = {
++        LoxyKeys.MOTION_SPEED, LoxyKeys.MOTION_BOUNCE, LoxyKeys.MOTION_MOVE_DAMPING,
++        LoxyKeys.MOTION_MOVE_STIFFNESS, LoxyKeys.MOTION_SCALE_DAMPING,
++        LoxyKeys.MOTION_SCALE_STIFFNESS, LoxyKeys.MOTION_WALL_SCALE, LoxyKeys.MOTION_HOME_SCALE,
++        LoxyKeys.MOTION_CORNER, LoxyKeys.MOTION_ICON_BLUR, LoxyKeys.MOTION_WALL_BLUR,
++        LoxyKeys.MOTION_BLUR_LEVEL,
++    };
++
+     private LoxySecureDataStore mStore;
+ 
+     protected String defaultPage() {
+@@ -260,6 +282,15 @@ public class LoxyPageFragment extends SettingsPreferenceFragment
+                     Settings.Secure.putInt(cr, LoxyKeys.MATERIAL_PREFIX + s, LoxyMaterial.OPAQUE);
+                 }
+                 break;
++            // ---- Section resets: unset keys = the documented defaults (renderers' own)
++            case "loxy_action_icon_glass_reset":
++                mStore.discardStaged(ICON_GLASS_KEYS);
++                for (String k : ICON_GLASS_KEYS) Settings.Secure.putString(cr, k, null);
++                break;
++            case "loxy_action_motion_tune_reset":
++                mStore.discardStaged(MOTION_TUNE_KEYS);
++                for (String k : MOTION_TUNE_KEYS) Settings.Secure.putString(cr, k, null);
++                break;
+             default:
+                 return;
+         }
+diff --git a/src/com/android/settings/loxy/LoxyPresets.java b/src/com/android/settings/loxy/LoxyPresets.java
+index 8a9f140..840c678 100644
+--- a/src/com/android/settings/loxy/LoxyPresets.java
++++ b/src/com/android/settings/loxy/LoxyPresets.java
+@@ -52,7 +52,10 @@ final class LoxyPresets {
+                 if (key.equals(LoxyKeys.FIRST_BOOT_DONE) || key.equals(LoxyKeys.SOLAR_LEVEL)
+                         || key.equals(LoxyKeys.EXTRA_DARK_ACTIVE)
+                         || key.equals(LoxyKeys.QUALITY_TIER)
+-                        || key.equals(LoxyKeys.ROOT_ENABLED)) {
++                        || key.equals(LoxyKeys.ROOT_ENABLED)
++                        // Runtime flag of LoxyServices, and the user's named themes (data).
++                        || key.equals(LoxyKeys.ISLAND_VISIBLE)
++                        || key.equals(LoxyKeys.SAVED_THEMES)) {
+                     continue;
+                 }
+                 Settings.Secure.putString(cr, key, null);
+diff --git a/src/com/android/settings/loxy/LoxySecureDataStore.java b/src/com/android/settings/loxy/LoxySecureDataStore.java
+index 3e7229a..3198929 100644
+--- a/src/com/android/settings/loxy/LoxySecureDataStore.java
++++ b/src/com/android/settings/loxy/LoxySecureDataStore.java
+@@ -23,6 +23,13 @@ import org.json.JSONObject;
+  *  - loxy_v_font / loxy_v_shape -> THEME_CUSTOMIZATION_OVERLAY_PACKAGES json
+  *  - loxy_v_accent              -> loxy_accent_color (hex string <-> int)
+  *  - loxy_v_clock_face          -> lock_screen_custom_clock_face json
++ *  - loxy_v_back_left / _right  -> Secure back_gesture_inset_scale_left/right (AOSP floats,
++ *                                  slider index into config_backGestureInsetScales)
++ *  - loxy_v_force_resizable     -> Global force_resizable_activities
++ *  - loxy_v_freeform            -> Global enable_freeform_support
++ *  - loxy_v_edge_{left,right}_{up,down} -> one slot of the loxy_edge_gestures JSON
++ * Float keys (loxy_motion_*_damping, *_stiffness, *_scale) are stored as strings ("0.93")
++ * while their sliders work on ints (hundredths, see {@link #floatScale}).
+  */
+ public class LoxySecureDataStore extends PreferenceDataStore {
+     private static final String TAG = "LoxyDataStore";
+@@ -31,6 +38,68 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+     public static final String V_SHAPE = "loxy_v_shape";
+     public static final String V_ACCENT = "loxy_v_accent";
+     public static final String V_CLOCK_FACE = "loxy_v_clock_face";
++    public static final String V_BACK_LEFT = "loxy_v_back_left";
++    public static final String V_BACK_RIGHT = "loxy_v_back_right";
++    public static final String V_FORCE_RESIZABLE = "loxy_v_force_resizable";
++    public static final String V_FREEFORM = "loxy_v_freeform";
++    public static final String V_EDGE_PREFIX = "loxy_v_edge_";
++    /** Slots of loxy_edge_gestures (LoxyKeys.EDGE_GESTURES contract). */
++    public static final String[] EDGE_SLOTS = {"left_up", "left_down", "right_up", "right_down"};
++    public static final String EDGE_NONE = "none";
++
++    /** AOSP default when config_backGestureInsetScales cannot be read. */
++    private static final float[] BACK_SCALES_DEFAULT = {0.60f, 1.00f, 1.33f};
++
++    /**
++     * Float keys and the factor between the stored float and the slider's int
++     * (damping 0.93 = slider 93, stiffness 224 = slider 224).
++     */
++    public static float floatScale(String key) {
++        switch (key) {
++            case LoxyKeys.MOTION_MOVE_DAMPING:
++            case LoxyKeys.MOTION_SCALE_DAMPING:
++            case LoxyKeys.MOTION_WALL_SCALE:
++            case LoxyKeys.MOTION_HOME_SCALE:
++                return 100f;
++            case LoxyKeys.MOTION_MOVE_STIFFNESS:
++            case LoxyKeys.MOTION_SCALE_STIFFNESS:
++                return 1f;
++            default:
++                return 0f;
++        }
++    }
++
++    /** Back gesture inset scales offered by the platform (AOSP's own slider uses them too). */
++    public static float[] backScales() {
++        try {
++            android.content.res.TypedArray a = android.content.res.Resources.getSystem()
++                    .obtainTypedArray(com.android.internal.R.array.config_backGestureInsetScales);
++            float[] out = new float[a.length()];
++            for (int i = 0; i < out.length; i++) out[i] = a.getFloat(i, 1f);
++            a.recycle();
++            if (out.length > 0) return out;
++        } catch (RuntimeException e) {
++            Log.w(TAG, "config_backGestureInsetScales", e);
++        }
++        return BACK_SCALES_DEFAULT;
++    }
++
++    private static String backKey(String key) {
++        return V_BACK_LEFT.equals(key) ? Settings.Secure.BACK_GESTURE_INSET_SCALE_LEFT
++                : Settings.Secure.BACK_GESTURE_INSET_SCALE_RIGHT;
++    }
++
++    private static String globalKey(String key) {
++        return V_FORCE_RESIZABLE.equals(key)
++                ? Settings.Global.DEVELOPMENT_FORCE_RESIZABLE_ACTIVITIES
++                : Settings.Global.DEVELOPMENT_ENABLE_FREEFORM_WINDOWS_SUPPORT;
++    }
++
++    /** Formats a float for Settings.Secure; always '.' (Turkish locale writes ','). */
++    public static String formatFloat(float v, float scale) {
++        return scale >= 100f ? String.format(java.util.Locale.ROOT, "%.2f", v)
++                : String.format(java.util.Locale.ROOT, "%.0f", v);
++    }
+ 
+     private static final String CAT_FONT = "android.theme.customization.font";
+     private static final String CAT_SHAPE = "android.theme.customization.adaptive_icon_shape";
+@@ -84,6 +153,11 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+         mStaged.clear();
+     }
+ 
++    /** Drops waiting values of the given keys only (section resets). */
++    public void discardStaged(String[] keys) {
++        for (String k : keys) mStaged.remove(k);
++    }
++
+     /** Read-only view of the waiting values (the page preview draws them). */
+     public java.util.Map<String, Object> stagedValues() {
+         return java.util.Collections.unmodifiableMap(mStaged);
+@@ -109,14 +183,33 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+     }
+ 
+     private void writeBoolean(String key, boolean value) {
++        if (V_FORCE_RESIZABLE.equals(key) || V_FREEFORM.equals(key)) {
++            Settings.Global.putInt(mResolver, globalKey(key), value ? 1 : 0);
++            return;
++        }
+         Settings.Secure.putInt(mResolver, key, value ? 1 : 0);
+     }
+ 
+     private void writeInt(String key, int value) {
++        if (V_BACK_LEFT.equals(key) || V_BACK_RIGHT.equals(key)) {
++            float[] scales = backScales();
++            int i = Math.max(0, Math.min(scales.length - 1, value));
++            Settings.Secure.putFloat(mResolver, backKey(key), scales[i]);
++            return;
++        }
++        float scale = floatScale(key);
++        if (scale > 0f) {
++            Settings.Secure.putString(mResolver, key, formatFloat(value / scale, scale));
++            return;
++        }
+         Settings.Secure.putInt(mResolver, key, value);
+     }
+ 
+     private void writeString(String key, String value) {
++        if (key.startsWith(V_EDGE_PREFIX)) {
++            putEdgeGesture(key.substring(V_EDGE_PREFIX.length()), value);
++            return;
++        }
+         switch (key) {
+             case V_FONT:
+                 putOverlayCategory(CAT_FONT, value);
+@@ -178,18 +271,49 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+     @Override
+     public boolean getBoolean(String key, boolean defValue) {
+         if (mStaged.get(key) instanceof Boolean) return (Boolean) mStaged.get(key);
++        if (V_FORCE_RESIZABLE.equals(key) || V_FREEFORM.equals(key)) {
++            return Settings.Global.getInt(mResolver, globalKey(key), defValue ? 1 : 0) != 0;
++        }
+         return Settings.Secure.getInt(mResolver, key, defValue ? 1 : 0) != 0;
+     }
+ 
+     @Override
+     public int getInt(String key, int defValue) {
+         if (mStaged.get(key) instanceof Integer) return (Integer) mStaged.get(key);
++        if (V_BACK_LEFT.equals(key) || V_BACK_RIGHT.equals(key)) {
++            float now = Settings.Secure.getFloat(mResolver, backKey(key), 1.0f);
++            float[] scales = backScales();
++            int best = Math.max(0, Math.min(scales.length - 1, defValue));
++            float bestD = Float.MAX_VALUE;
++            for (int i = 0; i < scales.length; i++) {
++                float d = Math.abs(scales[i] - now);
++                if (d < bestD) {
++                    bestD = d;
++                    best = i;
++                }
++            }
++            return best;
++        }
++        float scale = floatScale(key);
++        if (scale > 0f) {
++            String raw = Settings.Secure.getString(mResolver, key);
++            if (raw == null || raw.isEmpty()) return defValue;
++            try {
++                return Math.round(Float.parseFloat(raw.trim().replace(',', '.')) * scale);
++            } catch (NumberFormatException e) {
++                return defValue;
++            }
++        }
+         return Settings.Secure.getInt(mResolver, key, defValue);
+     }
+ 
+     @Override
+     public String getString(String key, String defValue) {
+         if (mStaged.get(key) instanceof String) return (String) mStaged.get(key);
++        if (key.startsWith(V_EDGE_PREFIX)) {
++            return edgeGestures(mResolver).optString(key.substring(V_EDGE_PREFIX.length()),
++                    defValue != null ? defValue : EDGE_NONE);
++        }
+         switch (key) {
+             case V_FONT:
+                 return getOverlayCategory(CAT_FONT, defValue);
+@@ -309,4 +433,32 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+         String v = Settings.Secure.getString(mResolver, LoxyKeys.CLOCK_STYLE);
+         return v == null ? defValue : v;
+     }
++
++    // ---------------------------------------------------------------- edge gestures
++    /** The loxy_edge_gestures JSON ({slot: action}); a missing slot means off. */
++    public static JSONObject edgeGestures(ContentResolver cr) {
++        String raw = Settings.Secure.getString(cr, LoxyKeys.EDGE_GESTURES);
++        try {
++            return (raw == null || raw.isEmpty()) ? new JSONObject() : new JSONObject(raw);
++        } catch (JSONException e) {
++            return new JSONObject();
++        }
++    }
++
++    private void putEdgeGesture(String slot, String action) {
++        JSONObject json = edgeGestures(mResolver);
++        try {
++            if (action == null || action.isEmpty() || EDGE_NONE.equals(action)) {
++                json.remove(slot);
++            } else {
++                json.put(slot, action);
++            }
++        } catch (JSONException e) {
++            Log.w(TAG, "edge gestures json", e);
++            return;
++        }
++        // Empty object = every edge off; LoxyServices treats a missing value the same way.
++        Settings.Secure.putString(mResolver, LoxyKeys.EDGE_GESTURES,
++                json.length() == 0 ? null : json.toString());
++    }
+ }
+diff --git a/src/com/android/settings/loxy/ltd/LoxySliderPreference.java b/src/com/android/settings/loxy/ltd/LoxySliderPreference.java
+index 1630dd7..0c355c4 100644
+--- a/src/com/android/settings/loxy/ltd/LoxySliderPreference.java
++++ b/src/com/android/settings/loxy/ltd/LoxySliderPreference.java
+@@ -27,6 +27,11 @@ public class LoxySliderPreference extends SliderPreference {
+         super(context, attrs, defStyleAttr);
+         mSpring = new LoxyComponentStyle.SliderTouchSpring(context);
+         setExtraTouchListener(mSpring);
++        // Float keys run on hundredths: show "0,93" instead of "93" in the value label.
++        String key = getKey();
++        if (key != null && com.android.settings.loxy.LoxySecureDataStore.floatScale(key) >= 100f) {
++            setLabelFormater(v -> String.format(java.util.Locale.getDefault(), "%.2f", v / 100f));
++        }
+     }
+ 
+     public LoxySliderPreference(@NonNull Context context, @Nullable AttributeSet attrs) {
+-- 
+2.43.0
+

@@ -1,0 +1,72 @@
+From c78b7868fdbd355b600f1c22e1be7e24cef4ef35 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 21:34:18 +0300
+Subject: [PATCH] =?UTF-8?q?Chrome=20(arm64)=20ve=20Trichrome=20k=C3=BCt?=
+ =?UTF-8?q?=C3=BCphanesi=20=C3=B6n=20derlenmi=C5=9F=20uygulama=20olarak?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı 11 Kasım: Chrome eklensin. Android 17 arm64 Google Play imajının /product'ından
+(stub + .apk.gz açılarak) Chrome 145 ve aynı sürüm Trichrome statik kütüphanesi;
+begonia ürünü içerir (YouTube gibi).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ Android.bp                  | 25 +++++++++++++++++++++++++
+ prebuilt/google/README.loxy |  6 ++++++
+ 2 files changed, 31 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index bb0cbed..fbbc90d 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -622,6 +622,31 @@ android_app_import {
+     },
+ }
+ 
++android_app_import {
++    name: "GoogleTrichromeLibrary",
++    apk: "prebuilt/google/arm64/TrichromeLibrary.apk",
++    presigned: true,
++    preprocessed: true,
++    product_specific: true,
++    enforce_uses_libs: false,
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
++android_app_import {
++    name: "GoogleChrome",
++    apk: "prebuilt/google/arm64/Chrome.apk",
++    presigned: true,
++    preprocessed: true,
++    product_specific: true,
++    enforce_uses_libs: false,
++    required: ["GoogleTrichromeLibrary"],
++    dex_preopt: {
++        enabled: false,
++    },
++}
++
+ android_app_import {
+     name: "GoogleYouTube",
+     apk: "prebuilt/google/arm64/YouTube.apk",
+diff --git a/prebuilt/google/README.loxy b/prebuilt/google/README.loxy
+index 0b097c5..7f4eb6c 100644
+--- a/prebuilt/google/README.loxy
++++ b/prebuilt/google/README.loxy
+@@ -24,3 +24,9 @@ arm64 builds (begonia, 10 Nov 2026): prebuilt/google/arm64/, from /product of
+   GoogleClock.apk      priv-app/PrebuiltDeskClockGoogle c8e974979f3709dce6bddc3db10f696be06068e7
+   YouTube.apk          app/YouTube                      f36088d4323306b2a28747dedec452affd558e31
+ The arm64 APKs are not in git (about 660 MB, .gitignore); they live in ~/aosp/vendor/loxy only.
++
++Chrome (11 Nov 2026, user: "Chrome ekle"), from /product of the same arm64-v8a-37.0_r08 image,
++decompressed from the stub + .apk.gz pair (not in git, like the other arm64 APKs):
++  Chrome.apk           app/Chrome/Chrome.apk.gz                     1b26edd65d902e8515444047b9c7239a762ffec5
++  TrichromeLibrary.apk app/TrichromeLibrary/TrichromeLibrary.apk.gz 3b66038f27dd866d003bed7e472de222d59f4028
++  com.android.chrome / com.google.android.trichromelibrary 145.0.7632.218, versionCode 763221832.
+-- 
+2.43.0
+

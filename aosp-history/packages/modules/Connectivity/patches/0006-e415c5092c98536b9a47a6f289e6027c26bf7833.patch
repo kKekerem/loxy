@@ -1,0 +1,27 @@
+From e415c5092c98536b9a47a6f289e6027c26bf7833 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 29 Oct 2026 19:50:57 +0300
+Subject: [PATCH] bpf: pass the raw fd when filling legacy array maps
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ifb306ec7c7a94055c18e627b6a6b5f83df28d059
+---
+ bpf/loader/NetBpfLoad.cpp | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/bpf/loader/NetBpfLoad.cpp b/bpf/loader/NetBpfLoad.cpp
+index 6c61346..920a35d 100644
+--- a/bpf/loader/NetBpfLoad.cpp
++++ b/bpf/loader/NetBpfLoad.cpp
+@@ -911,7 +911,7 @@ static int createMaps(const ElfObject& elfObj, const span<const struct bpf_map_d
+         // We assume failure is due to pinned map mismatch, hence the 'NOT UNIQUE' return code.
+         if (!mapMatchesExpectations(fd, md[i], type)) return -ENOTUNIQ;
+ 
+-        fillLegacyArrayMap(fd, md[i]);
++        fillLegacyArrayMap(fd.get(), md[i]);
+         ret = pinMap(fd, md[i]);
+         if (ret) return ret;
+ 
+-- 
+2.43.0
+

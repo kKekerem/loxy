@@ -1,0 +1,46 @@
+From ba9ae4ba85bb70cadb3588da958941c949bd2a36 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 12:29:04 +0300
+Subject: [PATCH] =?UTF-8?q?Duvar=20ka=C4=9F=C4=B1d=C4=B1=20kendi=20s=C3=BC?=
+ =?UTF-8?q?recinde:=20panel=20animasyonunu=20bekletmesin?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 75. ImageWallpaper SystemUI sürecinde çalışıyor ve
+SystemUI'nin tek RenderThread'ini paylaşıyordu. Hava efekti ve eğimle sürekli çizerken her
+karesi RenderThread'de tampon bekliyor, panelin karelerini geciktiriyordu. 13. derlemede
+kilit ekranında panel: animasyon açıkken 207 "yavaş UI iş parçacığı" karesi, %90'lık dilim
+73 ms; animasyon kapalıyken 25 kare, 38 ms. Uzaklaştırmada duraklatma kilit ekranında
+tetiklenmiyor (onZoomChanged gelmiyor). Servis :wallpaper alt sürecine taşındı (SystemUI
+alt süreçleri Dagger grafını kurar, başlatıcıları çalıştırmaz; UserTracker sağlayıcıda
+başlatılıyor).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I666f5ef60fd5163e0c40e8f258bda3df2bfa451e
+---
+ packages/SystemUI/AndroidManifest.xml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/packages/SystemUI/AndroidManifest.xml b/packages/SystemUI/AndroidManifest.xml
+index 90463505c..c2e23fa06 100644
+--- a/packages/SystemUI/AndroidManifest.xml
++++ b/packages/SystemUI/AndroidManifest.xml
+@@ -607,9 +607,14 @@
+             </intent-filter>
+         </receiver>
+ 
++        <!-- Loxy (12 Nov): the wallpaper runs in its own process. With the Loxy weather and
++             tilt it draws continuously; in SystemUI's process it shared the one RenderThread
++             and every wallpaper frame's buffer wait delayed the shade (shade "slow UI thread"
++             frames 207 with the animation, 25 without; perfetto shade_b13). -->
+         <service android:name=".wallpapers.ImageWallpaper"
+                 android:singleUser="true"
+                 android:permission="android.permission.BIND_WALLPAPER"
++                android:process=":wallpaper"
+                 android:exported="true" />
+ 
+         <service android:name=".wallpapers.GradientColorWallpaper"
+-- 
+2.43.0
+

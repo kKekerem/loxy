@@ -1,0 +1,43 @@
+From 99079ad80ba48b374f7c40ef6f4f96b09b0aa5dd Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 21:04:13 +0300
+Subject: [PATCH] Launcher3: no drawer button by default, like One UI
+
+The user wants the One UI home from their reference photo: four dock
+apps, no dock background, drawer opened by swiping up. The button stays
+available in Loxy UI.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I7642143339c745dc739833c1a0d55a21652b8f86
+---
+ src/com/android/launcher3/loxy/LoxyLauncherSettings.java | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+index 8dc35a5..45b6d02 100644
+--- a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
++++ b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+@@ -177,9 +177,9 @@ public final class LoxyLauncherSettings {
+     private volatile String mIconPack = LoxySystemIcons.PACK_ID;
+     private volatile String mUnlockAnim = UNLOCK_ZOOM;
+     private volatile String mFpAnim = FP_PRESSURE_RIPPLE;
+-    // User decision 22 Oct (One UI home): no dock background by default; drawer button on.
++    // User decision 22 Oct (One UI home photo): no dock background, no drawer button by default.
+     private volatile String mDockStyle = DOCK_NONE;
+-    private volatile boolean mDrawerButton = true;
++    private volatile boolean mDrawerButton = false;
+     private volatile String mDrawerLayout = DRAWER_VERTICAL;
+     private volatile boolean mIconAnim = true;
+     private volatile String mRecentsStyle = RECENTS_STACK;
+@@ -278,7 +278,7 @@ public final class LoxyLauncherSettings {
+                             DOCK_NONE, DOCK_FLOAT, DOCK_EDGE, DOCK_NONE);
+                     break;
+                 case LoxyKeys.DRAWER_BUTTON:
+-                    mDrawerButton = LoxyKeys.getBool(mResolver, key, true);
++                    mDrawerButton = LoxyKeys.getBool(mResolver, key, false);
+                     break;
+                 case LoxyKeys.DRAWER_LAYOUT:
+                     mDrawerLayout = oneOf(LoxyKeys.getString(mResolver, key, DRAWER_VERTICAL),
+-- 
+2.43.0
+

@@ -1,0 +1,1106 @@
+From f780fc309ebbdcc66cbc0fee7099c5979f20031c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 18:09:51 +0300
+Subject: [PATCH] =?UTF-8?q?Ayarlar:=20men=C3=BC=20kopyalar=C4=B1=20kald?=
+ =?UTF-8?q?=C4=B1r=C4=B1ld=C4=B1,=20Loxy=20sayfalar=C4=B1=20Android=20sayf?=
+ =?UTF-8?q?alar=C4=B1nda,=20Uygula=20modu=20yok?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı 11 Kasım: aynı menü iki kez olmayacak (Güvenlik biri Loxy biri sistem), Loxy
+ayarları sistemin menülerine eklenecek, bir ayar tek yerde.
+- Loxy UI'den kaldırıldı: Güvenlik, Ses ve dokunma, Ekran ve yazı, Bildirimler, Gezinme,
+  Kilit ekranı, AOD. Her biri Android'in sayfasında tek giriş (gen_loxy_settings_xml.py
+  AOSP_ENTRIES, loxy:begin/end işaretleri): Bildirimler, Ses ve titreşim, Klavye, Ekran,
+  Hareketler, Ekran > Kilit ekranı; Loxy güvenlik sayfası yalnız Güvenlik > Cihaz kilidi
+  > "Yüz tanıma ve kilit açma efektleri" girişinden.
+- Loxy güvenlik sayfasında ekran kilidi / parmak izi / donanım yüz satırları yok (sistemde var).
+- 7 kopya ayar tek sayfada: kilit açma, açılma efekti, parmak izi ve yüz animasyonları
+  Güvenlik'te; ilk açılış akışı Açılış'ta; cam bulanıklığı ve tonu Malzemeler'de.
+- "Uygula" bekletme modu kaldırıldı: her ayar anında yazılır.
+- İkonlar sayfasında İkon Stüdyosu girişi; "Kenar" rengi "Üçüncü renk".
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ice8195025618ffce1edbb1d1920ee35e365dc08d
+---
+ res/values/loxy_strings.xml                   | 72 ++++++++-----------
+ res/xml/configure_notification_settings.xml   | 10 +++
+ res/xml/display_settings.xml                  | 10 +++
+ res/xml/gestures.xml                          | 10 +++
+ res/xml/keyboard_settings.xml                 | 10 +++
+ res/xml/loxy_cat_look.xml                     |  8 ---
+ res/xml/loxy_cat_panels.xml                   |  8 ---
+ res/xml/loxy_cat_screens.xml                  | 16 -----
+ res/xml/loxy_cat_sound.xml                    | 32 ---------
+ res/xml/loxy_cat_system.xml                   | 15 ----
+ res/xml/loxy_page_aod.xml                     | 10 ---
+ res/xml/loxy_page_appearance.xml              | 10 ---
+ res/xml/loxy_page_boot.xml                    | 10 ---
+ res/xml/loxy_page_display.xml                 | 10 ---
+ res/xml/loxy_page_home.xml                    | 10 ---
+ res/xml/loxy_page_icons.xml                   | 24 ++++---
+ res/xml/loxy_page_island.xml                  | 10 ---
+ res/xml/loxy_page_keyboard.xml                | 10 ---
+ res/xml/loxy_page_lockscreen.xml              | 50 -------------
+ res/xml/loxy_page_log.xml                     | 10 ---
+ res/xml/loxy_page_materials.xml               | 10 ---
+ res/xml/loxy_page_motion.xml                  | 38 ----------
+ res/xml/loxy_page_motion_tune.xml             | 10 ---
+ res/xml/loxy_page_multiwindow.xml             | 10 ---
+ res/xml/loxy_page_navigation.xml              | 10 ---
+ res/xml/loxy_page_notifications.xml           | 10 ---
+ res/xml/loxy_page_performance.xml             | 31 --------
+ res/xml/loxy_page_sound.xml                   | 10 ---
+ res/xml/loxy_page_statusbar.xml               | 10 ---
+ res/xml/loxy_page_volume_power.xml            | 10 ---
+ res/xml/loxy_page_wallpaper.xml               | 10 ---
+ res/xml/loxy_ui_main.xml                      | 16 -----
+ res/xml/security_lockscreen_settings.xml      | 18 +++++
+ res/xml/sound_settings.xml                    | 10 +++
+ .../settings/loxy/LoxySecureDataStore.java    |  5 +-
+ .../settings/loxy/LoxySecurityFragment.java   | 28 ++------
+ 36 files changed, 117 insertions(+), 464 deletions(-)
+ delete mode 100644 res/xml/loxy_cat_sound.xml
+
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index f0cc393..3a1c001 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -3,8 +3,8 @@
+ <resources>
+     <string name="menu_key_loxy" translatable="false">top_level_loxy</string>
+     <string name="loxy_settings_title">Loxy UI</string>
+-    <string name="loxy_face2d_unlock_title">Yüz tanıma</string>
+-    <string name="loxy_face2d_unlock_summary">Kamerayla yüz kilidi açma</string>
++    <string name="loxy_face2d_unlock_title">Yüz tanıma ve kilit açma efektleri</string>
++    <string name="loxy_face2d_unlock_summary">Kamerayla yüz kilidi, kilit açma ve parmak izi animasyonları</string>
+     <string name="loxy_settings_summary">Tema, cam, kilit ekranı, ana ekran, animasyonlar</string>
+     <string name="loxy_preset_applied">Uygulandı</string>
+     <string name="loxy_apply_nothing">Uygulanacak değişiklik yok</string>
+@@ -74,33 +74,23 @@
+     <string name="loxy_battery_pct_text">Sadece metin stili her zaman yüzdeyi gösterir</string>
+     <string name="loxy_bootanim_preview_unreadable">Açılış animasyonu dosyası okunamadı</string>
+     <string name="lxs_lx_c_look_t">Görünüm</string>
+-    <string name="lxs_lx_c_look_s">Tema, renk, bileşenler, yazı, ölçek, malzemeler</string>
+-    <string name="lxs_lx_c_screens_t">Ekranlar</string>
+-    <string name="lxs_lx_c_screens_s">Kilit ekranı, AOD, ana ekran, ikonlar, duvar kağıdı</string>
+-    <string name="lxs_lx_c_security_t">Güvenlik</string>
+-    <string name="lxs_lx_c_security_s">Ekran kilidi, parmak izi, yüz tanıma, kilit açma animasyonları</string>
+-    <string name="lxs_lx_c_panels_t">Bildirimler ve paneller</string>
+-    <string name="lxs_lx_c_panels_s">Bildirim, hızlı ayarlar, durum çubuğu, kapsül</string>
++    <string name="lxs_lx_c_look_s">Tema, renk, malzemeler</string>
++    <string name="lxs_lx_c_screens_t">Ana ekran ve ikonlar</string>
++    <string name="lxs_lx_c_screens_s">Ana ekran, ikonlar, İkon Stüdyosu, duvar kağıdı</string>
++    <string name="lxs_lx_c_panels_t">Paneller ve kapsül</string>
++    <string name="lxs_lx_c_panels_s">Durum çubuğu, hızlı ayarlar, dinamik ada</string>
+     <string name="lxs_lx_c_motion_t">Hareket</string>
+     <string name="lxs_lx_c_motion_s">Animasyonlar, açılış ve kapanış, şarj, parmak izi</string>
+-    <string name="lxs_lx_c_sound_t">Ses ve dokunma</string>
+-    <string name="lxs_lx_c_sound_s">Ses teması, titreşim, klavye</string>
+     <string name="lxs_lx_c_system_t">Sistem</string>
+-    <string name="lxs_lx_c_system_s">Gezinme, çoklu pencere, günlük, ayarlar düzeni, performans</string>
++    <string name="lxs_lx_c_system_s">Çoklu pencere, günlük, ayarlar düzeni, performans</string>
+     <string name="lxs_cat_main">Kategoriler</string>
+     <string name="lxs_lx_p_appearance_t">Tema ve renk</string>
+     <string name="lxs_lx_p_appearance_s">Güneşe göre tema, ekstra koyu, vurgu rengi, ikon rengi</string>
+-    <string name="lxs_lx_p_display_t">Ekran ve yazı</string>
+-    <string name="lxs_lx_p_display_s">Arayüz ölçeği, yazı tipi, yazı boyutu, çözünürlük</string>
+     <string name="lxs_lx_p_materials_t">Malzemeler ve cam yoğunluğu</string>
+     <string name="lxs_lx_p_materials_s">Her parça için opak, yarı saydam, şeffaf veya sıvı cam</string>
+     <string name="lxs_lx_saved_themes_t">Temalarım</string>
+     <string name="lxs_lx_saved_themes_s">Şu anki görünümü bir adla kaydet, sonra geri yükle</string>
+     <string name="lxs_cat_look">Görünüm</string>
+-    <string name="lxs_lx_p_lock_t">Kilit ekranı ve saat</string>
+-    <string name="lxs_lx_p_lock_s">Saat stilleri, cam saat, konum, bildirim görünümü</string>
+-    <string name="lxs_lx_p_aod_t">Her zaman açık ekran</string>
+-    <string name="lxs_lx_p_aod_s">Kapalı ekran saat stilleri ve LED matris</string>
+     <string name="lxs_lx_p_home_t">Ana ekran</string>
+     <string name="lxs_lx_p_home_s">Izgara, dock, uygulamalar menüsü, gizli uygulamalar</string>
+     <string name="lxs_lx_p_icons_t">İkonlar</string>
+@@ -108,8 +98,6 @@
+     <string name="lxs_lx_p_wall_t">Duvar kağıtları</string>
+     <string name="lxs_lx_p_wall_s">Loxy arşivi, video, hareketli, yağmur/kar/sis</string>
+     <string name="lxs_cat_screens">Ekranlar</string>
+-    <string name="lxs_lx_p_notif_t">Bildirimler</string>
+-    <string name="lxs_lx_p_notif_s">Geliş animasyonu, kart stili, geçmiş, filtreler, kenar ışığı</string>
+     <string name="lxs_lx_p_sb_t">Durum çubuğu ve hızlı ayarlar</string>
+     <string name="lxs_lx_p_sb_s">Pil stili, saat konumu, simgeleri gizleme, panel düzeni</string>
+     <string name="lxs_lx_p_island_t">Canlı kapsül</string>
+@@ -122,13 +110,6 @@
+     <string name="lxs_lx_p_boot_t">Açılış ve kapanış</string>
+     <string name="lxs_lx_p_boot_s">Açılış animasyonu, önizleme, video, \"powered by android\" süresi</string>
+     <string name="lxs_cat_motion">Hareket</string>
+-    <string name="lxs_lx_p_sound_t">Ses teması ve titreşim</string>
+-    <string name="lxs_lx_p_sound_s">Zil, bildirim, alarm ve sistem sesleri; titreşim profili</string>
+-    <string name="lxs_lx_p_keyboard_t">Klavye</string>
+-    <string name="lxs_lx_p_keyboard_s">Klavye teması, tuş animasyonu, hareketli emoji</string>
+-    <string name="lxs_cat_sound">Ses ve dokunma</string>
+-    <string name="lxs_lx_p_nav_t">Gezinme ve kenar hareketleri</string>
+-    <string name="lxs_lx_p_nav_s">Geri hareketi hassasiyeti, kenardan kaydırma eylemleri</string>
+     <string name="lxs_lx_p_mw_t">Çoklu pencere</string>
+     <string name="lxs_lx_p_mw_s">Her uygulamada bölünmüş ekran, serbest pencereler</string>
+     <string name="lxs_lx_p_log_t">Günlük ve geçmiş</string>
+@@ -139,7 +120,6 @@
+     <string name="lxs_lx_p_perf_s">Uyarlanabilir kalite, cam bulanıklığı</string>
+     <string name="lxs_lx_p_volpow_t">Ses paneli ve güç menüsü</string>
+     <string name="lxs_lx_p_volpow_s">Konum, kapatma menüsü stili</string>
+-    <string name="lxs_loxy_apply_mode_t">Ayarları uygula</string>
+     <string name="lxs_cat_system">Sistem</string>
+     <string name="lxs_loxy_action_reset_all_t">Loxy varsayılanlarına dön</string>
+     <string name="lxs_loxy_action_reset_all_s">Tüm Loxy UI ayarlarını varsayılana döndürür</string>
+@@ -206,12 +186,6 @@
+     <string name="lxs_cat_widgets">Widget\'lar, AOD ve kısayollar</string>
+     <string name="lxs_loxy_lock_notif_mode_t">Kilit ekranında bildirim görünümü</string>
+     <string name="lxs_cat_notif">Bildirimler</string>
+-    <string name="lxs_loxy_unlock_anim_t">Kilit açma animasyonu</string>
+-    <string name="lxs_loxy_unlock_effect_t">Kilit ekranı açılma efekti</string>
+-    <string name="lxs_loxy_fp_anim_t">Parmak izi animasyonu</string>
+-    <string name="lxs_loxy_face_anim_t">Yüz tanıma animasyonu</string>
+-    <string name="lxs_loxy_boot_flow_t">İlk kilit açılışında</string>
+-    <string name="lxs_cat_unlock">Kilit açma</string>
+     <string name="lxs_loxy_action_screen_off_t_2">Ekranı kapat ve AOD\'u gör</string>
+     <string name="lxs_loxy_action_screen_off_s_2">Ekran gerçekten kapanır ve seçili AOD görünür; güç tuşuyla geri açılır</string>
+     <string name="lxs_loxy_aod_style_t">Stil</string>
+@@ -247,14 +221,17 @@
+     <string name="lxs_lx_hidden_apps_t">Gizli uygulamalar</string>
+     <string name="lxs_lx_hidden_apps_s">Uygulamalar menüsünden gizle</string>
+     <string name="lxs_cat_drawer">Uygulamalar menüsü</string>
++    <string name="lxs_lx_icon_studio_t">İkon Stüdyosu</string>
++    <string name="lxs_lx_icon_studio_s">Kendi uygulamalarınla canlı önizleme, uygulama başına renk</string>
++    <string name="lxs_cat_studio">İkon Stüdyosu</string>
+     <string name="lxs_loxy_icon_mode_t">Simge görünümü</string>
+     <string name="lxs_cat_mode">Görünüm modu</string>
+     <string name="lxs_loxy_icon_color_bg_t">Zemin</string>
+     <string name="lxs_loxy_icon_color_bg_s">Özel renk ya da duvar kağıdından</string>
+     <string name="lxs_loxy_icon_color_glyph_t">Glif</string>
+     <string name="lxs_loxy_icon_color_glyph_s">Simgedeki çizimin rengi</string>
+-    <string name="lxs_loxy_icon_color_detail_t">Kenar</string>
+-    <string name="lxs_loxy_icon_color_detail_s">Üç renkte kenar rengi</string>
++    <string name="lxs_loxy_icon_color_detail_t">Üçüncü renk</string>
++    <string name="lxs_loxy_icon_color_detail_s">Üç renkte simgenin ikinci tonu</string>
+     <string name="lxs_cat_roles">Renkler (iki renk, üç renk, tek renk, Pixel)</string>
+     <string name="lxs_loxy_v_shape_t">İkon şekli</string>
+     <string name="lxs_loxy_icon_anim_t">Hareketli simgeler</string>
+@@ -380,9 +357,6 @@
+     <string name="lxs_cat_app">Uygulamalar</string>
+     <string name="lxs_loxy_screen_off_anim_t">Ekran kapanma</string>
+     <string name="lxs_loxy_screen_on_anim_t">Ekran açılma</string>
+-    <string name="lxs_loxy_unlock_anim_t_2">Kilit açma</string>
+-    <string name="lxs_loxy_fp_anim_t_2">Parmak izi</string>
+-    <string name="lxs_loxy_face_anim_t_2">Yüz tanıma</string>
+     <string name="lxs_cat_screen">Ekran ve kilit</string>
+     <string name="lxs_loxy_button_anim_t">Güç ve ses düğmesi efekti</string>
+     <string name="lxs_cat_buttons">Fiziksel düğmeler</string>
+@@ -440,6 +414,7 @@
+     <string name="lxs_loxy_action_bootanim_reset_s">Varsayılan açılış animasyonu</string>
+     <string name="lxs_loxy_pba_ms_t">\"powered by android\" süresi (ms)</string>
+     <string name="lxs_cat_boot">Açılış animasyonu</string>
++    <string name="lxs_loxy_boot_flow_t">İlk kilit açılışında</string>
+     <string name="lxs_cat_flow">Başlatma sırası</string>
+     <string name="lxs_loxy_power_anim_t">Güç menüsünden geçiş</string>
+     <string name="lxs_cat_power_2">Kapatma ve yeniden başlatma</string>
+@@ -484,18 +459,13 @@
+     <string name="lxs_cat_kb_text">Yazım</string>
+     <string name="lxs_loxy_quality_mode_t">Kalite modu</string>
+     <string name="lxs_cat_q">Görsel kalite</string>
+-    <string name="lxs_cat_glass_3">Cam</string>
+     <string name="lxs_page_loxy_ui_main">Loxy UI</string>
+     <string name="lxs_page_loxy_cat_look">Görünüm</string>
+     <string name="lxs_page_loxy_cat_screens">Ekranlar</string>
+     <string name="lxs_page_loxy_cat_panels">Bildirimler ve paneller</string>
+     <string name="lxs_page_loxy_cat_motion">Hareket</string>
+-    <string name="lxs_page_loxy_cat_sound">Ses ve dokunma</string>
+     <string name="lxs_page_loxy_cat_system">Sistem</string>
+     <string name="lxs_page_loxy_page_appearance">Tema ve renk</string>
+-    <string name="lxs_loxy_action_apply_t">Uygula</string>
+-    <string name="lxs_loxy_action_apply_s">Bu sayfadaki değişiklikleri kaydeder</string>
+-    <string name="lxs_cat_apply">Değişiklikler</string>
+     <string name="lxs_page_loxy_page_materials">Malzemeler</string>
+     <string name="lxs_page_loxy_page_display">Ekran ve ölçek</string>
+     <string name="lxs_page_loxy_page_lockscreen">Kilit ekranı ve saat</string>
+@@ -516,4 +486,18 @@
+     <string name="lxs_page_loxy_page_sound">Ses teması ve titreşim</string>
+     <string name="lxs_page_loxy_page_keyboard">Klavye</string>
+     <string name="lxs_page_loxy_page_performance">Performans</string>
++    <string name="lxs_lx_aosp_notif_t">Loxy bildirim görünümü</string>
++    <string name="lxs_lx_aosp_notif_s">Geliş animasyonu, kart stili, geçmiş, filtreler, kenar ışığı</string>
++    <string name="lxs_lx_aosp_sound_t">Ses teması ve titreşim profili</string>
++    <string name="lxs_lx_aosp_sound_s">Zil, bildirim, alarm ve sistem sesleri; titreşim</string>
++    <string name="lxs_lx_aosp_kb_t">Loxy klavye görünümü</string>
++    <string name="lxs_lx_aosp_kb_s">Tema, tuş düzeni, tuşa basma efekti, hareketli emoji</string>
++    <string name="lxs_lx_aosp_display_t">Arayüz ölçeği ve yazı tipi</string>
++    <string name="lxs_lx_aosp_display_s">Loxy ölçeği, çözünürlük, yazı tipi</string>
++    <string name="lxs_lx_aosp_nav_t">Kenar hareketleri</string>
++    <string name="lxs_lx_aosp_nav_s">Geri hareketi hassasiyeti, kenardan kaydırma eylemleri</string>
++    <string name="lxs_lx_aosp_lock_t">Saat ve kilit ekranı görünümü</string>
++    <string name="lxs_lx_aosp_lock_s">Saat stili, cam saat, widget\'lar, kısayollar</string>
++    <string name="lxs_lx_aosp_aod_t">Her zaman açık ekran stili</string>
++    <string name="lxs_lx_aosp_aod_s">AOD saat stilleri ve LED matris</string>
+ </resources>
+diff --git a/res/xml/configure_notification_settings.xml b/res/xml/configure_notification_settings.xml
+index c67ff33..27b8c24 100644
+--- a/res/xml/configure_notification_settings.xml
++++ b/res/xml/configure_notification_settings.xml
+@@ -253,4 +253,14 @@
+             settings:controller="com.android.settings.notification.NotificationAssistantPreferenceController"/>
+ 
+     </PreferenceCategory>
++    <!-- loxy:begin (gen_loxy_settings_xml.py) -->
++        <Preference
++            android:key="lx_aosp_notif"
++            android:title="@string/lxs_lx_aosp_notif_t"
++            android:summary="@string/lxs_lx_aosp_notif_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_notifications" />
++        </Preference>
++    <!-- loxy:end -->
+ </PreferenceScreen>
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 8926667..15049fa 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -241,4 +241,14 @@
+             android:title="@string/display_vr_pref_title"
+             android:fragment="com.android.settings.display.VrDisplayPreferencePicker"/>
+     </PreferenceCategory>
++    <!-- loxy:begin (gen_loxy_settings_xml.py) -->
++        <Preference
++            android:key="lx_aosp_display"
++            android:title="@string/lxs_lx_aosp_display_t"
++            android:summary="@string/lxs_lx_aosp_display_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_display" />
++        </Preference>
++    <!-- loxy:end -->
+ </PreferenceScreen>
+diff --git a/res/xml/gestures.xml b/res/xml/gestures.xml
+index 2b18c0c..4afa194 100644
+--- a/res/xml/gestures.xml
++++ b/res/xml/gestures.xml
+@@ -87,4 +87,14 @@
+         android:title="@string/gesture_prevent_ringing_screen_title"
+         android:fragment="com.android.settings.gestures.PreventRingingGestureSettings"
+         settings:controller="com.android.settings.gestures.PreventRingingParentPreferenceController" />
++    <!-- loxy:begin (gen_loxy_settings_xml.py) -->
++        <Preference
++            android:key="lx_aosp_nav"
++            android:title="@string/lxs_lx_aosp_nav_t"
++            android:summary="@string/lxs_lx_aosp_nav_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_navigation" />
++        </Preference>
++    <!-- loxy:end -->
+ </PreferenceScreen>
+diff --git a/res/xml/keyboard_settings.xml b/res/xml/keyboard_settings.xml
+index fedd234..b4cea7c 100644
+--- a/res/xml/keyboard_settings.xml
++++ b/res/xml/keyboard_settings.xml
+@@ -85,4 +85,14 @@
+             settings:forWork="true"
+             settings:controller="com.android.settings.inputmethod.SpellCheckerForWorkPreferenceController" />
+     </com.android.settings.widget.WorkOnlyCategory>
++    <!-- loxy:begin (gen_loxy_settings_xml.py) -->
++        <Preference
++            android:key="lx_aosp_kb"
++            android:title="@string/lxs_lx_aosp_kb_t"
++            android:summary="@string/lxs_lx_aosp_kb_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_keyboard" />
++        </Preference>
++    <!-- loxy:end -->
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_cat_look.xml b/res/xml/loxy_cat_look.xml
+index 6441903..512c718 100644
+--- a/res/xml/loxy_cat_look.xml
++++ b/res/xml/loxy_cat_look.xml
+@@ -20,14 +20,6 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_page_appearance" />
+         </Preference>
+-        <Preference
+-            android:key="lx_p_display"
+-            android:title="@string/lxs_lx_p_display_t"
+-            android:summary="@string/lxs_lx_p_display_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_display" />
+-        </Preference>
+         <Preference
+             android:key="lx_p_materials"
+             android:title="@string/lxs_lx_p_materials_t"
+diff --git a/res/xml/loxy_cat_panels.xml b/res/xml/loxy_cat_panels.xml
+index 3d0d2e9..54d130d 100644
+--- a/res/xml/loxy_cat_panels.xml
++++ b/res/xml/loxy_cat_panels.xml
+@@ -12,14 +12,6 @@
+     <PreferenceCategory
+         android:key="lxcat_panels"
+         android:title="@string/lxs_cat_panels">
+-        <Preference
+-            android:key="lx_p_notif"
+-            android:title="@string/lxs_lx_p_notif_t"
+-            android:summary="@string/lxs_lx_p_notif_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_notifications" />
+-        </Preference>
+         <Preference
+             android:key="lx_p_sb"
+             android:title="@string/lxs_lx_p_sb_t"
+diff --git a/res/xml/loxy_cat_screens.xml b/res/xml/loxy_cat_screens.xml
+index 463289e..9706746 100644
+--- a/res/xml/loxy_cat_screens.xml
++++ b/res/xml/loxy_cat_screens.xml
+@@ -12,22 +12,6 @@
+     <PreferenceCategory
+         android:key="lxcat_screens"
+         android:title="@string/lxs_cat_screens">
+-        <Preference
+-            android:key="lx_p_lock"
+-            android:title="@string/lxs_lx_p_lock_t"
+-            android:summary="@string/lxs_lx_p_lock_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_lockscreen" />
+-        </Preference>
+-        <Preference
+-            android:key="lx_p_aod"
+-            android:title="@string/lxs_lx_p_aod_t"
+-            android:summary="@string/lxs_lx_p_aod_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_aod" />
+-        </Preference>
+         <Preference
+             android:key="lx_p_home"
+             android:title="@string/lxs_lx_p_home_t"
+diff --git a/res/xml/loxy_cat_sound.xml b/res/xml/loxy_cat_sound.xml
+deleted file mode 100644
+index feb16e7..0000000
+--- a/res/xml/loxy_cat_sound.xml
++++ /dev/null
+@@ -1,32 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<!-- Generated by D:\Loxy-HQ\tools\settings\gen_loxy_settings_xml.py -->
+-<PreferenceScreen
+-    xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+-    android:key="loxy_cat_sound"
+-    android:title="@string/lxs_page_loxy_cat_sound">
+-
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+-    <PreferenceCategory
+-        android:key="lxcat_sound"
+-        android:title="@string/lxs_cat_sound">
+-        <Preference
+-            android:key="lx_p_sound"
+-            android:title="@string/lxs_lx_p_sound_t"
+-            android:summary="@string/lxs_lx_p_sound_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_sound" />
+-        </Preference>
+-        <Preference
+-            android:key="lx_p_keyboard"
+-            android:title="@string/lxs_lx_p_keyboard_t"
+-            android:summary="@string/lxs_lx_p_keyboard_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_keyboard" />
+-        </Preference>
+-    </PreferenceCategory>
+-</PreferenceScreen>
+diff --git a/res/xml/loxy_cat_system.xml b/res/xml/loxy_cat_system.xml
+index ccdb5c7..2ca691c 100644
+--- a/res/xml/loxy_cat_system.xml
++++ b/res/xml/loxy_cat_system.xml
+@@ -12,14 +12,6 @@
+     <PreferenceCategory
+         android:key="lxcat_system"
+         android:title="@string/lxs_cat_system">
+-        <Preference
+-            android:key="lx_p_nav"
+-            android:title="@string/lxs_lx_p_nav_t"
+-            android:summary="@string/lxs_lx_p_nav_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_navigation" />
+-        </Preference>
+         <Preference
+             android:key="lx_p_mw"
+             android:title="@string/lxs_lx_p_mw_t"
+@@ -58,13 +50,6 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_page_volume_power" />
+         </Preference>
+-        <ListPreference
+-            android:key="loxy_apply_mode"
+-            android:title="@string/lxs_loxy_apply_mode_t"
+-            android:entries="@array/loxy_apply_mode_entries"
+-            android:entryValues="@array/loxy_apply_mode_values"
+-            android:defaultValue="instant"
+-            app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/res/xml/loxy_page_aod.xml b/res/xml/loxy_page_aod.xml
+index a4b3ed2..2276967 100644
+--- a/res/xml/loxy_page_aod.xml
++++ b/res/xml/loxy_page_aod.xml
+@@ -75,14 +75,4 @@
+             android:persistent="false"
+             android:fragment="com.android.settings.loxy.LoxyLedMatrixFragment" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_appearance.xml b/res/xml/loxy_page_appearance.xml
+index 31048a0..e88c397 100644
+--- a/res/xml/loxy_page_appearance.xml
++++ b/res/xml/loxy_page_appearance.xml
+@@ -63,14 +63,4 @@
+             android:defaultValue="accent"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_boot.xml b/res/xml/loxy_page_boot.xml
+index d6f84b9..8d71c7d 100644
+--- a/res/xml/loxy_page_boot.xml
++++ b/res/xml/loxy_page_boot.xml
+@@ -57,14 +57,4 @@
+             android:defaultValue="crystal"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_display.xml b/res/xml/loxy_page_display.xml
+index 6927014..5abd039 100644
+--- a/res/xml/loxy_page_display.xml
++++ b/res/xml/loxy_page_display.xml
+@@ -46,14 +46,4 @@
+             android:persistent="false"
+             android:fragment="com.android.settings.accessibility.TextReadingPreferenceFragment" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_home.xml b/res/xml/loxy_page_home.xml
+index 5592708..beb90e3 100644
+--- a/res/xml/loxy_page_home.xml
++++ b/res/xml/loxy_page_home.xml
+@@ -88,14 +88,4 @@
+             android:persistent="false"
+             android:fragment="com.android.settings.loxy.LoxyHiddenAppsFragment" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_icons.xml b/res/xml/loxy_page_icons.xml
+index bd55050..6988c46 100644
+--- a/res/xml/loxy_page_icons.xml
++++ b/res/xml/loxy_page_icons.xml
+@@ -9,6 +9,20 @@
+     <com.android.settings.loxy.LoxyPreviewPreference
+         android:key="loxy_preview" />
+ 
++    <PreferenceCategory
++        android:key="lxcat_studio"
++        android:title="@string/lxs_cat_studio">
++        <Preference
++            android:key="lx_icon_studio"
++            android:title="@string/lxs_lx_icon_studio_t"
++            android:summary="@string/lxs_lx_icon_studio_s"
++            android:persistent="false">
++            <intent android:action="android.intent.action.MAIN"
++                android:targetPackage="com.loxy.iconstudio"
++                android:targetClass="com.loxy.iconstudio.IconStudioActivity" />
++        </Preference>
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_mode"
+         android:title="@string/lxs_cat_mode">
+@@ -190,14 +204,4 @@
+             android:persistent="false"
+             android:fragment="com.android.settings.loxy.LoxyIconPackFragment" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_island.xml b/res/xml/loxy_page_island.xml
+index 68a2f8d..98c5fb5 100644
+--- a/res/xml/loxy_page_island.xml
++++ b/res/xml/loxy_page_island.xml
+@@ -117,14 +117,4 @@
+             android:summary="@string/lxs_loxy_island_split_s"
+             android:defaultValue="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_keyboard.xml b/res/xml/loxy_page_keyboard.xml
+index f31a956..16308b5 100644
+--- a/res/xml/loxy_page_keyboard.xml
++++ b/res/xml/loxy_page_keyboard.xml
+@@ -103,14 +103,4 @@
+                 android:targetClass="com.android.inputmethod.latin.settings.SettingsActivity" />
+         </Preference>
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_lockscreen.xml b/res/xml/loxy_page_lockscreen.xml
+index 6a1915e..d21c660 100644
+--- a/res/xml/loxy_page_lockscreen.xml
++++ b/res/xml/loxy_page_lockscreen.xml
+@@ -139,54 +139,4 @@
+             android:defaultValue="list"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_unlock"
+-        android:title="@string/lxs_cat_unlock">
+-        <ListPreference
+-            android:key="loxy_unlock_anim"
+-            android:title="@string/lxs_loxy_unlock_anim_t"
+-            android:entries="@array/loxy_unlock_anim_entries"
+-            android:entryValues="@array/loxy_unlock_anim_values"
+-            android:defaultValue="zoom"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_unlock_effect"
+-            android:title="@string/lxs_loxy_unlock_effect_t"
+-            android:entries="@array/loxy_unlock_effect_entries"
+-            android:entryValues="@array/loxy_unlock_effect_values"
+-            android:defaultValue="none"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_fp_anim"
+-            android:title="@string/lxs_loxy_fp_anim_t"
+-            android:entries="@array/loxy_fp_anim_entries"
+-            android:entryValues="@array/loxy_fp_anim_values"
+-            android:defaultValue="pressure_ripple"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_face_anim"
+-            android:title="@string/lxs_loxy_face_anim_t"
+-            android:entries="@array/loxy_face_anim_entries"
+-            android:entryValues="@array/loxy_face_anim_values"
+-            android:defaultValue="ring_sweep"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_boot_flow"
+-            android:title="@string/lxs_loxy_boot_flow_t"
+-            android:entries="@array/loxy_boot_flow_entries"
+-            android:entryValues="@array/loxy_boot_flow_values"
+-            android:defaultValue="stable"
+-            app:useSimpleSummaryProvider="true" />
+-    </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_log.xml b/res/xml/loxy_page_log.xml
+index feddba8..1897bf8 100644
+--- a/res/xml/loxy_page_log.xml
++++ b/res/xml/loxy_page_log.xml
+@@ -32,14 +32,4 @@
+             <extra android:name="loxy_log_type" android:value="setting" />
+         </Preference>
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_materials.xml b/res/xml/loxy_page_materials.xml
+index a0bae76..88e5426 100644
+--- a/res/xml/loxy_page_materials.xml
++++ b/res/xml/loxy_page_materials.xml
+@@ -121,14 +121,4 @@
+             app:showSeekBarValue="true"
+             android:defaultValue="72" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_motion.xml b/res/xml/loxy_page_motion.xml
+index b5a2963..a68bc5d 100644
+--- a/res/xml/loxy_page_motion.xml
++++ b/res/xml/loxy_page_motion.xml
+@@ -60,34 +60,6 @@
+             android:entryValues="@array/loxy_screen_anim_values"
+             android:defaultValue="fade"
+             app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_unlock_anim"
+-            android:title="@string/lxs_loxy_unlock_anim_t_2"
+-            android:entries="@array/loxy_unlock_anim_entries"
+-            android:entryValues="@array/loxy_unlock_anim_values"
+-            android:defaultValue="zoom"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_unlock_effect"
+-            android:title="@string/lxs_loxy_unlock_effect_t"
+-            android:entries="@array/loxy_unlock_effect_entries"
+-            android:entryValues="@array/loxy_unlock_effect_values"
+-            android:defaultValue="none"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_fp_anim"
+-            android:title="@string/lxs_loxy_fp_anim_t_2"
+-            android:entries="@array/loxy_fp_anim_entries"
+-            android:entryValues="@array/loxy_fp_anim_values"
+-            android:defaultValue="pressure_ripple"
+-            app:useSimpleSummaryProvider="true" />
+-        <ListPreference
+-            android:key="loxy_face_anim"
+-            android:title="@string/lxs_loxy_face_anim_t_2"
+-            android:entries="@array/loxy_face_anim_entries"
+-            android:entryValues="@array/loxy_face_anim_values"
+-            android:defaultValue="ring_sweep"
+-            app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+@@ -121,14 +93,4 @@
+             app:showSeekBarValue="true"
+             android:defaultValue="35" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_motion_tune.xml b/res/xml/loxy_page_motion_tune.xml
+index f4694cd..78dae42 100644
+--- a/res/xml/loxy_page_motion_tune.xml
++++ b/res/xml/loxy_page_motion_tune.xml
+@@ -130,14 +130,4 @@
+             android:summary="@string/lxs_loxy_action_motion_tune_reset_s"
+             android:persistent="false" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_multiwindow.xml b/res/xml/loxy_page_multiwindow.xml
+index 6b728e9..2ddd879 100644
+--- a/res/xml/loxy_page_multiwindow.xml
++++ b/res/xml/loxy_page_multiwindow.xml
+@@ -23,14 +23,4 @@
+             android:summary="@string/lxs_loxy_v_freeform_s"
+             android:defaultValue="false" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_navigation.xml b/res/xml/loxy_page_navigation.xml
+index 22b63e8..0df3503 100644
+--- a/res/xml/loxy_page_navigation.xml
++++ b/res/xml/loxy_page_navigation.xml
+@@ -68,14 +68,4 @@
+             android:defaultValue="none"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_notifications.xml b/res/xml/loxy_page_notifications.xml
+index 2168017..bb7f9cc 100644
+--- a/res/xml/loxy_page_notifications.xml
++++ b/res/xml/loxy_page_notifications.xml
+@@ -93,14 +93,4 @@
+             app:showSeekBarValue="true"
+             android:defaultValue="2400" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_performance.xml b/res/xml/loxy_page_performance.xml
+index 0ad4096..ee5079a 100644
+--- a/res/xml/loxy_page_performance.xml
++++ b/res/xml/loxy_page_performance.xml
+@@ -20,35 +20,4 @@
+             android:defaultValue="auto"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_glass"
+-        android:title="@string/lxs_cat_glass_3">
+-        <com.android.settings.loxy.ltd.LoxySliderPreference
+-            android:key="loxy_glass_blur"
+-            android:title="@string/lxs_loxy_glass_blur_t"
+-            app:min="8"
+-            android:max="64"
+-            app:seekBarIncrement="1"
+-            app:showSeekBarValue="true"
+-            android:defaultValue="28" />
+-        <com.android.settings.loxy.ltd.LoxySliderPreference
+-            android:key="loxy_glass_tint"
+-            android:title="@string/lxs_loxy_glass_tint_t"
+-            app:min="0"
+-            android:max="100"
+-            app:seekBarIncrement="1"
+-            app:showSeekBarValue="true"
+-            android:defaultValue="45" />
+-    </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_sound.xml b/res/xml/loxy_page_sound.xml
+index 37de0fa..686eb6e 100644
+--- a/res/xml/loxy_page_sound.xml
++++ b/res/xml/loxy_page_sound.xml
+@@ -42,14 +42,4 @@
+             android:summary="@string/lxs_loxy_haptic_audio_s"
+             android:defaultValue="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_statusbar.xml b/res/xml/loxy_page_statusbar.xml
+index c2e6c70..f6133c0 100644
+--- a/res/xml/loxy_page_statusbar.xml
++++ b/res/xml/loxy_page_statusbar.xml
+@@ -108,14 +108,4 @@
+             app:showSeekBarValue="true"
+             android:defaultValue="4" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_volume_power.xml b/res/xml/loxy_page_volume_power.xml
+index cae983d..f9769e1 100644
+--- a/res/xml/loxy_page_volume_power.xml
++++ b/res/xml/loxy_page_volume_power.xml
+@@ -60,14 +60,4 @@
+             android:summary="@string/lxs_loxy_power_advanced_s"
+             android:defaultValue="false" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_page_wallpaper.xml b/res/xml/loxy_page_wallpaper.xml
+index c12f8d5..538f3e4 100644
+--- a/res/xml/loxy_page_wallpaper.xml
++++ b/res/xml/loxy_page_wallpaper.xml
+@@ -35,14 +35,4 @@
+             android:defaultValue="none"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_apply"
+-        android:title="@string/lxs_cat_apply">
+-        <Preference
+-            android:key="loxy_action_apply"
+-            android:title="@string/lxs_loxy_action_apply_t"
+-            android:summary="@string/lxs_loxy_action_apply_s"
+-            android:persistent="false" />
+-    </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_ui_main.xml b/res/xml/loxy_ui_main.xml
+index 590b18a..cb4c1ba 100644
+--- a/res/xml/loxy_ui_main.xml
++++ b/res/xml/loxy_ui_main.xml
+@@ -30,13 +30,6 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_cat_screens" />
+         </Preference>
+-        <Preference
+-            android:key="lx_c_security"
+-            android:title="@string/lxs_lx_c_security_t"
+-            android:summary="@string/lxs_lx_c_security_s"
+-            android:persistent="false"
+-            android:icon="@drawable/ic_homepage_security"
+-            android:fragment="com.android.settings.loxy.LoxySecurityFragment" />
+         <Preference
+             android:key="lx_c_panels"
+             android:title="@string/lxs_lx_c_panels_t"
+@@ -55,15 +48,6 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_cat_motion" />
+         </Preference>
+-        <Preference
+-            android:key="lx_c_sound"
+-            android:title="@string/lxs_lx_c_sound_t"
+-            android:summary="@string/lxs_lx_c_sound_s"
+-            android:persistent="false"
+-            android:icon="@drawable/ic_homepage_sound"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_cat_sound" />
+-        </Preference>
+         <Preference
+             android:key="lx_c_system"
+             android:title="@string/lxs_lx_c_system_t"
+diff --git a/res/xml/security_lockscreen_settings.xml b/res/xml/security_lockscreen_settings.xml
+index 728f962..99e0778 100644
+--- a/res/xml/security_lockscreen_settings.xml
++++ b/res/xml/security_lockscreen_settings.xml
+@@ -154,4 +154,22 @@
+ 
+     </PreferenceCategory>
+ 
++    <!-- loxy:begin (gen_loxy_settings_xml.py) -->
++        <Preference
++            android:key="lx_aosp_lock"
++            android:title="@string/lxs_lx_aosp_lock_t"
++            android:summary="@string/lxs_lx_aosp_lock_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_lockscreen" />
++        </Preference>
++        <Preference
++            android:key="lx_aosp_aod"
++            android:title="@string/lxs_lx_aosp_aod_t"
++            android:summary="@string/lxs_lx_aosp_aod_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_aod" />
++        </Preference>
++    <!-- loxy:end -->
+ </PreferenceScreen>
+diff --git a/res/xml/sound_settings.xml b/res/xml/sound_settings.xml
+index 814f214..1fde6d3 100644
+--- a/res/xml/sound_settings.xml
++++ b/res/xml/sound_settings.xml
+@@ -283,4 +283,14 @@
+             android:order="100"
+             settings:controller="com.android.settings.notification.WorkSoundsPreferenceController"/>
+     </PreferenceCategory>
++    <!-- loxy:begin (gen_loxy_settings_xml.py) -->
++        <Preference
++            android:key="lx_aosp_sound"
++            android:title="@string/lxs_lx_aosp_sound_t"
++            android:summary="@string/lxs_lx_aosp_sound_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_sound" />
++        </Preference>
++    <!-- loxy:end -->
+ </PreferenceScreen>
+diff --git a/src/com/android/settings/loxy/LoxySecureDataStore.java b/src/com/android/settings/loxy/LoxySecureDataStore.java
+index 8c3b306..73220df 100644
+--- a/src/com/android/settings/loxy/LoxySecureDataStore.java
++++ b/src/com/android/settings/loxy/LoxySecureDataStore.java
+@@ -126,8 +126,9 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+     // ---------------------------------------------------------------- staging
+     /** True when changes wait for "Uygula" (the mode key itself always applies at once). */
+     private boolean stages(String key) {
+-        return !LoxyKeys.APPLY_MODE.equals(key)
+-                && "button".equals(LoxyKeys.getString(mResolver, LoxyKeys.APPLY_MODE, "instant"));
++        // User, 11 Nov: every setting applies at once; the "Uygula" mode is gone (a phone left
++        // in button mode kept every lock screen / AOD change waiting).
++        return false;
+     }
+ 
+     public boolean hasStaged() {
+diff --git a/src/com/android/settings/loxy/LoxySecurityFragment.java b/src/com/android/settings/loxy/LoxySecurityFragment.java
+index 9e442e8..01f53ad 100644
+--- a/src/com/android/settings/loxy/LoxySecurityFragment.java
++++ b/src/com/android/settings/loxy/LoxySecurityFragment.java
+@@ -226,30 +226,10 @@ public class LoxySecurityFragment extends InstrumentedFragment {
+         mMethods.removeAllViews();
+         List<View> rows = new ArrayList<>();
+ 
+-        ScreenLockPreferenceDetailsUtils lock = new ScreenLockPreferenceDetailsUtils(ctx);
+-        String lockSummary = lock.getSummary(mUserId);
+-        rows.add(row(ctx, R.drawable.ic_lock, "Ekran kilidi",
+-                lockSummary != null ? lockSummary : "PIN, desen ya da şifre",
+-                v -> lock.openChooseLockGenericFragment(getMetricsCategory())));
+-
+-        if (hasFingerprint(ctx)) {
+-            FingerprintManager fpm = Utils.getFingerprintManagerOrNull(ctx);
+-            String s = fpm != null ? new FingerprintStatusUtils(ctx, fpm, mUserId).getSummary()
+-                    : null;
+-            rows.add(row(ctx, R.drawable.ic_fingerprint_header, "Parmak izi",
+-                    s != null ? s : "Parmak izi ekle ve yönet",
+-                    v -> new BiometricNavigationUtils(mUserId).launchBiometricSettings(ctx,
+-                            FingerprintSettings.class.getName(), new Bundle(), null)));
+-        }
+-        if (hasFaceHal(ctx)) {
+-            FaceManager fm = Utils.getFaceManagerOrNull(ctx);
+-            String s = fm != null ? new FaceStatusUtils(ctx, fm, mUserId).getSummary() : null;
+-            rows.add(row(ctx, R.drawable.ic_face_header, "Yüz tanıma",
+-                    s != null ? s : "Yüzünü ekle ve yönet",
+-                    v -> new BiometricNavigationUtils(mUserId).launchBiometricSettings(ctx,
+-                            com.android.settings.Settings.FaceSettingsInternalActivity.class
+-                                    .getName(), new Bundle(), null)));
+-        } else if (hasCameraFace(ctx)) {
++        // User, 11 Nov: no setting twice. Screen lock, fingerprint and a hardware face unlock
++        // are on Android's own Device unlock page (this page is opened from there); only the
++        // Loxy camera face unlock lives here.
++        if (!hasFaceHal(ctx) && hasCameraFace(ctx)) {
+             rows.addAll(cameraFaceRows(ctx));
+         }
+         for (int i = 0; i < rows.size(); i++) {
+-- 
+2.43.0
+

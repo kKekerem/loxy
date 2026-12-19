@@ -1,0 +1,96 @@
+diff --git a/SEPolicy.mk b/SEPolicy.mk
+index e4de3f5..7a1af05 100644
+--- a/SEPolicy.mk
++++ b/SEPolicy.mk
+@@ -1,7 +1,7 @@
+ # Board specific SELinux policy variable definitions
+ MTK_SEPOLICY_PATH := device/mediatek/sepolicy_vndr
+ 
+-include device/lineage/sepolicy/libperfmgr/sepolicy.mk
++-include device/lineage/sepolicy/libperfmgr/sepolicy.mk
+ 
+ ifeq ($(BOARD_MTK_SEPOLICY_IS_LEGACY), true)
+ # Build with broken namespaces
+diff --git a/basic/debug/non_plat/aee_aedv.te b/basic/debug/non_plat/aee_aedv.te
+index 1d5e873..1f334aa 100644
+--- a/basic/debug/non_plat/aee_aedv.te
++++ b/basic/debug/non_plat/aee_aedv.te
+@@ -397,8 +397,8 @@ allow aee_aedv proc_log_much:file r_file_perms;
+ allow aee_aedv debugfs_tracing_instances:dir r_dir_perms;
+ allow aee_aedv debugfs_tracing_instances:file r_file_perms;
+ 
+-allow aee_aedv binderfs_logs:dir r_dir_perms;
+-allow aee_aedv binderfs_logs:file r_file_perms;
++# allow aee_aedv binderfs_logs:dir r_dir_perms;
++# allow aee_aedv binderfs_logs:file r_file_perms;
+ 
+ allow aee_aedv proc_ion:dir r_dir_perms;
+ allow aee_aedv proc_ion:file r_file_perms;
+diff --git a/basic/non_plat/genfs_contexts b/basic/non_plat/genfs_contexts
+index ceea747..c43821b 100644
+--- a/basic/non_plat/genfs_contexts
++++ b/basic/non_plat/genfs_contexts
+@@ -44,7 +44,7 @@ genfscon proc /mtk_cmdq_debug/status         u:object_r:proc_cmdq_debug:s0
+ genfscon proc /mtk_cmdq_debug/record         u:object_r:proc_cmdq_debug:s0
+ genfscon proc /cpuhvfs/dbg_repo              u:object_r:proc_dbg_repo:s0
+ genfscon proc /sys/kernel/panic_on_rcu_stall u:object_r:proc_panic_on_rcu_stall:s0
+-genfscon proc /sys/vm/dirty_writeback_centisecs u:object_r:proc_vm_dirty:s0
++#genfscon proc /sys/vm/dirty_writeback_centisecs u:object_r:proc_vm_dirty:s0 # conflict with plat_sepolicy proc_dirty
+ genfscon proc /sys/kernel/sched_pelt_multiplier u:object_r:proc_sched:s0
+ 
+ # Purpose dump not exit file
+@@ -206,7 +206,7 @@ genfscon sysfs /devices/platform/1000d000.pwrap/1000d000.pwrap:main_pmic/mt6397-
+ genfscon sysfs /devices/platform/soc/1000d000.pwrap/1000d000.pwrap:main_pmic/mt6397-rtc/rtc                         u:object_r:sysfs_rtc:s0
+ genfscon sysfs /devices/platform/10026000.pwrap/10026000.pwrap:mt6359-pmic/mt6359-rtc/rtc                           u:object_r:sysfs_rtc:s0
+ genfscon sysfs /devices/platform/10026000.pwrap/10026000.pwrap:mt6359p/mt6359p-rtc/rtc                              u:object_r:sysfs_rtc:s0
+-genfscon sysfs /class/typec                                                                                         u:object_r:sysfs_usb_nonplat:s0
++# genfscon sysfs /class/typec                                                                                         u:object_r:sysfs_usb_nonplat:s0
+ genfscon sysfs /devices/platform/mt_usb/musb-hdrc/dual_role_usb                                                     u:object_r:sysfs_usb_nonplat:s0
+ genfscon sysfs /devices/platform/mt_usb/musb-hdrc/cmode                                                             u:object_r:sysfs_usb_nonplat:s0
+ genfscon sysfs /devices/platform/11270000.usb3/musb-hdrc/cmode                                                      u:object_r:sysfs_usb_nonplat:s0
+diff --git a/basic/non_plat/system_server.te b/basic/non_plat/system_server.te
+index c4b6995..7aa9805 100644
+--- a/basic/non_plat/system_server.te
++++ b/basic/non_plat/system_server.te
+@@ -184,7 +184,7 @@ allow system_server sysfs_boot_mode:file r_file_perms;
+ 
+ # Date : 2019/10/22
+ # Operation : Q Migration
+-allow system_server self:capability sys_module;
++# allow system_server self:capability sys_module;
+ 
+ # Date : 2019/10/22
+ # Operation : Q Migration
+diff --git a/bsp/debug/plat_private/system_server.te b/bsp/debug/plat_private/system_server.te
+index 7e90b53..23681e5 100644
+--- a/bsp/debug/plat_private/system_server.te
++++ b/bsp/debug/plat_private/system_server.te
+@@ -8,7 +8,7 @@ get_prop(system_server, system_mtk_persist_aee_prop)
+ 
+ # Date:2020/09/04
+ # Operation:R Migration, add permission for AMS dump binderinfo when ANR happened in user load
+-allow system_server binderfs_logs:dir r_dir_perms;
+-allow system_server binderfs_logs:file r_file_perms;
+-allow system_server binderfs_logs_proc:dir r_dir_perms;
+-allow system_server binderfs_logs_proc:file r_file_perms;
++# allow system_server binderfs_logs:dir r_dir_perms;
++# allow system_server binderfs_logs:file r_file_perms;
++# allow system_server binderfs_logs_proc:dir r_dir_perms;
++# allow system_server binderfs_logs_proc:file r_file_perms;
+diff --git a/bsp/non_plat/drmserver.te b/bsp/non_plat/drmserver.te
+index b0670d9..589fc7e 100644
+--- a/bsp/non_plat/drmserver.te
++++ b/bsp/non_plat/drmserver.te
+@@ -65,9 +65,9 @@ allow drmserver storage_file:lnk_file read;
+ # Operation : Migration
+ # Purpose : Allow drmserver to access some system_server opreration on M
+ #           and allow drmserver access file stored in sdcard
+-use_drmservice(system_server)
+-allow drmserver system_server:file getattr;
+-allow system_server drmserver:drmservice openDecryptSession;
++#use_drmservice(system_server)
++#allow drmserver system_server:file getattr;
++#allow system_server drmserver:drmservice openDecryptSession;
+ 
+ # Date : WK15.35
+ # Operation : Migration

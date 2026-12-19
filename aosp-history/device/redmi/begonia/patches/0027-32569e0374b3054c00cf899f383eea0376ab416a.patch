@@ -1,0 +1,63 @@
+From 32569e0374b3054c00cf899f383eea0376ab416a Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 13 Nov 2026 11:23:58 +0300
+Subject: [PATCH] =?UTF-8?q?begonia:=20schedtune=20g=C3=B6rev=20dosyalar?=
+ =?UTF-8?q?=C4=B1=20system'e=20a=C3=A7=C4=B1k=20(top-app=20h=C4=B1zland?=
+ =?UTF-8?q?=C4=B1rmas=C4=B1)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+/dev/stune/*/tasks root:root 0644 idi; system_server bir süreci çatallandıktan
+sonra schedtune grubuna taşıyamıyordu. Vendor MaxPerformance profilinin
+schedtune yarısı başarısız oluyor, SystemUI ve sonradan öne gelen her uygulama
+doğduğu grupta kalıyordu. Güç HAL'inin dokunma/açılış hızlandırması yalnız
+top-app grubuna gidiyor (kaydırırken 50), foreground 0: SystemUI hiç almıyordu.
+Panelin ilk yeniden oluşturması A55 çekirdeklerinde koşuyordu (101 ms kare).
+
+Canlı deneme (dosyalar system'e, SystemUI top-app'e): en uzun kare 124 -> 87 ms,
+P90 53 -> 48 ms, P99 121 -> 85 ms, takılan kare %14,1 -> %12,9.
+LOXY_YAPILACAKLAR_1111.md madde 100.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ rootdir/etc/init.mt6785.rc | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
+
+diff --git a/rootdir/etc/init.mt6785.rc b/rootdir/etc/init.mt6785.rc
+index de60565..c64d85a 100644
+--- a/rootdir/etc/init.mt6785.rc
++++ b/rootdir/etc/init.mt6785.rc
+@@ -971,6 +971,29 @@ on init
+     mkdir /dev/stune/rt 0755 system system
+     chown system system /dev/stune/top-app/schedtune.boost
+     chown system system /dev/stune/foreground/schedtune.boost
++    # The task profiles move processes and threads from system_server (LOXY_YAPILACAKLAR_1111.md
++    # item 100): without these the schedtune half of MaxPerformance failed, SystemUI and every
++    # app brought to the front later kept their fork-time group and missed the touch boost.
++    chown system system /dev/stune/tasks
++    chown system system /dev/stune/cgroup.procs
++    chown system system /dev/stune/top-app/tasks
++    chown system system /dev/stune/top-app/cgroup.procs
++    chown system system /dev/stune/foreground/tasks
++    chown system system /dev/stune/foreground/cgroup.procs
++    chown system system /dev/stune/background/tasks
++    chown system system /dev/stune/background/cgroup.procs
++    chown system system /dev/stune/rt/tasks
++    chown system system /dev/stune/rt/cgroup.procs
++    chmod 0664 /dev/stune/tasks
++    chmod 0664 /dev/stune/cgroup.procs
++    chmod 0664 /dev/stune/top-app/tasks
++    chmod 0664 /dev/stune/top-app/cgroup.procs
++    chmod 0664 /dev/stune/foreground/tasks
++    chmod 0664 /dev/stune/foreground/cgroup.procs
++    chmod 0664 /dev/stune/background/tasks
++    chmod 0664 /dev/stune/background/cgroup.procs
++    chmod 0664 /dev/stune/rt/tasks
++    chmod 0664 /dev/stune/rt/cgroup.procs
+ 
+ on property:sys.boot_completed=1
+     write /dev/stune/top-app/schedtune.prefer_idle 1
+-- 
+2.43.0
+

@@ -1,0 +1,42 @@
+From 5faa2fe43c8bca321e964abe6d8efcc4b0ecaa27 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 17 Nov 2026 22:48:31 +0300
+Subject: [PATCH] =?UTF-8?q?posix=5Fspawn:=20/proc/self/fd=20yard=C4=B1mc?=
+ =?UTF-8?q?=C4=B1s=C4=B1=20y=C4=B1=C4=9F=C4=B1n=20s=C4=B1n=C4=B1r=C4=B1na?=
+ =?UTF-8?q?=20s=C4=B1=C4=9F=C4=B1yor=20(madde=20134b)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+30. derleme 134'te düştü: bionic -Wframe-larger-than=2048 -Werror ile derleniyor; 2 KB'lık
+arabellekli yardımcı ApplyAttrs'ın içine açılınca çerçeve 2128 bayt oldu. Arabellek 512 bayt
+(getdents64 çağrısı başına ~20 tanıtıcı), yardımcı noinline. Derlemenin kendi komut
+satırlarıyla arm, arm64, recovery ve apex varyantları temiz derlendi.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ifa2a55518b3e46192b0c1ca6bb0e8695927c2515
+---
+ libc/bionic/spawn.cpp | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/libc/bionic/spawn.cpp b/libc/bionic/spawn.cpp
+index 79ca33b..a754355 100644
+--- a/libc/bionic/spawn.cpp
++++ b/libc/bionic/spawn.cpp
+@@ -122,10 +122,11 @@ extern "C" int __getdents64(unsigned int, dirent*, unsigned int);
+ // while posix_spawn reported success: netd's dnsmasq never ran (no Wi-Fi hotspot or USB
+ // tethering) and neither did clatd. Mark the fds listed in /proc/self/fd instead. Raw syscalls
+ // and a stack buffer only: this can run in a vfork child that shares the parent's memory.
+-static int cloexec_from_proc_self_fd() {
++// Not inlined, and a small buffer: bionic builds with -Wframe-larger-than=2048 (item 134b).
++__attribute__((noinline)) static int cloexec_from_proc_self_fd() {
+   int dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+   if (dir == -1) return -1;
+-  alignas(dirent) char buf[2048];
++  alignas(dirent) char buf[512];
+   int n;
+   while ((n = __getdents64(dir, reinterpret_cast<dirent*>(buf), sizeof(buf))) > 0) {
+     for (int off = 0; off < n;) {
+-- 
+2.43.0
+

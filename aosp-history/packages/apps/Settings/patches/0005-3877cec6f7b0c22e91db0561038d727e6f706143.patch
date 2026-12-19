@@ -1,0 +1,205 @@
+From 3877cec6f7b0c22e91db0561038d727e6f706143 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 15 Oct 2026 23:53:47 +0300
+Subject: [PATCH] Loxy UI: SystemUI settings (QS sliders, modules, volume, lock
+ widgets, AOD dim)
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ib0527046c573c4d8ecaa257531ff45cb68c3b9cd
+---
+ res/values/loxy_arrays.xml                    | 20 +++++++++++++++++++
+ res/values/loxy_strings.xml                   | 17 ++++++++++++++--
+ res/xml/loxy_page_lockscreen.xml              | 17 ++++++++++++++++
+ res/xml/loxy_page_statusbar.xml               | 19 ++++++++++++++++++
+ res/xml/loxy_page_volume_power.xml            | 11 ++++++++++
+ .../settings/loxy/LoxySecureDataStore.java    |  7 +++++++
+ 6 files changed, 89 insertions(+), 2 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index 6675ca7..705d6fc 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -233,16 +233,36 @@
+     </string-array>
+     <string-array name="loxy_aod_style_entries" translatable="false">
+         <item>Kilit ekranı saati</item>
++        <item>Karartılmış duvar kağıdı</item>
+         <item>Saf siyah + ince saat</item>
+         <item>Nokta matris / glif</item>
+         <item>LED matris</item>
+     </string-array>
+     <string-array name="loxy_aod_style_values" translatable="false">
+         <item>lock</item>
++        <item>dim_wallpaper</item>
+         <item>black</item>
+         <item>dots</item>
+         <item>led</item>
+     </string-array>
++    <string-array name="loxy_qs_slider_style_entries" translatable="false">
++        <item>Dikey kolonlar</item>
++        <item>Yatay ince</item>
++    </string-array>
++    <string-array name="loxy_qs_slider_style_values" translatable="false">
++        <item>vertical</item>
++        <item>horizontal</item>
++    </string-array>
++    <string-array name="loxy_qs_media_size_entries" translatable="false">
++        <item>Büyük (albüm kapağı)</item>
++        <item>Orta</item>
++        <item>Küçük</item>
++    </string-array>
++    <string-array name="loxy_qs_media_size_values" translatable="false">
++        <item>large</item>
++        <item>medium</item>
++        <item>small</item>
++    </string-array>
+     <string-array name="loxy_led_size_entries" translatable="false">
+         <item>5 × 5</item>
+         <item>10 × 10</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index a506ccb..07c1439 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -152,6 +152,11 @@
+     <string name="lxs_loxy_clock_size_t">Boyut (%)</string>
+     <string name="lxs_loxy_clock_position_t">Konum</string>
+     <string name="lxs_cat_clock">Saat</string>
++    <string name="lxs_lx_lock_widgets_t">Kilit ekranı widget\'ları</string>
++    <string name="lxs_lx_lock_widgets_s">5 × 5 ızgarada en fazla 4 widget</string>
++    <string name="lxs_lx_lock_shortcuts_t">Alt kısayollar</string>
++    <string name="lxs_lx_lock_shortcuts_s">Kilit ekranının iki alt köşesindeki uygulamalar</string>
++    <string name="lxs_cat_widgets">Widget\'lar ve kısayollar</string>
+     <string name="lxs_loxy_lock_notif_mode_t">Kilit ekranında bildirim görünümü</string>
+     <string name="lxs_cat_notif">Bildirimler</string>
+     <string name="lxs_loxy_unlock_anim_t">Kilit açma</string>
+@@ -216,12 +221,20 @@
+     <string name="lxs_cat_sb">Durum çubuğu</string>
+     <string name="lxs_loxy_qs_layout_t">Panel düzeni</string>
+     <string name="lxs_loxy_qs_tile_shape_t">Karo şekli</string>
+-    <string name="lxs_loxy_qs_slider_pos_t">Parlaklık kaydırıcısı</string>
++    <string name="lxs_loxy_qs_slider_style_t">Parlaklık ve ses kaydırıcıları</string>
++    <string name="lxs_loxy_qs_slider_pos_t">Kaydırıcı konumu</string>
++    <string name="lxs_loxy_qs_connectivity_t">Büyük bağlantı modülü</string>
++    <string name="lxs_loxy_qs_connectivity_s">Wi-Fi, mobil veri, Bluetooth ve uçak modu tek kartta</string>
++    <string name="lxs_loxy_qs_media_size_t">Müzik çalar boyutu</string>
+     <string name="lxs_loxy_qs_columns_t">Sütun sayısı</string>
+     <string name="lxs_cat_qs">Hızlı ayarlar</string>
+     <string name="lxs_loxy_island_mode_t">Kapsül türü</string>
+     <string name="lxs_cat_island">Canlı kapsül</string>
+-    <string name="lxs_loxy_volume_position_t">Konum</string>
++    <string name="lxs_loxy_volume_position_t">Kenar</string>
++    <string name="lxs_lx_volume_drag_t">Konumu ekranda ayarla</string>
++    <string name="lxs_lx_volume_drag_s">Paneli sürükleyerek yerini seç</string>
++    <string name="lxs_loxy_volume_mixer_t">Uygulama başına ses</string>
++    <string name="lxs_loxy_volume_mixer_s">Çalan her uygulama için ayrı kaydırıcı</string>
+     <string name="lxs_cat_vol">Ses paneli</string>
+     <string name="lxs_loxy_power_style_t">Stil</string>
+     <string name="lxs_loxy_power_advanced_t">Gelişmiş yeniden başlatma</string>
+diff --git a/res/xml/loxy_page_lockscreen.xml b/res/xml/loxy_page_lockscreen.xml
+index 885b878..1fa46b2 100644
+--- a/res/xml/loxy_page_lockscreen.xml
++++ b/res/xml/loxy_page_lockscreen.xml
+@@ -74,6 +74,23 @@
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="lxcat_widgets"
++        android:title="@string/lxs_cat_widgets">
++        <Preference
++            android:key="lx_lock_widgets"
++            android:title="@string/lxs_lx_lock_widgets_t"
++            android:summary="@string/lxs_lx_lock_widgets_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyLockWidgetsFragment" />
++        <Preference
++            android:key="lx_lock_shortcuts"
++            android:title="@string/lxs_lx_lock_shortcuts_t"
++            android:summary="@string/lxs_lx_lock_shortcuts_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyLockShortcutsFragment" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_notif"
+         android:title="@string/lxs_cat_notif">
+diff --git a/res/xml/loxy_page_statusbar.xml b/res/xml/loxy_page_statusbar.xml
+index 675ef72..f60419f 100644
+--- a/res/xml/loxy_page_statusbar.xml
++++ b/res/xml/loxy_page_statusbar.xml
+@@ -60,6 +60,13 @@
+             android:entryValues="@array/loxy_qs_tile_shape_values"
+             android:defaultValue="squircle"
+             app:useSimpleSummaryProvider="true" />
++        <ListPreference
++            android:key="loxy_qs_slider_style"
++            android:title="@string/lxs_loxy_qs_slider_style_t"
++            android:entries="@array/loxy_qs_slider_style_entries"
++            android:entryValues="@array/loxy_qs_slider_style_values"
++            android:defaultValue="vertical"
++            app:useSimpleSummaryProvider="true" />
+         <ListPreference
+             android:key="loxy_qs_slider_pos"
+             android:title="@string/lxs_loxy_qs_slider_pos_t"
+@@ -67,6 +74,18 @@
+             android:entryValues="@array/loxy_qs_slider_pos_values"
+             android:defaultValue="top"
+             app:useSimpleSummaryProvider="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_qs_connectivity"
++            android:title="@string/lxs_loxy_qs_connectivity_t"
++            android:summary="@string/lxs_loxy_qs_connectivity_s"
++            android:defaultValue="true" />
++        <ListPreference
++            android:key="loxy_qs_media_size"
++            android:title="@string/lxs_loxy_qs_media_size_t"
++            android:entries="@array/loxy_qs_media_size_entries"
++            android:entryValues="@array/loxy_qs_media_size_values"
++            android:defaultValue="large"
++            app:useSimpleSummaryProvider="true" />
+         <SeekBarPreference
+             android:key="loxy_qs_columns"
+             android:title="@string/lxs_loxy_qs_columns_t"
+diff --git a/res/xml/loxy_page_volume_power.xml b/res/xml/loxy_page_volume_power.xml
+index 0e2c76a..b03a17a 100644
+--- a/res/xml/loxy_page_volume_power.xml
++++ b/res/xml/loxy_page_volume_power.xml
+@@ -19,6 +19,17 @@
+             android:entryValues="@array/loxy_volume_position_values"
+             android:defaultValue="right"
+             app:useSimpleSummaryProvider="true" />
++        <Preference
++            android:key="lx_volume_drag"
++            android:title="@string/lxs_lx_volume_drag_t"
++            android:summary="@string/lxs_lx_volume_drag_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.loxy.LoxyVolumePositionFragment" />
++        <SwitchPreferenceCompat
++            android:key="loxy_volume_mixer"
++            android:title="@string/lxs_loxy_volume_mixer_t"
++            android:summary="@string/lxs_loxy_volume_mixer_s"
++            android:defaultValue="false" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/src/com/android/settings/loxy/LoxySecureDataStore.java b/src/com/android/settings/loxy/LoxySecureDataStore.java
+index a63652e..a639675 100644
+--- a/src/com/android/settings/loxy/LoxySecureDataStore.java
++++ b/src/com/android/settings/loxy/LoxySecureDataStore.java
+@@ -130,6 +130,13 @@ public class LoxySecureDataStore extends PreferenceDataStore {
+             case V_CLOCK_FACE:
+                 putClockFace(value);
+                 break;
++            case LoxyKeys.AOD_STYLE:
++                Settings.Secure.putString(mResolver, key, value);
++                // The dimmed wallpaper is drawn by AOSP's AOD pipeline: it needs AOD on.
++                if ("dim_wallpaper".equals(value)) {
++                    Settings.Secure.putInt(mResolver, Settings.Secure.DOZE_ALWAYS_ON, 1);
++                }
++                break;
+             default:
+                 Settings.Secure.putString(mResolver, key, value);
+         }
+-- 
+2.43.0
+

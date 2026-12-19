@@ -1,0 +1,484 @@
+From 2fb3d4a663773bbc717a3e9f73461d4ed2cd275c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 21:43:27 +0300
+Subject: [PATCH] LoxyClocks: iOS 26 style glass clock, faster default motion
+
+Glass numerals in Roboto's narrowest width, adaptive time (the numerals
+stretch down to just behind the wallpaper's subject from the depth mask),
+the glass highlight follows the tilt, and the clock shrinks into the AOD,
+grows past its size on wake and when the lock screen appears. Default
+Motion Studio speed 140 %; LoxyServices sets 0.7x AOSP animation scales
+and the highest refresh rate where the user chose nothing.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../src/com/loxy/common/LoxySprings.java      |   8 +-
+ .../src/com/loxy/clocks/LoxyClockView.kt      | 191 +++++++++++++++++-
+ .../src/com/loxy/clocks/LoxyGlassNumerals.kt  |  24 ++-
+ .../src/com/loxy/services/FirstBoot.java      |  19 ++
+ 4 files changed, 231 insertions(+), 11 deletions(-)
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySprings.java b/lib/LoxyCommon/src/com/loxy/common/LoxySprings.java
+index 72def7d..033256c 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxySprings.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySprings.java
+@@ -31,6 +31,12 @@ public final class LoxySprings {
+     public static final float[] CHARGE_PILL = {700f, 0.66f};
+     public static final float[] ISLAND = {420f, 0.60f};
+     public static final float[] PRESS = {2800f, 0.88f};
++    /**
++     * Default Motion Studio speed in percent (user decision 10 Nov: animations must be very
++     * fast). Stiffness scales with speed squared, so 140 is about twice as stiff as 100.
++     */
++    public static final int MOTION_SPEED_DEFAULT = 140;
++
+     /** Small interactive scale / position changes (buttons, toggles, cards). */
+     public static final float[] BOUNCY = {800f, 0.62f};
+ 
+@@ -53,7 +59,7 @@ public final class LoxySprings {
+      * perceived duration scales linearly) and bounce (lowers damping).
+      */
+     public static float[] tuned(ContentResolver cr, float[] base) {
+-        float speed = LoxyKeys.getInt(cr, LoxyKeys.MOTION_SPEED, 115) / 100f;
++        float speed = LoxyKeys.getInt(cr, LoxyKeys.MOTION_SPEED, MOTION_SPEED_DEFAULT) / 100f;
+         int bounce = LoxyKeys.getInt(cr, LoxyKeys.MOTION_BOUNCE, 50);
+         float stiffness = base[0] * speed * speed;
+         float damping = base[1] - (bounce - 50) / 250f;
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+index f2af6c7..3351288 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+@@ -10,9 +10,15 @@ import android.graphics.BlurMaskFilter
+ import android.graphics.Canvas
+ import android.graphics.Color
+ import android.graphics.LinearGradient
++import android.graphics.Matrix
+ import android.graphics.Paint
++import android.graphics.Rect
+ import android.graphics.Shader
+ import android.graphics.Typeface
++import android.hardware.Sensor
++import android.hardware.SensorEvent
++import android.hardware.SensorEventListener
++import android.hardware.SensorManager
+ import android.os.Handler
+ import android.os.Looper
+ import android.provider.Settings
+@@ -93,18 +99,87 @@ class LoxyClockView(
+     /** Text size of the large clock for the current width (see [largeTextSize]). */
+     private var largeSize = 0f
+ 
+-    private val pulse = LoxySpringValue(1f, LoxySprings.PRESS) { v, _, _ ->
++    private val pulse = LoxySpringValue(1f, LoxySprings.PRESS) { _, _, _ -> applyScale() }
++
++    /**
++     * Size of the lock / AOD / wake transitions (iOS-like): the clock shrinks a little into the
++     * AOD, grows past its size when the phone wakes or the lock screen appears, then settles.
++     */
++    private val zoom = LoxySpringValue(1f, ZOOM_SPRING) { _, _, _ -> applyScale() }
++
++    private fun applyScale() {
++        val v = pulse.value() * zoom.value()
+         scaleX = v
+         scaleY = v
+     }
+ 
++    /**
++     * Adaptive time (iOS 26): with a subject in the wallpaper the numerals stretch down into the
++     * free space above it and end a little behind it (the depth effect draws it over them).
++     */
++    private var stretchTarget = 1f
++    private val stretch = LoxySpringValue(1f, STRETCH_SPRING) { _, _, settled ->
++        invalidate()
++        if (settled) requestLayout()
++    }
++    private val digitBounds = Rect()
++
++    // Light on the glass numerals follows the tilt of the phone (Liquid Glass highlights).
++    private val lightX = LoxySpringValue(LoxyGlassNumerals.DEFAULT_LIGHT_X, LIGHT_SPRING) { _, _, _ ->
++        invalidate()
++    }
++    private val lightY = LoxySpringValue(LoxyGlassNumerals.DEFAULT_LIGHT_Y, LIGHT_SPRING) { _, _, _ ->
++        invalidate()
++    }
++    private var tiltOn = false
++    private val tiltListener =
++        object : SensorEventListener {
++            override fun onSensorChanged(e: SensorEvent) {
++                val g = SensorManager.GRAVITY_EARTH
++                // Gravity in screen coordinates: rolling the phone moves the light sideways,
++                // tipping it back moves it down.
++                var x = LoxyGlassNumerals.DEFAULT_LIGHT_X - (e.values[0] / g).coerceIn(-1f, 1f) * 0.7f
++                var y = LoxyGlassNumerals.DEFAULT_LIGHT_Y + (e.values[2] / g).coerceIn(-1f, 1f) * 0.5f
++                val len = kotlin.math.sqrt(x * x + y * y)
++                if (len < 0.001f) return
++                x /= len
++                y /= len
++                lightX.animateTo(x)
++                lightY.animateTo(y)
++            }
++
++            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
++        }
++
++    private fun updateTilt() {
++        val want = isAttachedToWindow && large && style == LoxyClockStyle.GLASS && glass &&
++            doze == 0f && windowVisibility == VISIBLE
++        if (want == tiltOn) return
++        val sm = context.getSystemService(SensorManager::class.java) ?: return
++        if (want) {
++            val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
++            tiltOn = sm.registerListener(tiltListener, acc, SensorManager.SENSOR_DELAY_UI)
++        } else {
++            sm.unregisterListener(tiltListener)
++            tiltOn = false
++        }
++    }
++
++    override fun onWindowVisibilityChanged(visibility: Int) {
++        super.onWindowVisibilityChanged(visibility)
++        updateTilt()
++    }
++
+     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+         override fun onChange(selfChange: Boolean) = reload()
+     }
+ 
+     // Real glass numerals over the lock wallpaper, with the depth effect (LoxyGlassNumerals).
+     private val numerals = LoxyGlassNumerals(this)
+-    private val backdropChanged = Runnable { invalidate() }
++    private val backdropChanged = Runnable {
++        updateStretch()
++        invalidate()
++    }
+ 
+     // Vertical placement of the large clock: the lock screen centres the clock in its region,
+     // the user's position moves it to the top, the centre or the bottom of the screen.
+@@ -146,6 +221,7 @@ class LoxyClockView(
+             viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+         }
+         reload()
++        updateTilt()
+     }
+ 
+     override fun onDetachedFromWindow() {
+@@ -165,6 +241,7 @@ class LoxyClockView(
+             numerals.release()
+         }
+         super.onDetachedFromWindow()
++        updateTilt()
+     }
+ 
+     fun setTime(t: String) {
+@@ -201,12 +278,16 @@ class LoxyClockView(
+         // Awake again: the position may be stale (layout changes while dozing are ignored so
+         // that the burn-in shift of the AOD is never cancelled).
+         if (!wasAwake && f == 0f) schedulePlacement()
++        // Into the AOD the clock shrinks a little; waking up it grows back past its size.
++        if (large && wasAod != (f > 0.5f)) zoom.animateTo(if (f > 0.5f) AOD_SCALE else 1f)
++        updateTilt()
+         invalidate()
+     }
+ 
++    /** The lock screen appears (home -> lock, wake up): the clock grows in on its spring. */
+     fun enter() {
+-        pulse.snapTo(0.94f)
+-        pulse.animateTo(1f)
++        zoom.snapTo(ENTER_SCALE)
++        zoom.animateTo(if (doze > 0.5f) AOD_SCALE else 1f)
+     }
+ 
+     fun chargePulse() {
+@@ -286,6 +367,12 @@ class LoxyClockView(
+                 p.typeface = Typeface.create("cursive", Typeface.NORMAL)
+                 p.fontVariationSettings = "'wght' $w"
+             }
++            LoxyClockStyle.GLASS -> {
++                // Tall, narrow glass numerals (iOS 26): Roboto's narrowest width; fitting the
++                // width then makes them taller.
++                p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
++                p.fontVariationSettings = "'wght' $w, 'wdth' 75"
++            }
+             else -> {
+                 // Roboto is a variable font: every weight from 100 to 900.
+                 p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+@@ -341,6 +428,11 @@ class LoxyClockView(
+         for (l in ls) w = max(w, textPaint.measureText(l))
+         val fm = textPaint.fontMetrics
+         var h = (fm.descent - fm.ascent) * ls.size + dateBlock() + chargeBlock()
++        val st = max(stretchTarget, stretch.value())
++        if (large && st > 1.001f && ls.size == 1) {
++            textPaint.getTextBounds(ls[0], 0, ls[0].length, digitBounds)
++            h += (st - 1f) * digitBounds.height()
++        }
+         if (style == LoxyClockStyle.DOTS) {
+             w = dotWidth(time, textSize())
+             h = textSize() + dateBlock() + chargeBlock()
+@@ -393,8 +485,71 @@ class LoxyClockView(
+             }
+         val t = target - natural
+         if (abs(t - translationY) > 0.5f) translationY = t
++        updateStretch()
++    }
++
++    private fun updateStretch() {
++        stretchTarget = computeStretch()
++        if (abs(stretchTarget - stretch.value()) > 0.005f) stretch.animateTo(stretchTarget)
++    }
++
++    /** How far the numerals stretch: to a little below the top of the wallpaper's subject. */
++    private fun computeStretch(): Float {
++        if (!large || doze > 0f || lines().size != 1 || style == LoxyClockStyle.DOTS ||
++            style == LoxyClockStyle.CYBER) {
++            return 1f
++        }
++        val st = LoxyGlassBackdrop.get(context).state ?: return 1f
++        val depth = st.depth ?: return 1f
++        if (depth.isRecycled || width <= 0) return 1f
++        return try {
++            applyFont(textPaint, false)
++            textPaint.textSize = textSize()
++            val text = lines()[0]
++            textPaint.getTextBounds(text, 0, text.length, digitBounds)
++            val digitH = digitBounds.height().toFloat()
++            if (digitH <= 0f) return 1f
++            val loc = IntArray(2)
++            getLocationOnScreen(loc)
++            val tw = textPaint.measureText(text)
++            val left = loc[0] + textX(tw)
++            val top = loc[1] + baseline(textPaint.fontMetrics) + digitBounds.top
++            val toPicture = Matrix()
++            LoxyGlassBackdrop.pictureToScreen(depth.width, depth.height, st.screenW, st.screenH,
++                toPicture)
++            if (!toPicture.invert(toPicture)) return 1f
++            val pt = FloatArray(2)
++            val cols = 24
++            // The subject must leave the upper half of the numerals free.
++            var y = top + digitH * 0.5f
++            while (y < top + digitH * MAX_STRETCH) {
++                var hits = 0
++                for (c in 0 until cols) {
++                    pt[0] = left + tw * (c + 0.5f) / cols
++                    pt[1] = y
++                    toPicture.mapPoints(pt)
++                    val px = pt[0].toInt()
++                    val py = pt[1].toInt()
++                    if (px in 0 until depth.width && py in 0 until depth.height &&
++                        Color.red(depth.getPixel(px, py)) > 128) {
++                        hits++
++                    }
++                }
++                if (hits >= cols / 4) {
++                    return ((y - top + digitH * 0.35f) / digitH).coerceIn(1f, MAX_STRETCH)
++                }
++                y += 6f * density
++            }
++            1f
++        } catch (e: RuntimeException) {
++            1f
++        }
+     }
+ 
++    /** Baseline of the large clock's first line (the date sits above it). */
++    private fun baseline(fm: Paint.FontMetrics): Float =
++        pad + dateBlock() - fm.ascent - fm.descent * 0.2f
++
+     // ------------------------------------------------------------------ colours
+     private fun baseColor(): Int = if (userColor != 0) userColor else themeColor
+ 
+@@ -498,12 +653,17 @@ class LoxyClockView(
+         // The large clock sits at the top of its area with the date above it (iOS / One UI);
+         // the small clock stays centred in its row.
+         var y =
+-            if (large) pad + dateBlock() - fm.ascent - fm.descent * 0.2f
++            if (large) baseline(fm)
+             else (height - totalH) / 2f - fm.ascent
++        // Adaptive time: one line stretched down from the top of the numerals.
++        val sy = if (large && ls.size == 1) stretch.value() else 1f
++        textPaint.getTextBounds(ls[0], 0, ls[0].length, digitBounds)
++        val stretchTop = y + digitBounds.top
++        val extra = (sy - 1f) * digitBounds.height()
+         if (large) {
+             drawDate(canvas, aod, width / 2f, pad + dateSize())
+             drawCharge(canvas, aod, width / 2f,
+-                y + (ls.size - 1) * lineH + fm.descent + dateSize() * 1.5f)
++                y + (ls.size - 1) * lineH + fm.descent + dateSize() * 1.5f + extra)
+         }
+         val color = baseColor()
+         val alpha = (255 * alphaPct / 100f).toInt()
+@@ -519,12 +679,18 @@ class LoxyClockView(
+             // Real glass (refracting the wallpaper) with depth. A chosen colour tints the glass
+             // clearly; "Otomatik" keeps the faint wallpaper tone.
+             val tintAmount = if (userColor != 0) 0.45f else 0.10f
+-            if (numerals.draw(canvas, ls, xs, ys, textPaint, alpha / 255f, color, tintAmount)) {
++            if (numerals.draw(canvas, ls, xs, ys, textPaint, alpha / 255f, color, tintAmount,
++                    sy, stretchTop, lightX.value(), lightY.value())) {
+                 return
+             }
+             // The wallpaper is not readable (a live wallpaper, or still loading): the same
+             // numerals as a glass-like gradient body until it is.
+         }
++        val stretched = sy > 1.001f
++        if (stretched) {
++            canvas.save()
++            canvas.scale(1f, sy, 0f, stretchTop)
++        }
+         for (l in ls) {
+             val x = textX(textPaint.measureText(l))
+             if (aod) {
+@@ -563,6 +729,7 @@ class LoxyClockView(
+             }
+             y += lineH
+         }
++        if (stretched) canvas.restore()
+     }
+ 
+     // ------------------------------------------------------------------ dot matrix
+@@ -627,6 +794,16 @@ class LoxyClockView(
+ 
+         const val AOD_LOCK = "lock"
+         const val AOD_DIM_WALLPAPER = "dim_wallpaper"
++        /** Clock size in the AOD and where it grows in from (see [zoom]). */
++        private const val AOD_SCALE = 0.9f
++        private const val ENTER_SCALE = 0.86f
++        /** Grows past its size and settles (~10 % overshoot). */
++        private val ZOOM_SPRING = floatArrayOf(380f, 0.58f)
++        private val STRETCH_SPRING = floatArrayOf(160f, 0.85f)
++        private val LIGHT_SPRING = floatArrayOf(90f, 1f)
++        /** Adaptive time: at most this many times the numerals' height. */
++        private const val MAX_STRETCH = 2.1f
++
+         const val AOD_BLACK = "black"
+         const val AOD_DOTS = "dots"
+         const val AOD_LED = "led"
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
+index 8723111..42b6e3b 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
+@@ -56,6 +56,10 @@ class LoxyGlassNumerals(private val view: View) {
+         alpha: Float,
+         tint: Int,
+         tintAmount: Float,
++        stretch: Float = 1f,
++        stretchTop: Float = 0f,
++        lightX: Float = DEFAULT_LIGHT_X,
++        lightY: Float = DEFAULT_LIGHT_Y,
+     ): Boolean {
+         val s = shader ?: return false
+         if (!canvas.isHardwareAccelerated) return false
+@@ -64,7 +68,7 @@ class LoxyGlassNumerals(private val view: View) {
+         val w = view.width
+         val h = view.height
+         if (w <= 0 || h <= 0) return false
+-        if (!ensureMasks(lines, xs, ys, textPaint, w, h)) return false
++        if (!ensureMasks(lines, xs, ys, textPaint, w, h, stretch, stretchTop)) return false
+         // Screen -> view-local coordinates (includes translation, scale and every parent). The
+         // screen is the root of the window without its own transform: in SystemUI's remote
+         // preview the root is scaled down into the preview surface, the wallpaper is not.
+@@ -101,6 +105,7 @@ class LoxyGlassNumerals(private val view: View) {
+             1f,
+         )
+         s.setFloatUniform("uTintAmt", tintAmount.coerceIn(0f, 1f))
++        s.setFloatUniform("uLight", lightX, lightY)
+         paint.shader = s
+         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+         paint.shader = null
+@@ -123,10 +128,16 @@ class LoxyGlassNumerals(private val view: View) {
+         textPaint: Paint,
+         w: Int,
+         h: Int,
++        stretch: Float,
++        stretchTop: Float,
+     ): Boolean {
++        // The vertical stretch (adaptive time) is baked into the masks, so the wallpaper is
++        // still sampled at the right place; quantised so a settling spring rebuilds them rarely.
++        val st = Math.round(stretch * 200f) / 200f
+         val key =
+             buildString {
+                 append(w).append('x').append(h).append('|').append(textPaint.textSize)
++                append('|').append(st).append('@').append(stretchTop)
+                 append('|').append(textPaint.typeface?.hashCode())
+                 append('|').append(textPaint.fontVariationSettings)
+                 for (i in lines.indices) append('|').append(lines[i]).append('@')
+@@ -143,9 +154,11 @@ class LoxyGlassNumerals(private val view: View) {
+             maskPaint.color = Color.WHITE
+             maskPaint.maskFilter = null
+             val cc = Canvas(c)
++            cc.scale(1f, st, 0f, stretchTop)
+             for (i in lines.indices) cc.drawText(lines[i], xs[i], ys[i], maskPaint)
+             maskPaint.maskFilter = BlurMaskFilter(5f * density, BlurMaskFilter.Blur.NORMAL)
+             val hc = Canvas(hb)
++            hc.scale(1f, st, 0f, stretchTop)
+             for (i in lines.indices) hc.drawText(lines[i], xs[i], ys[i], maskPaint)
+             maskPaint.maskFilter = null
+             cover = c
+@@ -177,6 +190,10 @@ class LoxyGlassNumerals(private val view: View) {
+     companion object {
+         private const val TAG = "LoxyGlassNumerals"
+ 
++        /** Light from the top left when the phone is held upright. */
++        const val DEFAULT_LIGHT_X = -0.55f
++        const val DEFAULT_LIGHT_Y = -0.835f
++
+         private const val AGSL =
+             """
+             uniform shader uBack;    // blurred lock wallpaper
+@@ -190,6 +207,7 @@ class LoxyGlassNumerals(private val view: View) {
+             uniform float uDepthOn;
+             uniform float4 uTint;
+             uniform float uTintAmt; // 0.10 automatic, more for a chosen colour
++            uniform float2 uLight;  // towards the light (screen space, unit); follows the tilt
+ 
+             half4 main(float2 p) {
+               float cover = uCover.eval(p).a;
+@@ -207,8 +225,8 @@ class LoxyGlassNumerals(private val view: View) {
+               // Frosted glass with a hint of the clock colour.
+               float3 glass = mix(back, float3(1.0), 0.12);
+               glass = mix(glass, uTint.rgb, uTintAmt);
+-              float rim = clamp(dot(dir, float2(-0.55, -0.835)), 0.0, 1.0) * slope;
+-              float shade = clamp(dot(dir, float2(0.55, 0.835)), 0.0, 1.0) * slope;
++              float rim = clamp(dot(dir, uLight), 0.0, 1.0) * slope;
++              float shade = clamp(dot(dir, -uLight), 0.0, 1.0) * slope;
+               glass += rim * 0.65 + slope * 0.08;
+               glass -= shade * 0.10;
+               glass = clamp(glass, 0.0, 1.0);
+diff --git a/packages/LoxyServices/src/com/loxy/services/FirstBoot.java b/packages/LoxyServices/src/com/loxy/services/FirstBoot.java
+index 2072bd9..2132a5b 100644
+--- a/packages/LoxyServices/src/com/loxy/services/FirstBoot.java
++++ b/packages/LoxyServices/src/com/loxy/services/FirstBoot.java
+@@ -37,6 +37,19 @@ final class FirstBoot {
+             Settings.Secure.putInt(cr, LoxyKeys.QUALITY_TIER, 0);
+             Settings.Secure.putInt(cr, MIGRATION_KEY, 1);
+         }
++        // 10 Nov: very fast animations at the display's highest refresh rate (a 120 Hz panel
++        // runs them at 120 fps). AOSP's duration animations get a 0.7x scale; the Loxy springs
++        // follow MOTION_SPEED. Only where the user has not chosen anything yet.
++        if (LoxyKeys.getInt(cr, MIGRATION_KEY, 0) < 2) {
++            putGlobalIfMissing(cr, Settings.Global.ANIMATOR_DURATION_SCALE, "0.7");
++            putGlobalIfMissing(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, "0.7");
++            putGlobalIfMissing(cr, Settings.Global.WINDOW_ANIMATION_SCALE, "0.7");
++            if (Settings.System.getString(cr, Settings.System.PEAK_REFRESH_RATE) == null) {
++                Settings.System.putFloat(cr, Settings.System.PEAK_REFRESH_RATE,
++                        Float.POSITIVE_INFINITY);
++            }
++            Settings.Secure.putInt(cr, MIGRATION_KEY, 2);
++        }
+         int done = LoxyKeys.getInt(cr, LoxyKeys.FIRST_BOOT_DONE, 0);
+         if (done >= BOOT_VERSION) return;
+         Log.i(LoxyApp.TAG, "Applying Loxy first boot defaults (v" + BOOT_VERSION + ")");
+@@ -125,6 +138,12 @@ final class FirstBoot {
+         }
+     }
+ 
++    private static void putGlobalIfMissing(ContentResolver cr, String key, String value) {
++        if (Settings.Global.getString(cr, key) == null) {
++            Settings.Global.putString(cr, key, value);
++        }
++    }
++
+     private static void putIfMissing(ContentResolver cr, String key, String value) {
+         if (Settings.Secure.getString(cr, key) == null) {
+             Settings.Secure.putString(cr, key, value);
+-- 
+2.43.0
+

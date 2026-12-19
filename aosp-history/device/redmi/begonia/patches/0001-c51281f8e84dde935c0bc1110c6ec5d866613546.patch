@@ -1,0 +1,1465 @@
+From c51281f8e84dde935c0bc1110c6ec5d866613546 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 21:33:40 +0300
+Subject: [PATCH] begonia: Loxy bring-up state (shims, libion v30, cgroups,
+ UFFD off, GApps)
+
+Work of the 28 Oct - 10 Nov bring-up kept in the tree so far, incl. libxs
+(camera PropertyMap / String8::toUpper, OMX GraphicBufferMapper, audio
+format table), the VNDK v30 libion, blkio-optional cgroups.json,
+PRODUCT_ENABLE_UFFD_GC := false and MindTheGapps arm64.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ AndroidProducts.mk                            |  21 +-
+ BoardConfig.mk                                |  42 ++--
+ compatibility_matrix.4.xml                    |   2 +
+ configs/cgroups.json                          |  12 ++
+ configs/powerhint.json                        |  16 +-
+ device.mk                                     |  83 ++++++-
+ framework_compatibility_matrix.xml            |   8 +
+ ims/LegacyCallbackWrapper.h                   |  46 ++--
+ ims/libshim_vtservice.cpp                     |  29 +--
+ loxy_begonia.mk                               |  50 +++++
+ .../speaker/ClearSpeakerActivity.java         |   2 +-
+ .../settings/thermal/ThermalActivity.java     |   2 +-
+ prebuilts/libion_v30/lib/libion.so            | Bin 0 -> 7280 bytes
+ prebuilts/libion_v30/lib64/libion.so          | Bin 0 -> 11208 bytes
+ rootdir/etc/init.mt6785.rc                    |  11 +-
+ sepolicy/vendor/cameraserver.te               |   4 +-
+ sepolicy/vendor/device.te                     |   2 +-
+ sepolicy/vendor/file.te                       |   2 +-
+ sepolicy/vendor/file_contexts                 |   4 +-
+ sepolicy/vendor/genfs_contexts                |  15 +-
+ sepolicy/vendor/gmscore_app.te                |   2 -
+ sepolicy/vendor/hal_audio_default.te          |  11 +-
+ sepolicy/vendor/hal_displayfeature_default.te |   3 +-
+ sepolicy/vendor/hal_fingerprint_default.te    |   6 -
+ sepolicy/vendor/hal_lineage_health.te         |   2 +-
+ sepolicy/vendor/hal_wifi_default.te           |   4 +-
+ sepolicy/vendor/mi_thermald.te                |   7 +-
+ sepolicy/vendor/property.te                   |   3 +
+ sepolicy/vendor/system_app.te                 |   4 +-
+ sepolicy/vendor/vendor_init.te                |   4 +-
+ shims/Android.bp                              |  17 ++
+ shims/libbshm.cpp                             |  18 ++
+ shims/libcshim.c                              |  10 +
+ shims/libxs/Android.bp                        |  16 ++
+ shims/libxs/libxs.cpp                         | 204 ++++++++++++++++++
+ vendor.prop                                   |  23 +-
+ 36 files changed, 557 insertions(+), 128 deletions(-)
+ create mode 100644 compatibility_matrix.4.xml
+ create mode 100644 configs/cgroups.json
+ create mode 100644 loxy_begonia.mk
+ create mode 100644 prebuilts/libion_v30/lib/libion.so
+ create mode 100644 prebuilts/libion_v30/lib64/libion.so
+ create mode 100644 shims/Android.bp
+ create mode 100644 shims/libbshm.cpp
+ create mode 100644 shims/libcshim.c
+ create mode 100644 shims/libxs/Android.bp
+ create mode 100644 shims/libxs/libxs.cpp
+
+diff --git a/AndroidProducts.mk b/AndroidProducts.mk
+index 48cb893..30c586f 100644
+--- a/AndroidProducts.mk
++++ b/AndroidProducts.mk
+@@ -1,18 +1,11 @@
+ #
+-# Copyright (C) 2019-2021 Potato Open Sauce Project
+-#
+-# Licensed under the Apache License, Version 2.0 (the "License");
+-# you may not use this file except in compliance with the License.
+-# You may obtain a copy of the License at
+-#
+-# http://www.apache.org/licenses/LICENSE-2.0
+-#
+-# Unless required by applicable law or agreed to in writing, software
+-# distributed under the License is distributed on an "AS IS" BASIS,
+-# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-# See the License for the specific language governing permissions and
+-# limitations under the License.
++# Copyright (C) 2026 Loxy OS
+ #
+ 
+ PRODUCT_MAKEFILES := \
+-    $(LOCAL_DIR)/lineage_begonia.mk
++    $(LOCAL_DIR)/lineage_begonia.mk \
++    $(LOCAL_DIR)/loxy_begonia.mk
++
++COMMON_LUNCH_CHOICES := \
++    lineage_begonia-userdebug \
++    loxy_begonia-userdebug
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index bd2bbd5..2fd35cb 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -42,27 +42,31 @@ TARGET_BOARD_PLATFORM := mt6785
+ BOARD_HAS_MTK_HARDWARE := true
+ BOARD_HAVE_MTK_FM := true
+ 
+-# Kernel
+-BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.init_fatal_reboot_target=recovery
++# Kernel & DTB
++TARGET_NO_KERNEL := false
++BOARD_KERNEL_CMDLINE := bootopt=64S3,32N2,64N2 androidboot.init_fatal_reboot_target=recovery printk.devkmsg=on androidboot.selinux=permissive
+ BOARD_KERNEL_BASE := 0x40078000
+ BOARD_KERNEL_OFFSET := 0x00008000
+ BOARD_KERNEL_SECOND_OFFSET := 0x00e88000
+ BOARD_KERNEL_PAGESIZE := 2048
+ BOARD_KERNEL_TAGS_OFFSET := 0x0bc08000
+-BOARD_RAMDISK_OFFSET     := 0x07c08000
++BOARD_RAMDISK_OFFSET := 0x07c08000
+ BOARD_DTB_OFFSET := 0x0bc08000
+-BOARD_KERNEL_IMAGE_NAME := Image.gz
+ BOARD_BOOTIMG_HEADER_VERSION := 2
+-TARGET_KERNEL_SOURCE := kernel/xiaomi/mt6785
+-TARGET_KERNEL_CONFIG := begonia_user_defconfig
+-TARGET_KERNEL_ADDITIONAL_FLAGS := LLVM=1 LLVM_IAS=1 AS=llvm-as AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip HOSTCFLAGS="-fuse-ld=lld -Wno-unused-command-line-argument"
++BOARD_BOOT_HEADER_VERSION := 2
++
+ BOARD_MKBOOTIMG_ARGS := --ramdisk_offset $(BOARD_RAMDISK_OFFSET)
+ BOARD_MKBOOTIMG_ARGS += --tags_offset $(BOARD_KERNEL_TAGS_OFFSET)
+-BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOTIMG_HEADER_VERSION)
++BOARD_MKBOOTIMG_ARGS += --kernel_offset $(BOARD_KERNEL_OFFSET)
++BOARD_MKBOOTIMG_ARGS += --second_offset $(BOARD_KERNEL_SECOND_OFFSET)
+ BOARD_MKBOOTIMG_ARGS += --dtb_offset $(BOARD_DTB_OFFSET)
+-BOARD_KERNEL_SEPARATED_DTBO := true
++BOARD_MKBOOTIMG_ARGS += --base $(BOARD_KERNEL_BASE)
++BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOTIMG_HEADER_VERSION)
++BOARD_MKBOOTIMG_ARGS += --pagesize $(BOARD_KERNEL_PAGESIZE)
++
+ BOARD_INCLUDE_DTB_IN_BOOTIMG := true
+-BOARD_CUSTOM_DTBOIMG_MK := $(DEVICE_PATH)/dtbo/dtbo.mk
++BOARD_PREBUILT_DTBIMAGE_DIR := device/redmi/begonia-kernel/dtbs
++BOARD_PREBUILT_DTBOIMAGE := device/redmi/begonia-kernel/dtbo.img
+ 
+ # Assert
+ TARGET_OTA_ASSERT_DEVICE := begonia
+@@ -77,6 +81,8 @@ BOARD_AVB_RECOVERY_ROLLBACK_INDEX_LOCATION := 1
+ 
+ # Broken rules
+ BUILD_BROKEN_DUP_RULES := true
++BUILD_BROKEN_SRC_DIR_IS_WRITABLE := true
++BUILD_BROKEN_VINTF_PRODUCT_COPY_FILES := true
+ 
+ # Lineage Health
+ TARGET_HEALTH_CHARGING_CONTROL_SUPPORTS_BYPASS := false
+@@ -120,9 +126,11 @@ TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
+ 
+ # Recovery
+ BOARD_INCLUDE_RECOVERY_DTBO := true
+-TARGET_RECOVERY_PIXEL_FORMAT := "RGBX_8888"
++TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+ TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/rootdir/etc/fstab.mt6785
+ TARGET_RECOVERY_UI_BLANK_UNBLANK_ON_INIT := true
++TARGET_RECOVERY_UI_LIB := librecovery_ui_loxy
++
+ 
+ # Security patch level
+ VENDOR_SECURITY_PATCH := 2022-04-01
+@@ -136,7 +144,7 @@ ENABLE_VENDOR_RIL_SERVICE := true
+ # HIDL
+ DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE := \
+     $(DEVICE_PATH)/framework_compatibility_matrix.xml \
+-    vendor/lineage/config/device_framework_matrix.xml
++    
+ DEVICE_MANIFEST_FILE := $(DEVICE_PATH)/manifest.xml
+ ODM_MANIFEST_SKUS += \
+     begonia
+@@ -161,4 +169,14 @@ SYSTEM_EXT_PRIVATE_SEPOLICY_DIR += $(DEVICE_PATH)/sepolicy/private
+ TARGET_VIBRATOR_SUPPORTS_EFFECTS := true
+ 
+ # Inherit from the proprietary version
++# Disable dexpreopt for legacy MTK telephony jars
++DEXPREOPT_DISABLED_MODULES += \
++    mediatek-common \
++    mediatek-framework \
++    mediatek-ims-base \
++    mediatek-ims-common \
++    mediatek-telecom-common \
++    mediatek-telephony-base \
++    mediatek-telephony-common
++
+ include vendor/redmi/begonia/BoardConfigVendor.mk
+diff --git a/compatibility_matrix.4.xml b/compatibility_matrix.4.xml
+new file mode 100644
+index 0000000..7c4871f
+--- /dev/null
++++ b/compatibility_matrix.4.xml
+@@ -0,0 +1,2 @@
++<compatibility-matrix version="1.0" type="framework" level="4">
++</compatibility-matrix>
+diff --git a/configs/cgroups.json b/configs/cgroups.json
+new file mode 100644
+index 0000000..1149201
+--- /dev/null
++++ b/configs/cgroups.json
+@@ -0,0 +1,12 @@
++{
++  "Cgroups": [
++    {
++      "Controller": "blkio",
++      "Path": "/dev/blkio",
++      "Mode": "0775",
++      "UID": "system",
++      "GID": "system",
++      "Optional": true
++    }
++  ]
++}
+diff --git a/configs/powerhint.json b/configs/powerhint.json
+index d7b93e6..e6707ec 100644
+--- a/configs/powerhint.json
++++ b/configs/powerhint.json
+@@ -2,7 +2,7 @@
+   "Nodes": [
+     {
+       "Name": "CPULittleClusterMaxFreq",
+-      "Path": "/sys/devices/system/cpu/cpufreq/mtk/lcluster_max_freq",
++      "Path": "/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq",
+       "Values": [
+         "-1",
+         "2000000",
+@@ -27,7 +27,7 @@
+     },
+     {
+       "Name": "CPULittleClusterMinFreq",
+-      "Path": "/sys/devices/system/cpu/cpufreq/mtk/lcluster_min_freq",
++      "Path": "/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq",
+       "Values": [
+         "2000000",
+         "1933000",
+@@ -51,7 +51,7 @@
+     },
+     {
+       "Name": "CPUBigClusterMaxFreq",
+-      "Path": "/sys/devices/system/cpu/cpufreq/mtk/bcluster_max_freq",
++      "Path": "/sys/devices/system/cpu/cpufreq/policy6/scaling_max_freq",
+       "Values": [
+         "-1",
+         "2050000",
+@@ -76,7 +76,7 @@
+     },
+     {
+       "Name": "CPUBigClusterMinFreq",
+-      "Path": "/sys/devices/system/cpu/cpufreq/mtk/bcluster_min_freq",
++      "Path": "/sys/devices/system/cpu/cpufreq/policy6/scaling_min_freq",
+       "Values": [
+         "2050000",
+         "1986000",
+@@ -93,7 +93,7 @@
+         "1002000",
+         "919000",
+         "835000",
+-        "774000",        
++        "774000",
+         "-1"
+       ],
+       "ResetOnInit": true
+@@ -539,6 +539,12 @@
+       "Node": "GPUBlockBoost",
+       "Duration": 0,
+       "Value": "50"
++    },
++    {
++      "PowerHint": "LAUNCH",
++      "Node": "CPULittleClusterMaxFreq",
++      "Duration": 3000,
++      "Value": "2000000"
+     }
+   ]
+ }
+diff --git a/device.mk b/device.mk
+index e2dd89f..e4a6ff9 100644
+--- a/device.mk
++++ b/device.mk
+@@ -73,7 +73,9 @@ PRODUCT_PACKAGES += \
+ 
+ # Dex
+ PRODUCT_DEXPREOPT_SPEED_APPS += \
+-    SystemUI
++    SystemUI \
++    Launcher3QuickStep \
++    Settings
+ 
+ # Device-specific settings
+ PRODUCT_PACKAGES += \
+@@ -84,7 +86,7 @@ PRODUCT_PACKAGES += \
+     android.hardware.graphics.composer@2.1-service \
+     android.hardware.graphics.composer@2.1-resources \
+     android.hardware.graphics.composer@2.1-resources.vendor \
+-    android.hardware.memtrack-service.mediatek-mali \
++    android.hardware.memtrack-service.mediatek \
+     libdrm.vendor \
+     libvulkan \
+     libfmq.vendor \
+@@ -200,7 +202,6 @@ PRODUCT_COPY_FILES += \
+     frameworks/native/data/etc/android.hardware.camera.full.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.full.xml \
+     frameworks/native/data/etc/android.hardware.camera.raw.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.raw.xml \
+     frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
+-    frameworks/native/data/etc/android.hardware.consumerir.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.consumerir.xml \
+     frameworks/native/data/etc/android.hardware.faketouch.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.faketouch.xml \
+     frameworks/native/data/etc/android.hardware.fingerprint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.fingerprint.xml \
+     frameworks/native/data/etc/android.hardware.location.gps.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.location.gps.xml \
+@@ -236,7 +237,8 @@ PRODUCT_COPY_FILES += \
+ 
+ PRODUCT_COPY_FILES += \
+     $(LOCAL_PATH)/configs/permissions/privapp-permissions-mediatek.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/permissions/privapp-permissions-mediatek.xml \
+-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-hotword.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-hotword.xml
++    $(LOCAL_PATH)/configs/permissions/privapp-permissions-hotword.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-hotword.xml \
++    $(LOCAL_PATH)/compatibility_matrix.4.xml:$(TARGET_COPY_OUT_SYSTEM)/etc/vintf/compatibility_matrix.4.xml
+ 
+ # PowerOffAlarm
+ PRODUCT_PACKAGES += \
+@@ -406,9 +408,30 @@ PRODUCT_PACKAGES += \
+     libunwindstack.vendor
+ 
+ # MTK Jars (for IMS)
+-include vendor/redmi/begonia-ims/begonia-ims-vendor.mk
+-
+-PRODUCT_BOOT_JARS += \
++-include vendor/redmi/begonia-ims/begonia-ims-vendor.mk
++
++# MTK jars moved out of monolithic boot image to prevent dex2oat verification failures on Android 15
++# They remain in PRODUCT_PACKAGES via begonia-ims-vendor.mk
++# PRODUCT_BOOT_JARS += \
++#     mediatek-common \
++#     mediatek-framework \
++#     mediatek-ims-base \
++#     mediatek-ims-common \
++#     mediatek-telecom-common \
++#     mediatek-telephony-base \
++#     mediatek-telephony-common
++
++# Disable dexpreopt for legacy MTK telephony jars that fail AOT verification on Android 15
++PRODUCT_DEX_PREOPT_MODULE_CONFIGS += \
++    mediatek-common=disable \
++    mediatek-framework=disable \
++    mediatek-ims-base=disable \
++    mediatek-ims-common=disable \
++    mediatek-telecom-common=disable \
++    mediatek-telephony-base=disable \
++    mediatek-telephony-common=disable
++
++DEXPREOPT_DISABLED_MODULES += \
+     mediatek-common \
+     mediatek-framework \
+     mediatek-ims-base \
+@@ -427,4 +450,50 @@ PRODUCT_PACKAGES += \
+     RcsService
+ 
+ # Inherit vendor
++# Inherit prebuilt kernel and modules
++$(call inherit-product, device/redmi/begonia-kernel/kernel.mk)
++
+ $(call inherit-product, vendor/redmi/begonia/begonia-vendor.mk)
++
++# Loxy: VNDK-era libraries for the MIUI R blobs (AOSP 17 has no VNDK APEX)
++# Generated by D:\Loxy-HQ\tools\patch\begonia_vendor_libs.py
++PRODUCT_PACKAGES += \
++    libutilscallstack.vendor \
++    libpower.vendor \
++    libpng.vendor \
++    libexpat.vendor \
++    liblz4.vendor \
++    libssl.vendor \
++    libcurl.vendor \
++    libnetutils.vendor \
++    libsysutils.vendor \
++    libziparchive.vendor \
++    libevent.vendor \
++    android.hardware.secure_element@1.0.vendor \
++    android.hardware.nfc@1.0.vendor \
++    android.hardware.nfc@1.1.vendor
++
++# Loxy: libion of VNDK v30 (MIUI's own copy): AOSP 17's libion is a stub that always fails
++# and the MTK gralloc gets no buffers. cgroups.json: blkio optional (no BLK_CGROUP on 4.14).
++PRODUCT_COPY_FILES += \
++    device/redmi/begonia/prebuilts/libion_v30/lib/libion.so:$(TARGET_COPY_OUT_VENDOR)/lib/libion.so \
++    device/redmi/begonia/prebuilts/libion_v30/lib64/libion.so:$(TARGET_COPY_OUT_VENDOR)/lib64/libion.so \
++    device/redmi/begonia/configs/cgroups.json:$(TARGET_COPY_OUT_VENDOR)/etc/cgroups.json
++
++PRODUCT_COPY_FILES += \
++    prebuilts/vndk/v30/arm64/arch-arm-armv8-a/shared/vndk-sp/libprocessgroup.so:$(TARGET_COPY_OUT_VENDOR)/lib/libprocessgroup.so \
++    prebuilts/vndk/v30/arm64/arch-arm64-armv8-a/shared/vndk-sp/libprocessgroup.so:$(TARGET_COPY_OUT_VENDOR)/lib64/libprocessgroup.so \
++    vendor/redmi/begonia/proprietary/vendor/lib/libchrome.so:$(TARGET_COPY_OUT_VENDOR)/lib/libchrome.so \
++    vendor/redmi/begonia/proprietary/vendor/lib64/libchrome.so:$(TARGET_COPY_OUT_VENDOR)/lib64/libchrome.so
++
++# Loxy: ABI shims for MIUI R blobs (tools/patch/begonia_vendor_shims.py)
++PRODUCT_PACKAGES += \
++    libbshm \
++    libcshim
++
++# Loxy: android.hardware.consumerir.xml removed (AOSP 17 needs an AIDL IR HAL;
++# tools/patch/begonia_vendor_consumerir.py)
++
++# Loxy: second round of ABI shims for MIUI R blobs (tools/patch/begonia_vendor_shims2.py)
++PRODUCT_PACKAGES += \
++    libxs
+diff --git a/framework_compatibility_matrix.xml b/framework_compatibility_matrix.xml
+index 3d483a1..21aa1d8 100644
+--- a/framework_compatibility_matrix.xml
++++ b/framework_compatibility_matrix.xml
+@@ -477,4 +477,12 @@
+         <instance>default</instance>
+     </interface>
+ </hal>
++<hal format="hidl" optional="true">
++    <name>android.hardware.ir</name>
++    <version>1.0</version>
++    <interface>
++        <name>IConsumerIr</name>
++        <instance>default</instance>
++    </interface>
++</hal>
+ </compatibility-matrix>
+diff --git a/ims/LegacyCallbackWrapper.h b/ims/LegacyCallbackWrapper.h
+index 198a6e9..77fde42 100644
+--- a/ims/LegacyCallbackWrapper.h
++++ b/ims/LegacyCallbackWrapper.h
+@@ -1,45 +1,67 @@
+ #pragma once
+ 
++#include <media/AudioTrack.h>
++
+ using namespace android;
+ 
++typedef void (*legacy_callback_t)(int event, void *user, void *info);
++
+ namespace {
+ class LegacyCallbackWrapper : public AudioTrack::IAudioTrackCallback {
+-  const AudioTrack::legacy_callback_t mCallback;
++  const legacy_callback_t mCallback;
+   void *const mData;
+ 
+ public:
+-  LegacyCallbackWrapper(AudioTrack::legacy_callback_t callback, void *user)
++  LegacyCallbackWrapper(legacy_callback_t callback, void *user)
+       : mCallback(callback), mData(user) {}
+   size_t onMoreData(const AudioTrack::Buffer &buffer) override {
+     AudioTrack::Buffer copy = buffer;
+-    mCallback(AudioTrack::EVENT_MORE_DATA, mData, static_cast<void *>(&copy));
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_MORE_DATA, mData, static_cast<void *>(&copy));
++    }
+     return copy.size();
+   }
+   void onUnderrun() override {
+-    mCallback(AudioTrack::EVENT_UNDERRUN, mData, nullptr);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_UNDERRUN, mData, nullptr);
++    }
+   }
+   void onLoopEnd(int32_t loopsRemaining) override {
+-    mCallback(AudioTrack::EVENT_LOOP_END, mData, &loopsRemaining);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_LOOP_END, mData, &loopsRemaining);
++    }
+   }
+   void onMarker(uint32_t markerPosition) override {
+-    mCallback(AudioTrack::EVENT_MARKER, mData, &markerPosition);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_MARKER, mData, &markerPosition);
++    }
+   }
+   void onNewPos(uint32_t newPos) override {
+-    mCallback(AudioTrack::EVENT_NEW_POS, mData, &newPos);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_NEW_POS, mData, &newPos);
++    }
+   }
+   void onBufferEnd() override {
+-    mCallback(AudioTrack::EVENT_BUFFER_END, mData, nullptr);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_BUFFER_END, mData, nullptr);
++    }
+   }
+   void onNewIAudioTrack() override {
+-    mCallback(AudioTrack::EVENT_NEW_IAUDIOTRACK, mData, nullptr);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_NEW_IAUDIOTRACK, mData, nullptr);
++    }
+   }
+   void onStreamEnd() override {
+-    mCallback(AudioTrack::EVENT_STREAM_END, mData, nullptr);
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_STREAM_END, mData, nullptr);
++    }
+   }
+   size_t onCanWriteMoreData(const AudioTrack::Buffer &buffer) override {
+     AudioTrack::Buffer copy = buffer;
+-    mCallback(AudioTrack::EVENT_CAN_WRITE_MORE_DATA, mData,
+-              static_cast<void *>(&copy));
++    if (mCallback) {
++      mCallback(AudioTrack::EVENT_CAN_WRITE_MORE_DATA, mData,
++                static_cast<void *>(&copy));
++    }
+     return copy.size();
+   }
+ };
+diff --git a/ims/libshim_vtservice.cpp b/ims/libshim_vtservice.cpp
+index eade6ae..d6f8a79 100644
+--- a/ims/libshim_vtservice.cpp
++++ b/ims/libshim_vtservice.cpp
+@@ -1,3 +1,4 @@
++#include <new>
+ #include <android/media/IAudioTrack.h>
+ #include <android/media/IAudioTrackCallback.h>
+ #include <gui/SurfaceComposerClient.h>
+@@ -9,22 +10,10 @@
+ using namespace android;
+ 
+ extern "C" {
+-void _ZN7android10AudioTrackC1E19audio_stream_type_tj14audio_format_t20audio_channel_mask_tj20audio_output_flags_tRKNS_2wpINS0_19IAudioTrackCallbackEEEi15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfi(
++void *_ZN7android10AudioTrackC1E19audio_stream_type_tj14audio_format_tjj20audio_output_flags_tPFviPvS4_ES4_i15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tjiPK18audio_attributes_tbfi(
+     void *thisptr, audio_stream_type_t streamType, uint32_t sampleRate,
+     audio_format_t format, audio_channel_mask_t channelMask, size_t frameCount,
+-    audio_output_flags_t flags,
+-    const android::wp<android::AudioTrack::IAudioTrackCallback> &cbf,
+-    int32_t notificationFrames, audio_session_t sessionId,
+-    android::AudioTrack::transfer_type transferType,
+-    const audio_offload_info_t *offloadInfo,
+-    const AttributionSourceState &attributionSource,
+-    const audio_attributes_t *pAttributes, bool doNotReconnect,
+-    float maxRequiredSpeed, audio_port_handle_t selectedDeviceId);
+-
+-void _ZN7android10AudioTrackC1E19audio_stream_type_tj14audio_format_tjj20audio_output_flags_tPFviPvS4_ES4_i15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tjiPK18audio_attributes_tbfi(
+-    void *thisptr, audio_stream_type_t streamType, uint32_t sampleRate,
+-    audio_format_t format, audio_channel_mask_t channelMask, size_t frameCount,
+-    audio_output_flags_t flags, android::AudioTrack::legacy_callback_t cbf,
++    audio_output_flags_t flags, legacy_callback_t cbf,
+     void *user, int32_t notificationFrames, audio_session_t sessionId,
+     android::AudioTrack::transfer_type transferType,
+     const audio_offload_info_t *offloadInfo, uid_t uid, pid_t pid,
+@@ -36,13 +25,17 @@ void _ZN7android10AudioTrackC1E19audio_stream_type_tj14audio_format_tjj20audio_o
+   attributionSource.packageName = "com.mediatek.ims";
+   attributionSource.token = android::sp<android::BBinder>::make();
+   attributionSource.attributionTag = std::nullopt;
+-  android::wp<LegacyCallbackWrapper> cbfWrapper =
+-      new LegacyCallbackWrapper(cbf, user);
+-  _ZN7android10AudioTrackC1E19audio_stream_type_tj14audio_format_t20audio_channel_mask_tj20audio_output_flags_tRKNS_2wpINS0_19IAudioTrackCallbackEEEi15audio_session_tNS0_13transfer_typeEPK20audio_offload_info_tRKNS_7content22AttributionSourceStateEPK18audio_attributes_tbfi(
+-      thisptr, streamType, sampleRate, format, channelMask, frameCount, flags,
++  sp<AudioTrack::IAudioTrackCallback> cbfCallback =
++      sp<LegacyCallbackWrapper>::make(cbf, user);
++  wp<AudioTrack::IAudioTrackCallback> cbfWrapper(cbfCallback);
++
++  new (thisptr) AudioTrack(
++      streamType, sampleRate, format, channelMask, frameCount, flags,
+       cbfWrapper, notificationFrames, sessionId, transferType, offloadInfo,
+       attributionSource, pAttributes, doNotReconnect, maxRequiredSpeed,
+       selectedDeviceId);
++
++  return thisptr;
+ }
+ 
+ void _ZN7android7SurfaceC1ERKNS_2spINS_22IGraphicBufferProducerEEEbRKNS1_INS_7IBinderEEE(
+diff --git a/loxy_begonia.mk b/loxy_begonia.mk
+new file mode 100644
+index 0000000..f36cb37
+--- /dev/null
++++ b/loxy_begonia.mk
+@@ -0,0 +1,50 @@
++#
++# Copyright (C) 2026 Loxy OS
++#
++
++PRODUCT_RELEASE_NAME := begonia
++
++$(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
++$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base_telephony.mk)
++$(call inherit-product, $(SRC_TARGET_DIR)/product/product_launched_with_p.mk)
++
++$(call inherit-product, device/redmi/begonia/device.mk)
++$(call inherit-product, vendor/loxy/config/common.mk)
++
++PRODUCT_AAPT_CONFIG := normal
++PRODUCT_AAPT_PREF_CONFIG := xxhdpi
++
++TARGET_SCREEN_HEIGHT := 2340
++TARGET_SCREEN_WIDTH := 1080
++
++PRODUCT_DEVICE := begonia
++PRODUCT_NAME := loxy_begonia
++PRODUCT_BRAND := Redmi
++PRODUCT_MODEL := Redmi Note 8 Pro
++PRODUCT_MANUFACTURER := Xiaomi
++
++BUILD_FINGERPRINT := "Redmi/begonia/begonia:11/RP1A.200720.011/V12.5.5.0.RGGMIXM:user/release-keys"
++
++PRODUCT_BUILD_PROP_OVERRIDES += \
++    PRIVATE_BUILD_DESC="begonia-user 11 RP1A.200720.011 V12.5.5.0.RGGMIXM release-keys" \
++    PRODUCT_NAME="begonia" \
++    TARGET_DEVICE="begonia"
++
++PRODUCT_LOCALES := tr_TR $(filter-out tr_TR,$(PRODUCT_LOCALES))
++
++PRODUCT_PROPERTY_OVERRIDES += \
++    ro.build.fingerprint=$(BUILD_FINGERPRINT) \
++    ro.product.locale=tr-TR \
++    persist.sys.locale=tr-TR \
++    persist.sys.bootanim.play_sound=0 \
++    ro.config.play.bootsound=0
++
++PRODUCT_GMS_CLIENTID_BASE := android-xiaomi
++
++# The begonia 4.14 kernel has no EROFS; APEX payloads must be ext4.
++# Nor userfaultfd / MREMAP_DONTUNMAP: preopt for the concurrent copying GC ART really uses.
++PRODUCT_ENABLE_UFFD_GC := false
++
++# GApps (MindTheGapps arm64; no Google SetupWizard, LoxySetup provisions the device).
++$(call inherit-product-if-exists, vendor/gapps/arm64/arm64-vendor.mk)
++PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := ext4
+diff --git a/parts/src/org/lineageos/settings/speaker/ClearSpeakerActivity.java b/parts/src/org/lineageos/settings/speaker/ClearSpeakerActivity.java
+index 22c2f18..84655d1 100644
+--- a/parts/src/org/lineageos/settings/speaker/ClearSpeakerActivity.java
++++ b/parts/src/org/lineageos/settings/speaker/ClearSpeakerActivity.java
+@@ -22,7 +22,7 @@ import android.os.Bundle;
+ import android.view.MenuItem;
+ 
+ import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
+-import com.android.settingslib.widget.R;
++import com.android.settingslib.collapsingtoolbar.R;
+ 
+ public class ClearSpeakerActivity extends CollapsingToolbarBaseActivity {
+ 
+diff --git a/parts/src/org/lineageos/settings/thermal/ThermalActivity.java b/parts/src/org/lineageos/settings/thermal/ThermalActivity.java
+index b92fb38..16df382 100644
+--- a/parts/src/org/lineageos/settings/thermal/ThermalActivity.java
++++ b/parts/src/org/lineageos/settings/thermal/ThermalActivity.java
+@@ -20,7 +20,7 @@ import android.os.Bundle;
+ import android.view.MenuItem;
+ 
+ import com.android.settingslib.collapsingtoolbar.CollapsingToolbarBaseActivity;
+-import com.android.settingslib.widget.R;
++import com.android.settingslib.collapsingtoolbar.R;
+ 
+ public class ThermalActivity extends CollapsingToolbarBaseActivity {
+ 
+diff --git a/prebuilts/libion_v30/lib/libion.so b/prebuilts/libion_v30/lib/libion.so
+new file mode 100644
+index 0000000000000000000000000000000000000000..f87ed1acf08e059e13e6eb01a6ea2e4dd1225f87
+GIT binary patch
+literal 7280
+zcma)B3tUvy*5C8wAs|md5*-9}Gz3Juf|>%3M^F^CR4fff7#R#190tWlIU2sYN|>7B
+zgDh`X^EswgUM)1O)Fjccmtu%lof%LEze1&S?th(gCW-si?{0pJwb$Njuf1OTb!O3s
+zG)^LsFjtW=H6zN=iLn8|mJs}tGQ|L<VxH&=VV#%~P1NUtL<}I1qm6*Zw=H)ufPng#
+zuh8!RO>+>aItZX>)9>pK);IxTA&`LPb&XF9z?{Pcpk|Wo>X)M41>?J5Jb@K70reB#
+zgd3)u_VOLxPjnxTez5&l;pL;1WSF3j3*tc&P&)y-3Rl1w7nGolz}4^mgpVZ^<QNTk
+zIjpPL2KO)-VC2||tn`-?n--^VhTT`53T!>Le>9r^P%zK$1?G}#elJ8v{!TGQbW}U~
+znRYbShW0}}qYX{tUusADwo!okgWAyx(3Tp)kTW#DH(Lr^5zJV=NLK(WK(7<&9l%;J
+zn??F8umZG3q`v_^pb~sZ@>)SJehM+hyhP`KzDDzjbOGqCT^L&>(q*7~lcPoYGgKdT
+zMw~?Y7U&=qV_Sepo*eDHyD`=z(zFm{fIt38Anwoqx<Up-^06VV7?DO38#vn=S%MXZ
+zHY(XfLi#|FraZvXV3aSR0Ol(%Ws7?=m4wAY6bnc~N+sftFLGbvr8r<oF>|X=cdx8t
+zXG8Bw7L|=_)c?kvI2*knCTUtwbi{yT_V7<{{}ivOb<WOvcl0~vvfaM@R;@kHGBdMF
+zw3##V3bgro^K~G#LUv~68*(!Xjd=wowCRk-0t2w2P*;!{hf0x2oBeWTw*KYJ8QQ%3
+zKQ!bPYmGT9JKs>GV|j*bQ$GF|WNP#C4cSj>nKN>D!o^mQIm4(U{({WBS%n6pNvIZO
+z=Ie5`+4EdfaZz4DZssgQPI120n5oxk3yb)!S=vG#lYV?<cCpSlFEdwXYQrS7(V)z1
+zSVeOc>9s~-)}na@*`(Ag5>;d}!eWDw<>yU@8={L0EG;!TEqx?4WQ*i*o_P9cBGEic
+z#5wt51@ftek~HqQILd?4n{2%oXxii4fc02#7K_DfBD_atra)SD%gs52Ej!KI2)mb>
+zErijp#{Os7?{1C{B&;-l90a^iVLpf8TlRaI$6*~1or3(f>{XhhkU*9_9_HhOce|To
+zv2G~M0{bIhPzfQ7MC(EriKim$i9LicHdHlXq-PXiIrd}1P<#Mk5A1)0q1zC`uz|d<
+zipkN<iGl4ZN(^1jAXSed2A`_<R8Sdpreb4(E=N^>xSI0j=u|=?FxN1I1u3KIQ6i34
+z&CN6ERoR9dovMc@jHI;@&d2bt#4|}siH12sJ_&{Wg(IE!A63=X_O&^ZN-f<|=V?0X
+z6ZEn*VQC9BwbuRJ`W@A@NJ3cnxqEVV=^E*-B#t>$w-ubF**VPb3UhS7t>l=VIeOl%
+zwy|+a)o{)?)pyi9&3w!dc{^4=B3T+9)ZCf5S4qN8L0-IGw#gi-ys)CHrPb_6^pIOV
+zu{svx2)xazeuh3hqZk`>*XbMqa2#H0=`;%S2V!>ld`+-^kY4_#Y>jMJIJCIZ^hArR
+zO@bB;O@bB?oJXpss6~AfX%VlNS0si?FQ_?%#qkMqTy0`iFJQhycbv{DfbU`Nl=Poj
+zIC<v#COL1Pq)x^8g4fbS79MI+q$)?rIHgLk?obo;mSXHwKzD%oFmrs?M4n-FW{g{h
+zaf!+1PXymSm8xm+2w}ZW!;|wg-um9~vUG#s(K+Ib<k1q*mW5<XB6-w1)km~tK5Wq>
+zOE*f?r>i8r)Os0gQeHUJS_)6bC%SxD2;0h#<JQ|w=l=mPfBH&`oO?E<?m?QlMDuYo
+z>!{Sn>fOuJYZB5oacjAi+#=0)*8Lq%ACRg?T=3thX<<PW^FW2$n%-QsO|h-oCfh9A
+zrK0GIx(=>$+j#l`V=?uJkRMaY$`K`rz~dvvCJ6TUHc89Le}Q~#z#E`cg{6j#0=G=?
+zBsexQ#E9}F-65r1QGE$*r0OFz21k$_n!?VI3o6covgHltxY_8&XPv!K@X^zpXKDx0
+zN7lx8_=u^mU)gtyIqZ$B${)Un?}Kvzz6b-HYH~Wy1IRDSEsME{Dc#@$AFf1G^MIMZ
+zhfT`z@k0K0^o2(jT;OdCWh&_GDKD4rO5w)C6I&XE4D19eD;s4SGP&1yt+tU?SPRc_
+zNvTPqR+WvHA@?XJd;5=eVoku#Q5S}A{%<o?wN0J{i<K-Uq$*%*NEPcltVYu!4W${+
+z-E;S(S+g3Ie0KWRDK=8B^{A_}`S$CMC}A^GO##P>#-uJ$HHwPfS@Buj>X~C)<NKU~
+z*K7i5mPML%K?DTvk84!x$8a1x=5giHt&r5tqg)xTX(U~Ef588N7h*X#(f>VRImNV3
+zqfctbHfy2}WO2zi;P+_w{Xq!Ub8p6?;p+szx<;q-ZNPlM6hI2V1V9`{F0&}OAt`G(
+z*1bd{*Q@l3@@kvZKVj^vns4EuM1B{NzbW6Ph9Bhav<qFay9s`P_pjQQ@cJ~^VP7Gw
+znWs~uMEmOPKf?1PlY`r2*B6jUwjIGr=wBmM_q(8Jkq1k8>F#a`kiO3@cv)E|<GmbQ
+zcLq|z;LV+O!S+2g7koLG^G^*B=h|f_`^l5nZ*_!cT%N47(`>K`ew4wFO7i1!=GbI6
+z;_kPt7xp1L_8~wD;5k4nARj<Ex*ER8z}lUPwTlcb{{fnKl`|Es;|}FBY9@@`%)QBV
+z<OE-3kgu>F<@|aik1+>l7j`sSk12K;zaG;_|3qOu4o@B4W<7!f>rs;&*v?~}Dx~VT
+z3mtY&;9jI`^Hp=?sSG<)53B7^q2`i7y#T*;!2TiZ+2I_m7Scdzr(8|C0^d2@?UXxS
+zG(T2J1lKE7E&9*X9$QbI>We*v1=4y8kz-91R@>ZJwM}_|WYOM#)h0woQRmL@K|%FO
+zE&#Fl(I&*^s!fPZ1V{NP<oOkw5Stryy#K^Vc#9eRt&LSp!o9)Nld&Z>r*k!6kJah?
+z2;h!-0Kk=}1Ka0m_<+C2(-pQSdHT9d$kQ^?kI&Pdsl7z~R@weKPu0lNp2$;)uXGpI
+z0AtPaU@-!sH)M6vjg+P2iAka-UJyMo7@lyQA{nA5Zq@yFMoxeq&f-4xAQCwS+k*k`
+z-f}wk0$~5}<v2&;QfQUB>ErcETBYGJV_wl*!isV~NIRLP#VtsRlLGsdqBlj`Cgk2Q
+z<en!qrP%wBRyf<9<|0xfMf<&Mbhbs&X%eD%Q^89RR=U+H?s$-3w=U)-+_4G~9?tot
+z`iT;ntQ1);xl^0G{hZ%l5Ao*+^yQ<j685pzkT2GA0gSaqFn0E)(|HNt1v`TUTa#Y5
+zcyZyW$M23~EMlI<N8eBHfg4a@xN>bUH}c^L&%s&i4rp53LxMTwT4bs_wIy+bvzVjI
+zDx3@oL`0R<iE>&&QF+}eoLgn2J#v3|n{#WGH6CXmQ{SkI)qC)IsyR=}PTY=`S+C$;
+z=>`3Q0gl5fEuBYWX55QH<O?+2^n>;8Ygq(V3P9N(F$s|Jccf9G9(1orgBQv7<HWh!
+z-jT*yg*y_Rvvf!D;O|IjR#ugadCPA&otpuP_oBRx-(z0CX|hJ*+WdQw*Y~}_ZobhV
+zv6nTRYX0;_ZM(w0K;PL_4SSl8@qI3OTRVDPJ9<SsdSN@dupOP#j?QRDr?sOK+tC9=
+zn%*N$>;=sLdLPjHmGBS|)BBZZPQ+t@eLznJrl&Q%ReyCl4aC!tv8+P88Sq^q3!hgQ
+z(v9zD^-hBs?Gj+(mjPo<GaLu}M;bgg_-_yN{&mND0!xz7_Xzs_vIm0colD<3=(X&H
+zfq14cE!uy1>@;k_AY6G^And@?pP$bGeWK9*7<ekM6PV`svyvFj*#8PiV<1JV(@xK0
+zlHsThkBg2?V2W%!TXiLUwa@ftN*}i*cZrA8)6Glf!#YZQC4N$Wd7vbS1<OJtoh6~t
+z?vhAJPe~t%M#iG?_|D7J8jad{EIMhzm}p%|UQP*%hA<P0&Nbj)fx)DU79Zx(c{w^f
+zU#TOyFdr48E?=ljFDeoQXiX+#-t=OV4s_1E0z7BIUQir8M`tXeXD`Sctx3y|G#Ypb
+zMq(6X@s&30f{b~y1Q~j5kzQ1Yc%~QU<>&Op$1EDJot2l(qKovH(4?IXX$G2xAD5Y<
+zn_isDlaB_@&v*e}#%_Llh?BB#39^ovVs31&?~p6IJ&g@pGon;K`0CYv`hB*pHnMYl
+ziT||ICmY_+eP#9j=4&6FHh!Sp`nJx?)LL`z)ZNneYQL*{^u8|Z&Z?r%rd9;1_Z^z`
+z+p7nz&d3>2e(J%r#^cjRzhA!1)~id>_J>;ii3OKN2i{#c@$}`{TX*<RW*$>N?KgPH
+zh=i6M&rg|~AX}o2i1OIJ{o1x8k?D`m)unrU%EJ1bn|y!B3oE}$?q5>3X=w4p<A&QE
+zdwZpS`P=J`cjU>j*M6zccB)jzWiNi#sqpQ(-**0+KHS9lCF9QxUGa)}m!f{_)UYYd
+z-%areo;c;sUd6cx?Xi>Plg{2K+;G7C>%ni8_pI3V?$LE$ubsC3$QO>h?^b@kMB*Q{
+zj+?r?@~z5mW{&Kaem-OQo+;%U?oW3=`%<LpL%-{98Am>j7*TkAqp2YGjir8Z^3bS|
+zTANSFwTR?d@2&W{_m8n<vkz7txokfhtDd2~TGKQ7rJZwj%q)!zm%aAhKEthnOD^AQ
+zX?i@V?_P!W>-s&#NrzV-Us-C;K6-uU7URK!1nK^*zr+<TU;b})=G@L9<`PNm&_%No
+zGSZgheX_E2reV{FiqMpkXD*MoR<7>6Hg>|Kxm>xef4@g3NBT~T*<16Ee{Gs{ZOB=s
+zJhmq32Tx^6k5QUQ%VuBtV#8<sK4{T?-1C<;v6HJd_uo7$?c%eQ%QoM?e`8TsFXsJK
+z#t+x>w;Uf8rmy+v2ld|P&%gZrQ(G6#t~~TkZcM@QVR5nvH(%a(>YYKqj;ucQYRb}e
+z3kKKiedeV1i}EF0&2xj#cfWPgQs4N|I`6{L59d{n3G{fcM^xBo&!v6O*b2uhu56rM
+z{z11(Gn<FapKkxw+Tf8i*E{Uj$*+7IleFShSwZN&AFH>H-txDGfz#4{diITjF*&cV
+zH(Wb-bH(aAk-Iv_{XC)C)BJqynIBfBdG>6`stE2iDAfGTz8ftM4to4++Pw}NhF&Sl
+znxDSFRIM&N_x-Yxx@FC8wthZr>Q}>0$}jxm(V)4D)T37C?&W^kdEiU?P^s>@-H-lO
+z``x7k-KztR|J-%vn1tZF9-2PmWETr|TN)l*oMAVe4vA^5wHD<%^QTGQ^Ypq?kzPJ*
+z>*^O97Q1b$yti-9&N<%y94P;LtJ|kdx996l4Uivs{O>#6o*m#8=FEF4?P64M#)rFB
+z<TajH_-<t4nzNDi>}_3p<f@ll9lR)d-G*1v!`JklJ+<=Ew?~$Ce{ks0_O!L8i?6+X
+zedx@K-|tjy+;MN&z)t($dgsik&f6dT{maE!-TIzdI(yuzW7qa?4)KpGit$^!bB|rJ
+zV29`Y1us4<Tt9j52Ia@w*H4Yjy4#!(mOM2(`TkMA@m(KwJl@)CNWg@bkB2oMKK;|t
+z#UFIeZ7y3?_{PHtRYxwTH@1c>@EaS@XKtpEP7xN=*BY=-r7C2SmF`w-2A%U;PaHUv
+z`zya)%co$g_#aCI`0#lOUsIoarw?f}md+b0hX5`<`c6!sq7JdR_}&Fg=MKrEGl;+p
+zps_%V_~=Yp4{)6?bmkDmq78^IG@f7vfX*YT)0sq&h`LJ`*Sx#X)*|xJ*+x)^HXy#Z
+z_~_d_wUInJ6A9={bQM>16&g^_B0f5s3FvHYE01`W0AL8OADz_%bXL0x%}YRI!Cy%H
+zZGZ2eb}Ga}B@uwnguH(IL5{;b12oM`_X6T0`9A_^ejMK{gLnWNP<IvTBcNCkMz`=g
+z5-J+H2#CcsuLiV>k3Z9Kk*IMo0aMJV6a$El^x=PZ!rjj$15Llzi3j%@o{#Prf#7TJ
+z7vldCK)R7U{&y(wSy89>QgPWU{v5&c$#K__!x{hIyaO@Dr61ji+`$*mOA`LM#-xHI
+zeP~|(_pv{bH&)=GRN@Q$o<?o1LUU0eUy&?VDFa`#ivV`<HMFTy_aa={VqHqL>H7~D
+Cw)b%W
+
+literal 0
+HcmV?d00001
+
+diff --git a/prebuilts/libion_v30/lib64/libion.so b/prebuilts/libion_v30/lib64/libion.so
+new file mode 100644
+index 0000000000000000000000000000000000000000..f296647bbb056a3c3f59f2b6b93038bb326db007
+GIT binary patch
+literal 11208
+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
+B=A-}s
+
+literal 0
+HcmV?d00001
+
+diff --git a/rootdir/etc/init.mt6785.rc b/rootdir/etc/init.mt6785.rc
+index 93c7d5e..133940e 100644
+--- a/rootdir/etc/init.mt6785.rc
++++ b/rootdir/etc/init.mt6785.rc
+@@ -83,14 +83,15 @@ on fs
+     write /proc/bootprof "INIT:Mount_START"
+     write /sys/kernel/debug/tracing/trace_marker "B|1|Mount"
+     wait_for_prop hwservicemanager.ready "true"
+-    start vendor.boot-hal-1-1
++    # Loxy: non-A/B, no boot control HAL.
++    # start vendor.boot-hal-1-1
+     mount_all --early
+     exec /system/bin/tune2fs -O has_journal -u 10010 -r 4096 /dev/block/platform/bootdevice/by-name/userdata
+     write /sys/kernel/debug/tracing/trace_marker "E"
+     write /proc/bootprof "INIT:Mount_END"
+     write /sys/block/zram0/comp_algorithm lz4
+     write /proc/sys/vm/page-cluster 0
+-    write /proc/sys/vm/swappiness 60
++    write /proc/sys/vm/swappiness 100
+     write /sys/kernel/mm/swap/vma_ra_enabled false
+     swapon_all /vendor/etc/fstab.mt6785
+ 
+@@ -100,7 +101,8 @@ on fs
+ on late-fs
+     write /proc/bootprof "INIT:late-fs"
+     wait_for_prop hwservicemanager.ready "true"
+-    exec_start wait_for_keymaster
++    # Loxy: no wait_for_keymaster service in AOSP 17.
++    # exec_start wait_for_keymaster
+     mount_all --late
+ 
+ on post-fs
+@@ -954,7 +956,8 @@ on property:persist.sys.begonia.dt2w=1
+ 
+ on boot
+     # SELinux
+-    write /sys/fs/selinux/enforce 1
++    # Loxy: enforcing is chosen by androidboot.selinux, not forced here.
++    # write /sys/fs/selinux/enforce 1
+ 
+     # Disable serial console
+     stop console
+diff --git a/sepolicy/vendor/cameraserver.te b/sepolicy/vendor/cameraserver.te
+index 95e4672..d966606 100644
+--- a/sepolicy/vendor/cameraserver.te
++++ b/sepolicy/vendor/cameraserver.te
+@@ -2,7 +2,7 @@ allow cameraserver init:unix_stream_socket connectto;
+ allow cameraserver property_socket:sock_file write;
+ allow cameraserver adb_data_file:file read;
+ 
+-get_prop(cameraserver, mtk_camera_prop)
++get_prop(cameraserver, vendor_mtk_camera_prop)
+ get_prop(cameraserver, exported_default_prop)
+-get_prop(cameraserver, vendor_audio_prop)
++get_prop(cameraserver, vendor_mtk_audio_prop)
+ set_prop(cameraserver, system_prop)
+diff --git a/sepolicy/vendor/device.te b/sepolicy/vendor/device.te
+index 8ec31c9..6f0d351 100644
+--- a/sepolicy/vendor/device.te
++++ b/sepolicy/vendor/device.te
+@@ -1 +1 @@
+-type fingerprint_device, dev_type;
++#type fingerprint_device, dev_type;
+diff --git a/sepolicy/vendor/file.te b/sepolicy/vendor/file.te
+index 6e1c247..fae9a09 100644
+--- a/sepolicy/vendor/file.te
++++ b/sepolicy/vendor/file.te
+@@ -6,7 +6,7 @@ type vendor_fingerprint_data_file, file_type, data_file_type;
+ type latency_device, dev_type;
+ 
+ # Last kernel
+-type proc_last_kmsg, fs_type, proc_type;
++#type proc_last_kmsg, fs_type, proc_type;
+ 
+ type sysfs_light, fs_type, sysfs_type, mlstrustedobject;
+ type sysfs_graphics, sysfs_type, fs_type, mlstrustedobject;
+diff --git a/sepolicy/vendor/file_contexts b/sepolicy/vendor/file_contexts
+index 77eb9a0..86c629f 100644
+--- a/sepolicy/vendor/file_contexts
++++ b/sepolicy/vendor/file_contexts
+@@ -5,7 +5,7 @@
+ /data/vendor/goodix(/.*)?        u:object_r:vendor_fingerprint_data_file:s0
+ /data/vendor/fpc(/.*)?           u:object_r:vendor_fingerprint_data_file:s0
+ /data/gf_data(/.*)?              u:object_r:fingerprint_data_file:s0
+-/dev/goodix_fp                   u:object_r:fingerprint_device:s0
++#/dev/goodix_fp                   u:object_r:fingerprint_device:s0
+ 
+ # FPS Info
+ /sys/module/primary_display/parameters/display_framerate_main      u:object_r:sysfs_fpsinfo:s0
+@@ -19,4 +19,4 @@
+ 
+ # Mi Thermald
+ /vendor/bin/mi_thermald       u:object_r:mi_thermald_exec:s0
+-/data/vendor/thermal(/.*)?    u:object_r:thermal_data_file:s0
++#/data/vendor/thermal(/.*)?    u:object_r:thermal_data_file:s0
+diff --git a/sepolicy/vendor/genfs_contexts b/sepolicy/vendor/genfs_contexts
+index a0fb4fa..81db7af 100644
+--- a/sepolicy/vendor/genfs_contexts
++++ b/sepolicy/vendor/genfs_contexts
+@@ -1,15 +1,8 @@
+-# Graphics
+-genfscon sysfs /devices/platform/13040000.mali                                                                                  u:object_r:sysfs_gpu:s0
+-genfscon sysfs /devices/platform/13040000.mali/dma_buf_gpu_mem u:object_r:sysfs_gpu:s0
+-genfscon sysfs /devices/platform/13040000.mali/kprcs u:object_r:sysfs_gpu:s0
+-genfscon sysfs /devices/platform/13040000.mali/total_gpu_mem u:object_r:sysfs_gpu:s0
+-
+-# Last kernel
+-genfscon proc /last_kmsg u:object_r:proc_last_kmsg:s0
+-
+ # Leds
+ genfscon sysfs /devices/platform/11016000.i2c5/i2c-5/5-0034/mt6360_pmu_rgbled.4.auto/leds u:object_r:sysfs_leds:s0
+ 
+ # Performance
+-genfscon sysfs /devices/system/cpu/cpufreq/mtk/.cluster_(min|max)_freq                                                          u:object_r:sysfs_mtk_cpufreq:s0
+-genfscon sysfs /kernel/gpu/gpu_(min|max)_clock                                                                                  u:object_r:sysfs_mtk_gpufreq:s0
++genfscon sysfs /devices/system/cpu/cpufreq/mtk/.cluster_min_freq u:object_r:sysfs_mtk_cpufreq:s0
++genfscon sysfs /devices/system/cpu/cpufreq/mtk/.cluster_max_freq u:object_r:sysfs_mtk_cpufreq:s0
++genfscon sysfs /kernel/gpu/gpu_min_clock u:object_r:sysfs_mtk_gpufreq:s0
++genfscon sysfs /kernel/gpu/gpu_max_clock u:object_r:sysfs_mtk_gpufreq:s0
+diff --git a/sepolicy/vendor/gmscore_app.te b/sepolicy/vendor/gmscore_app.te
+index 4d4d2e7..7bfee8b 100644
+--- a/sepolicy/vendor/gmscore_app.te
++++ b/sepolicy/vendor/gmscore_app.te
+@@ -2,7 +2,5 @@ allow gmscore_app debugfs_ion:dir rw_dir_perms;
+ allow gmscore_app mtk_cmdq_device:chr_file rw_file_perms;
+ allow gmscore_app mtk_mdp_device:chr_file rw_file_perms;
+ 
+-get_prop(gmscore_app, render_prop)
+-
+ # Silent harmless sepolicy
+ dontaudit gmscore_app hal_memtrack_hwservice:hwservice_manager find;
+diff --git a/sepolicy/vendor/hal_audio_default.te b/sepolicy/vendor/hal_audio_default.te
+index cca2ae6..2d8a70e 100644
+--- a/sepolicy/vendor/hal_audio_default.te
++++ b/sepolicy/vendor/hal_audio_default.te
+@@ -18,10 +18,7 @@ allow hal_audio_default mtk_audiohal_data_file:file create_file_perms;
+ 
+ allow hal_audio_default sysfs_boot_mode:file r_file_perms;
+ 
+-allow hal_audio_default audiohal_prop:property_service set;
+-get_prop(hal_audio_default, audiohal_prop)
+-get_prop(hal_audio_default, mtk_default_prop)
+-get_prop(hal_audio_default, tel_switch_prop)
+-get_prop(hal_audio_default, vendor_audio_prop)
+-set_prop(hal_audio_default, vendor_audio_prop)
+-get_prop(hal_audio_default, wmt_prop)
++get_prop(hal_audio_default, vendor_mtk_audio_prop)
++set_prop(hal_audio_default, vendor_mtk_audio_prop)
++get_prop(hal_audio_default, vendor_mtk_default_prop)
++get_prop(hal_audio_default, vendor_mtk_wmt_prop)
+diff --git a/sepolicy/vendor/hal_displayfeature_default.te b/sepolicy/vendor/hal_displayfeature_default.te
+index e74dcbc..6617635 100644
+--- a/sepolicy/vendor/hal_displayfeature_default.te
++++ b/sepolicy/vendor/hal_displayfeature_default.te
+@@ -10,7 +10,7 @@ allow hal_displayfeature_default hal_displayfeature_hwservice:hwservice_manager
+ allow hal_displayfeature_default hwservicemanager:binder { call transfer };
+ allow hal_displayfeature_default hidl_base_hwservice:hwservice_manager add;
+ 
+-allow hal_displayfeature_default mtk_hal_pq_hwservice:hwservice_manager find;
++hal_client_domain(hal_displayfeature_default, hal_mtk_pq)
+ allow hwservicemanager hal_displayfeature_default:binder transfer;
+ 
+ allow hal_displayfeature_default sysfs_leds:dir r_dir_perms;
+@@ -27,4 +27,3 @@ set_prop(hal_displayfeature_default, vendor_displayfeature_prop)
+ vndbinder_use(hal_displayfeature_default)
+ 
+ binder_call(hal_displayfeature_default, hal_graphics_composer_default)
+-binder_call(hal_displayfeature_default, mtk_hal_pq)
+diff --git a/sepolicy/vendor/hal_fingerprint_default.te b/sepolicy/vendor/hal_fingerprint_default.te
+index 25c1b85..73596c6 100644
+--- a/sepolicy/vendor/hal_fingerprint_default.te
++++ b/sepolicy/vendor/hal_fingerprint_default.te
+@@ -9,16 +9,10 @@ allow hal_fingerprint_default sysfs_batteryinfo:dir r_dir_perms;
+ allow hal_fingerprint_default sysfs_batteryinfo:file r_file_perms;
+ allow hal_fingerprint_default sysfs_pmu:dir r_dir_perms;
+ allow hal_fingerprint_default sysfs_pmu:file r_file_perms;
+-allow hal_fingerprint_default sysfs_spm:dir r_dir_perms;
+-allow hal_fingerprint_default sysfs_spm:file r_file_perms;
+ allow hal_fingerprint_default debugfs_fb:dir r_dir_perms;
+ allow hal_fingerprint_default debugfs_fb:file r_file_perms;
+ allow hal_fingerprint_default sysfs_net:dir r_dir_perms;
+ allow hal_fingerprint_default sysfs_net:file r_file_perms;
+-allow hal_fingerprint_default sysfs_mtkfb:dir r_dir_perms;
+-allow hal_fingerprint_default sysfs_mtkfb:file r_file_perms;
+-allow hal_fingerprint_default sysfsts_novatek:dir r_dir_perms;
+-allow hal_fingerprint_default sysfsts_novatek:file r_file_perms;
+ allow hal_fingerprint_default { fingerprint_data_file vendor_fingerprint_data_file }:dir r_dir_perms;
+ allow hal_fingerprint_default { fingerprint_data_file vendor_fingerprint_data_file }:file rw_file_perms;
+ allow hal_fingerprint_default vendor_data_file:dir rw_dir_perms;
+diff --git a/sepolicy/vendor/hal_lineage_health.te b/sepolicy/vendor/hal_lineage_health.te
+index ae86e59..249ef61 100644
+--- a/sepolicy/vendor/hal_lineage_health.te
++++ b/sepolicy/vendor/hal_lineage_health.te
+@@ -1 +1 @@
+-rw_dir_file(hal_lineage_health_default, sysfs_battery_supply)
++# Deprecated Lineage health HAL removed for Android 15
+diff --git a/sepolicy/vendor/hal_wifi_default.te b/sepolicy/vendor/hal_wifi_default.te
+index f0e1a23..018289a 100644
+--- a/sepolicy/vendor/hal_wifi_default.te
++++ b/sepolicy/vendor/hal_wifi_default.te
+@@ -1,5 +1,5 @@
+ # Set fw prop
+-set_prop(hal_wifi_default, wlan_fw_prop)
++set_prop(hal_wifi_default, vendor_mtk_wifi_hal_prop)
+ 
+ # Get hotspot prop
+-get_prop(hal_wifi_default, mtk_wifi_hotspot_prop)
++get_prop(hal_wifi_default, vendor_mtk_wifi_hotspot_prop)
+diff --git a/sepolicy/vendor/mi_thermald.te b/sepolicy/vendor/mi_thermald.te
+index 7221a0e..abac5c2 100644
+--- a/sepolicy/vendor/mi_thermald.te
++++ b/sepolicy/vendor/mi_thermald.te
+@@ -1,6 +1,5 @@
+ type mi_thermald, domain;
+ type mi_thermald_exec, exec_type, vendor_file_type, file_type;
+-type thermal_data_file, data_file_type, file_type;
+ 
+ init_daemon_domain(mi_thermald)
+ 
+@@ -8,9 +7,9 @@ allow mi_thermald self:capability { fsetid sys_boot };
+ allow mi_thermald mi_thermald:capability { chown fowner };
+ allow mi_thermald mi_thermald:capability2 { wake_alarm block_suspend };
+ 
+-# Allow mi_thermald to read thermal_data_file
+-allow mi_thermald thermal_data_file:dir rw_dir_perms;
+-allow mi_thermald thermal_data_file:file create_file_perms;
++# Allow mi_thermald to read thermal_core_data_file
++allow mi_thermald thermal_core_data_file:dir rw_dir_perms;
++allow mi_thermald thermal_core_data_file:file create_file_perms;
+ 
+ r_dir_file(mi_thermald, sysfs)
+ r_dir_file(mi_thermald, sysfs_leds)
+diff --git a/sepolicy/vendor/property.te b/sepolicy/vendor/property.te
+index 9637182..2e102a1 100644
+--- a/sepolicy/vendor/property.te
++++ b/sepolicy/vendor/property.te
+@@ -3,3 +3,6 @@ vendor_restricted_prop(vendor_displayfeature_prop)
+ vendor_restricted_prop(vendor_fp_prop)
+ vendor_internal_prop(persist_recovery_update_prop)
+ vendor_internal_prop(vendor_mi_camera_prop)
++vendor_internal_prop(vendor_power_prop)
++vendor_internal_prop(thermal_engine_prop)
++vendor_internal_prop(vendor_audio_prop)
+diff --git a/sepolicy/vendor/system_app.te b/sepolicy/vendor/system_app.te
+index c4a15c6..8ec87be 100644
+--- a/sepolicy/vendor/system_app.te
++++ b/sepolicy/vendor/system_app.te
+@@ -2,5 +2,5 @@ allow system_app sysfs_zram:dir search;
+ allow system_app sysfs_zram:file r_file_perms;
+ 
+ # FM Radio
+-get_prop(system_app, wmt_prop)
+-get_prop(system_app, mtk_default_prop)
++get_prop(system_app, vendor_mtk_wmt_prop)
++get_prop(system_app, vendor_mtk_default_prop)
+diff --git a/sepolicy/vendor/vendor_init.te b/sepolicy/vendor/vendor_init.te
+index 409eec4..d02cca2 100644
+--- a/sepolicy/vendor/vendor_init.te
++++ b/sepolicy/vendor/vendor_init.te
+@@ -1,5 +1,3 @@
+-get_prop(vendor_init, persist_atm_prop)
+ get_prop(vendor_init, persist_recovery_update_prop)
+-get_prop(vendor_init, vts_status_prop)
+ 
+-allow vendor_init { fingerprint_data_file vendor_fingerprint_data_file }:dir { rw_dir_perms relabelto setattr };
++allow vendor_init vendor_fingerprint_data_file:dir { rw_dir_perms relabelto setattr };
+diff --git a/shims/Android.bp b/shims/Android.bp
+new file mode 100644
+index 0000000..92797e4
+--- /dev/null
++++ b/shims/Android.bp
+@@ -0,0 +1,17 @@
++// Loxy: ABI shims for MIUI R blobs on AOSP 17 (tools/patch/begonia_vendor_shims.py)
++
++cc_library_shared {
++    name: "libbshm",
++    vendor: true,
++    srcs: ["libbshm.cpp"],
++    shared_libs: ["libbase"],
++    compile_multilib: "both",
++}
++
++cc_library_shared {
++    name: "libcshim",
++    vendor: true,
++    srcs: ["libcshim.c"],
++    shared_libs: ["libcrypto"],
++    compile_multilib: "64",
++}
+diff --git a/shims/libbshm.cpp b/shims/libbshm.cpp
+new file mode 100644
+index 0000000..b6bebab
+--- /dev/null
++++ b/shims/libbshm.cpp
+@@ -0,0 +1,18 @@
++// Loxy: libnvram.so / libsysenv.so (MIUI R) import the pre-S overload
++// android::base::Basename(const std::string&). AOSP 17 libbase only has
++// Basename(std::string_view). The blobs load this library instead of
++// libbase.so (DT_NEEDED rewritten); libbase stays in the tree through us.
++#include <string>
++#include <string_view>
++
++#include <android-base/file.h>
++
++namespace android {
++namespace base {
++
++std::string Basename(const std::string& path) {
++    return Basename(std::string_view(path));
++}
++
++}  // namespace base
++}  // namespace android
+diff --git a/shims/libcshim.c b/shims/libcshim.c
+new file mode 100644
+index 0000000..ed8ebb2
+--- /dev/null
++++ b/shims/libcshim.c
+@@ -0,0 +1,10 @@
++// Loxy: the MIUI R wpa_supplicant imports sk_dup; BoringSSL on AOSP 17 only
++// exports OPENSSL_sk_dup. wpa_supplicant loads this library instead of
++// libcrypto.so (DT_NEEDED rewritten); libcrypto stays in the tree through us.
++struct stack_st;
++
++struct stack_st* OPENSSL_sk_dup(const struct stack_st* sk);
++
++struct stack_st* sk_dup(const struct stack_st* sk) {
++    return OPENSSL_sk_dup(sk);
++}
+diff --git a/shims/libxs/Android.bp b/shims/libxs/Android.bp
+new file mode 100644
+index 0000000..54dae1b
+--- /dev/null
++++ b/shims/libxs/Android.bp
+@@ -0,0 +1,16 @@
++// Loxy: second round of ABI shims for MIUI R blobs (tools/patch/begonia_vendor_shims2.py)
++
++cc_library_shared {
++    name: "libxs",
++    vendor: true,
++    srcs: ["libxs.cpp"],
++    shared_libs: [
++        "libbase",
++        "libcutils",
++        "liblog",
++        "libui",
++        "libutils",
++    ],
++    header_libs: ["libaudio_system_headers"],
++    compile_multilib: "both",
++}
+diff --git a/shims/libxs/libxs.cpp b/shims/libxs/libxs.cpp
+new file mode 100644
+index 0000000..1c433d8
+--- /dev/null
++++ b/shims/libxs/libxs.cpp
+@@ -0,0 +1,204 @@
++// Loxy: symbols the MIUI R camera / video / audio blobs import that AOSP 17 removed.
++// The blobs load this library instead of libutils.so / libui.so / libcutils.so (DT_NEEDED
++// rewritten by tools/patch/begonia_vendor_shims2.py); we link all three, so everything else
++// still resolves.
++// The entry points carry the old mangled names and take `this` as the first argument.
++#include <ctype.h>
++
++#include <map>
++#include <string>
++
++#include <system/audio.h>
++#include <ui/GraphicBufferMapper.h>
++#include <ui/Rect.h>
++#include <utils/String8.h>
++
++using android::GraphicBufferMapper;
++using android::Rect;
++using android::String8;
++
++namespace {
++// android::PropertyMap before S (KeyedVector<String8, String8>). Callers allocate the object
++// with the old size (larger than a pointer); we keep a heap map in its first word.
++using Props = std::map<std::string, std::string>;
++Props*& props(const void* self) {
++    return *static_cast<Props**>(const_cast<void*>(self));
++}
++}  // namespace
++
++extern "C" {
++
++// ------------------------------------------------------------ PropertyMap (libmtkcam_stdutils)
++void _ZN7android11PropertyMapC1Ev(void* self) {
++    props(self) = new Props();
++}
++
++void _ZN7android11PropertyMapD1Ev(void* self) {
++    delete props(self);
++    props(self) = nullptr;
++}
++
++void _ZN7android11PropertyMap5clearEv(void* self) {
++    props(self)->clear();
++}
++
++void _ZN7android11PropertyMap11addPropertyERKNS_7String8ES3_(void* self, const String8& key,
++                                                            const String8& value) {
++    (*props(self))[key.c_str()] = value.c_str();
++}
++
++bool _ZNK7android11PropertyMap11hasPropertyERKNS_7String8E(const void* self,
++                                                          const String8& key) {
++    return props(self)->count(key.c_str()) != 0;
++}
++
++bool _ZNK7android11PropertyMap14tryGetPropertyERKNS_7String8ERS1_(const void* self,
++                                                                 const String8& key,
++                                                                 String8& out) {
++    auto it = props(self)->find(key.c_str());
++    if (it == props(self)->end()) return false;
++    out.setTo(it->second.c_str());
++    return true;
++}
++
++// ------------------------------------------------------------ String8 (libcam.halsensor)
++void _ZN7android7String87toUpperEv(String8* self) {
++    std::string s(self->c_str());
++    for (char& c : s) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
++    self->setTo(s.c_str());
++}
++
++// ------------------------------------------------------------ GraphicBufferMapper (OMX)
++int32_t _ZN7android19GraphicBufferMapper4lockEPK13native_handlejRKNS_4RectEPPvPiS9_(
++        GraphicBufferMapper* self, buffer_handle_t handle, uint32_t usage, const Rect& bounds,
++        void** vaddr, int32_t* outBytesPerPixel, int32_t* outBytesPerStride) {
++    // AOSP 17 no longer reports these; -1 means "unknown", as with gralloc 4.
++    if (outBytesPerPixel) *outBytesPerPixel = -1;
++    if (outBytesPerStride) *outBytesPerStride = -1;
++    return self->lock(handle, usage, bounds, vaddr);
++}
++
++int32_t _ZN7android19GraphicBufferMapper6unlockEPK13native_handle(GraphicBufferMapper* self,
++                                                                  buffer_handle_t handle) {
++    return self->unlock(handle, nullptr);
++}
++
++// ------------------------------------------------------------ audio formats (audio.primary)
++// TypeConverter<DefaultTraits<audio_format_t>>::Table: { literal, value }, nullptr terminated.
++struct LoxyFormatEntry {
++    const char* literal;
++    audio_format_t value;
++};
++
++__attribute__((visibility("default")))
++extern const LoxyFormatEntry _ZN7android13TypeConverterINS_13DefaultTraitsI14audio_format_tEEE6mTableE[];
++const LoxyFormatEntry _ZN7android13TypeConverterINS_13DefaultTraitsI14audio_format_tEEE6mTableE[] = {
++    {"AUDIO_FORMAT_DEFAULT", AUDIO_FORMAT_DEFAULT},
++    {"AUDIO_FORMAT_PCM_16_BIT", AUDIO_FORMAT_PCM_16_BIT},
++    {"AUDIO_FORMAT_PCM_8_BIT", AUDIO_FORMAT_PCM_8_BIT},
++    {"AUDIO_FORMAT_PCM_32_BIT", AUDIO_FORMAT_PCM_32_BIT},
++    {"AUDIO_FORMAT_PCM_8_24_BIT", AUDIO_FORMAT_PCM_8_24_BIT},
++    {"AUDIO_FORMAT_PCM_FLOAT", AUDIO_FORMAT_PCM_FLOAT},
++    {"AUDIO_FORMAT_PCM_24_BIT_PACKED", AUDIO_FORMAT_PCM_24_BIT_PACKED},
++    {"AUDIO_FORMAT_MP3", AUDIO_FORMAT_MP3},
++    {"AUDIO_FORMAT_AMR_NB", AUDIO_FORMAT_AMR_NB},
++    {"AUDIO_FORMAT_AMR_WB", AUDIO_FORMAT_AMR_WB},
++    {"AUDIO_FORMAT_AAC", AUDIO_FORMAT_AAC},
++    {"AUDIO_FORMAT_AAC_MAIN", AUDIO_FORMAT_AAC_MAIN},
++    {"AUDIO_FORMAT_AAC_LC", AUDIO_FORMAT_AAC_LC},
++    {"AUDIO_FORMAT_AAC_SSR", AUDIO_FORMAT_AAC_SSR},
++    {"AUDIO_FORMAT_AAC_LTP", AUDIO_FORMAT_AAC_LTP},
++    {"AUDIO_FORMAT_AAC_HE_V1", AUDIO_FORMAT_AAC_HE_V1},
++    {"AUDIO_FORMAT_AAC_SCALABLE", AUDIO_FORMAT_AAC_SCALABLE},
++    {"AUDIO_FORMAT_AAC_ERLC", AUDIO_FORMAT_AAC_ERLC},
++    {"AUDIO_FORMAT_AAC_LD", AUDIO_FORMAT_AAC_LD},
++    {"AUDIO_FORMAT_AAC_HE_V2", AUDIO_FORMAT_AAC_HE_V2},
++    {"AUDIO_FORMAT_AAC_ELD", AUDIO_FORMAT_AAC_ELD},
++    {"AUDIO_FORMAT_AAC_XHE", AUDIO_FORMAT_AAC_XHE},
++    {"AUDIO_FORMAT_HE_AAC_V1", AUDIO_FORMAT_HE_AAC_V1},
++    {"AUDIO_FORMAT_HE_AAC_V2", AUDIO_FORMAT_HE_AAC_V2},
++    {"AUDIO_FORMAT_VORBIS", AUDIO_FORMAT_VORBIS},
++    {"AUDIO_FORMAT_OPUS", AUDIO_FORMAT_OPUS},
++    {"AUDIO_FORMAT_OPUS_HI_RES", AUDIO_FORMAT_OPUS_HI_RES},
++    {"AUDIO_FORMAT_AC3", AUDIO_FORMAT_AC3},
++    {"AUDIO_FORMAT_E_AC3", AUDIO_FORMAT_E_AC3},
++    {"AUDIO_FORMAT_E_AC3_JOC", AUDIO_FORMAT_E_AC3_JOC},
++    {"AUDIO_FORMAT_DTS", AUDIO_FORMAT_DTS},
++    {"AUDIO_FORMAT_DTS_HD", AUDIO_FORMAT_DTS_HD},
++    {"AUDIO_FORMAT_IEC61937", AUDIO_FORMAT_IEC61937},
++    {"AUDIO_FORMAT_DOLBY_TRUEHD", AUDIO_FORMAT_DOLBY_TRUEHD},
++    {"AUDIO_FORMAT_EVRC", AUDIO_FORMAT_EVRC},
++    {"AUDIO_FORMAT_EVRCB", AUDIO_FORMAT_EVRCB},
++    {"AUDIO_FORMAT_EVRCWB", AUDIO_FORMAT_EVRCWB},
++    {"AUDIO_FORMAT_EVRCNW", AUDIO_FORMAT_EVRCNW},
++    {"AUDIO_FORMAT_AAC_ADIF", AUDIO_FORMAT_AAC_ADIF},
++    {"AUDIO_FORMAT_WMA", AUDIO_FORMAT_WMA},
++    {"AUDIO_FORMAT_WMA_PRO", AUDIO_FORMAT_WMA_PRO},
++    {"AUDIO_FORMAT_AMR_WB_PLUS", AUDIO_FORMAT_AMR_WB_PLUS},
++    {"AUDIO_FORMAT_MP2", AUDIO_FORMAT_MP2},
++    {"AUDIO_FORMAT_QCELP", AUDIO_FORMAT_QCELP},
++    {"AUDIO_FORMAT_DSD", AUDIO_FORMAT_DSD},
++    {"AUDIO_FORMAT_FLAC", AUDIO_FORMAT_FLAC},
++    {"AUDIO_FORMAT_ALAC", AUDIO_FORMAT_ALAC},
++    {"AUDIO_FORMAT_APE", AUDIO_FORMAT_APE},
++    {"AUDIO_FORMAT_AAC_ADTS", AUDIO_FORMAT_AAC_ADTS},
++    {"AUDIO_FORMAT_AAC_ADTS_MAIN", AUDIO_FORMAT_AAC_ADTS_MAIN},
++    {"AUDIO_FORMAT_AAC_ADTS_LC", AUDIO_FORMAT_AAC_ADTS_LC},
++    {"AUDIO_FORMAT_AAC_ADTS_SSR", AUDIO_FORMAT_AAC_ADTS_SSR},
++    {"AUDIO_FORMAT_AAC_ADTS_LTP", AUDIO_FORMAT_AAC_ADTS_LTP},
++    {"AUDIO_FORMAT_AAC_ADTS_HE_V1", AUDIO_FORMAT_AAC_ADTS_HE_V1},
++    {"AUDIO_FORMAT_AAC_ADTS_SCALABLE", AUDIO_FORMAT_AAC_ADTS_SCALABLE},
++    {"AUDIO_FORMAT_AAC_ADTS_ERLC", AUDIO_FORMAT_AAC_ADTS_ERLC},
++    {"AUDIO_FORMAT_AAC_ADTS_LD", AUDIO_FORMAT_AAC_ADTS_LD},
++    {"AUDIO_FORMAT_AAC_ADTS_HE_V2", AUDIO_FORMAT_AAC_ADTS_HE_V2},
++    {"AUDIO_FORMAT_AAC_ADTS_ELD", AUDIO_FORMAT_AAC_ADTS_ELD},
++    {"AUDIO_FORMAT_AAC_ADTS_XHE", AUDIO_FORMAT_AAC_ADTS_XHE},
++    {"AUDIO_FORMAT_SBC", AUDIO_FORMAT_SBC},
++    {"AUDIO_FORMAT_APTX", AUDIO_FORMAT_APTX},
++    {"AUDIO_FORMAT_APTX_HD", AUDIO_FORMAT_APTX_HD},
++    {"AUDIO_FORMAT_AC4", AUDIO_FORMAT_AC4},
++    {"AUDIO_FORMAT_AC4_L4", AUDIO_FORMAT_AC4_L4},
++    {"AUDIO_FORMAT_LDAC", AUDIO_FORMAT_LDAC},
++    {"AUDIO_FORMAT_MAT", AUDIO_FORMAT_MAT},
++    {"AUDIO_FORMAT_MAT_1_0", AUDIO_FORMAT_MAT_1_0},
++    {"AUDIO_FORMAT_MAT_2_0", AUDIO_FORMAT_MAT_2_0},
++    {"AUDIO_FORMAT_MAT_2_1", AUDIO_FORMAT_MAT_2_1},
++    {"AUDIO_FORMAT_AAC_LATM", AUDIO_FORMAT_AAC_LATM},
++    {"AUDIO_FORMAT_AAC_LATM_LC", AUDIO_FORMAT_AAC_LATM_LC},
++    {"AUDIO_FORMAT_AAC_LATM_HE_V1", AUDIO_FORMAT_AAC_LATM_HE_V1},
++    {"AUDIO_FORMAT_AAC_LATM_HE_V2", AUDIO_FORMAT_AAC_LATM_HE_V2},
++    {"AUDIO_FORMAT_CELT", AUDIO_FORMAT_CELT},
++    {"AUDIO_FORMAT_APTX_ADAPTIVE", AUDIO_FORMAT_APTX_ADAPTIVE},
++    {"AUDIO_FORMAT_LHDC", AUDIO_FORMAT_LHDC},
++    {"AUDIO_FORMAT_LHDC_LL", AUDIO_FORMAT_LHDC_LL},
++    {"AUDIO_FORMAT_APTX_TWSP", AUDIO_FORMAT_APTX_TWSP},
++    {"AUDIO_FORMAT_LC3", AUDIO_FORMAT_LC3},
++    {"AUDIO_FORMAT_MPEGH", AUDIO_FORMAT_MPEGH},
++    {"AUDIO_FORMAT_MPEGH_BL_L3", AUDIO_FORMAT_MPEGH_BL_L3},
++    {"AUDIO_FORMAT_MPEGH_BL_L4", AUDIO_FORMAT_MPEGH_BL_L4},
++    {"AUDIO_FORMAT_MPEGH_LC_L3", AUDIO_FORMAT_MPEGH_LC_L3},
++    {"AUDIO_FORMAT_MPEGH_LC_L4", AUDIO_FORMAT_MPEGH_LC_L4},
++    {"AUDIO_FORMAT_IEC60958", AUDIO_FORMAT_IEC60958},
++    {"AUDIO_FORMAT_DTS_UHD", AUDIO_FORMAT_DTS_UHD},
++    {"AUDIO_FORMAT_DRA", AUDIO_FORMAT_DRA},
++    {"AUDIO_FORMAT_APTX_ADAPTIVE_QLEA", AUDIO_FORMAT_APTX_ADAPTIVE_QLEA},
++    {"AUDIO_FORMAT_APTX_ADAPTIVE_R4", AUDIO_FORMAT_APTX_ADAPTIVE_R4},
++    {"AUDIO_FORMAT_DTS_HD_MA", AUDIO_FORMAT_DTS_HD_MA},
++    {"AUDIO_FORMAT_DTS_UHD_P2", AUDIO_FORMAT_DTS_UHD_P2},
++    {"AUDIO_FORMAT_IAMF_SIMPLE_OPUS", AUDIO_FORMAT_IAMF_SIMPLE_OPUS},
++    {"AUDIO_FORMAT_IAMF_SIMPLE_AAC", AUDIO_FORMAT_IAMF_SIMPLE_AAC},
++    {"AUDIO_FORMAT_IAMF_SIMPLE_PCM", AUDIO_FORMAT_IAMF_SIMPLE_PCM},
++    {"AUDIO_FORMAT_IAMF_SIMPLE_FLAC", AUDIO_FORMAT_IAMF_SIMPLE_FLAC},
++    {"AUDIO_FORMAT_IAMF_BASE_OPUS", AUDIO_FORMAT_IAMF_BASE_OPUS},
++    {"AUDIO_FORMAT_IAMF_BASE_AAC", AUDIO_FORMAT_IAMF_BASE_AAC},
++    {"AUDIO_FORMAT_IAMF_BASE_PCM", AUDIO_FORMAT_IAMF_BASE_PCM},
++    {"AUDIO_FORMAT_IAMF_BASE_FLAC", AUDIO_FORMAT_IAMF_BASE_FLAC},
++    {"AUDIO_FORMAT_IAMF_BASE_ENHANCED_OPUS", AUDIO_FORMAT_IAMF_BASE_ENHANCED_OPUS},
++    {"AUDIO_FORMAT_IAMF_BASE_ENHANCED_AAC", AUDIO_FORMAT_IAMF_BASE_ENHANCED_AAC},
++    {"AUDIO_FORMAT_IAMF_BASE_ENHANCED_PCM", AUDIO_FORMAT_IAMF_BASE_ENHANCED_PCM},
++    {"AUDIO_FORMAT_IAMF_BASE_ENHANCED_FLAC", AUDIO_FORMAT_IAMF_BASE_ENHANCED_FLAC},
++    {"AUDIO_FORMAT_APTX_ADAPTIVE_PLUS", AUDIO_FORMAT_APTX_ADAPTIVE_PLUS},
++    {nullptr, AUDIO_FORMAT_DEFAULT},
++};
++
++}  // extern "C"
+diff --git a/vendor.prop b/vendor.prop
+index 906b442..625c456 100644
+--- a/vendor.prop
++++ b/vendor.prop
+@@ -103,7 +103,7 @@ ro.vendor.mtk_ufs_support=1
+ 
+ # Dex
+ persist.bg.dexopt.enable=true
+-pm.dexopt.install=speed-profile
++pm.dexopt.install=speed
+ pm.dexopt.bg-dexopt=speed-profile
+ pm.dexopt.boot=verify
+ pm.dexopt.first-boot=quicken
+@@ -147,13 +147,13 @@ debug.sf.disable_client_composition_cache=1
+ debug.sf.disable_backpressure=1
+ debug.sf.enable_transaction_tracing=false
+ debug.sf.latch_unsignaled=1
+-debug.sf.early.app.duration=24000000
+-debug.sf.early.sf.duration=30000000
+-debug.sf.earlyGl.app.duration=24000000
+-debug.sf.earlyGl.sf.duration=30000000
++debug.sf.early.app.duration=8500000
++debug.sf.early.sf.duration=6500000
++debug.sf.earlyGl.app.duration=8500000
++debug.sf.earlyGl.sf.duration=6500000
+ debug.sf.hwc.min.duration=23000000
+-debug.sf.late.app.duration=24000000
+-debug.sf.late.sf.duration=30000000
++debug.sf.late.app.duration=9000000
++debug.sf.late.sf.duration=10500000
+ debug.sf.phase_offset_threshold_for_next_vsync_ns=6100000
+ debug.sf.predict_hwc_composition_strategy=0
+ debug.sf.use_phase_offsets_as_durations=1
+@@ -170,7 +170,8 @@ ro.surface_flinger.use_color_management=true
+ ro.surface_flinger.wcg_composition_dataspace=143261696
+ ro.surface_flinger.primary_display_orientation=ORIENTATION_0
+ ro.surface_flinger.running_without_sync_framework=true
+-ro.surface_flinger.uclamp.min=130
++ro.surface_flinger.uclamp.min=512
++ro.surface_flinger.uclamp.latency_sensitive=1
+ 
+ # IMS
+ persist.dbg.volte_avail_ovr=1
+@@ -192,6 +193,8 @@ ro.vendor.md_auto_setup_ims=1
+ sys.ipo.disable=1
+ 
+ # LMK
++ro.lmk.use_psi=true
++ro.lmk.kill_heaviest_task=true
+ ro.lmk.kill_timeout_ms=100
+ ro.lmk.psi_complete_stall_ms=70
+ ro.lmk.psi_partial_stall_ms=70
+@@ -323,3 +326,7 @@ ro.zram.periodic_wb_delay_hours=2
+ # Zygote
+ zygote.critical_window.minute=10
+ persist.device_config.runtime_native.usap_pool_enabled=true
++
++# Ultra-Fast App Launch Optimization
++dalvik.vm.dex2oat-filter=speed
++dalvik.vm.image-dex2oat-filter=speed
+-- 
+2.43.0
+

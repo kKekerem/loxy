@@ -1,0 +1,83 @@
+From 4a7b93a73b232b607b1ce0a56a35a13d00e80821 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 13:58:18 +0300
+Subject: [PATCH] =?UTF-8?q?Bildirim=20kartlar=C4=B1:=20siyah=20cam=20yerin?=
+ =?UTF-8?q?e=20n=C3=B6tr=20cam?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı 11 Kasım: siyah cam diye bir şey yok. AOSP nötr kart rengini (Loxy koyu
+temada saf siyah) veriyordu, NOTIF_CARD dolgu alfası da onu siyah cama çeviriyordu.
+GLASS/TRANSLUCENT malzemede nötr kart artık bulanık arka planın üstünde şeffaf tül:
+koyu temada hafif beyaz, açık temada buzlu beyaz (Cam tonu ayarını izler); bulanıklık
+yoksa siyah değil opak akrilik gri. Renkli bildirimler kendi rengini korur.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: If428a626c8f03b45db2cb8c169562dcd945dbbbd
+---
+ .../android/systemui/loxy/LoxyMaterials.kt    | 34 +++++++++++++++++++
+ .../row/NotificationBackgroundView.java       |  2 +-
+ 2 files changed, 35 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt b/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt
+index fc97868f0..c7c30c75b 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/LoxyMaterials.kt
+@@ -87,6 +87,40 @@ object LoxyMaterials {
+         return ColorUtils.setAlphaComponent(color, a)
+     }
+ 
++    /**
++     * Card colour of a glass [surface] (notification cards). AOSP hands a neutral card colour,
++     * true black with the Loxy dark theme, and the fill alpha alone made it black glass (user,
++     * 11 Nov: "there is no such thing as black glass"). A neutral card on GLASS / TRANSLUCENT
++     * becomes a clear veil over the blurred backdrop: a faint white on the dark theme, frosted
++     * white on the light one, both following the fill (glass tint) setting. Where the device
++     * cannot blur, an opaque acrylic grey, never black. Colourful (colorized) cards keep their
++     * colour with the surface fill.
++     */
++    @JvmStatic
++    fun glassCardColor(context: Context, surface: String, color: Int): Int {
++        val spec = LoxyPrefs.material(surface) ?: return color
++        if (spec.material != LoxyMaterial.GLASS && spec.material != LoxyMaterial.TRANSLUCENT) {
++            return applyFill(surface, color)
++        }
++        val hsl = FloatArray(3)
++        ColorUtils.colorToHSL(color, hsl)
++        if (hsl[1] > 0.15f && hsl[2] > 0.08f && hsl[2] < 0.92f) return applyFill(surface, color)
++        val night =
++            (context.resources.configuration.uiMode and
++                android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
++                android.content.res.Configuration.UI_MODE_NIGHT_YES
++        val blurs = spec.material == LoxyMaterial.GLASS && spec.needsBlur() && deviceSupportsBlur()
++        if (!blurs && spec.material == LoxyMaterial.GLASS) {
++            return if (night) 0xF02C2C2E.toInt() else 0xF0F2F2F7.toInt()
++        }
++        val a = spec.fillAlpha / 255f
++        return if (night) {
++            ColorUtils.setAlphaComponent(Color.WHITE, (a * 0.32f * 255).toInt().coerceIn(16, 90))
++        } else {
++            ColorUtils.setAlphaComponent(Color.WHITE, (a * 1.3f * 255).toInt().coerceIn(90, 220))
++        }
++    }
++
+     /** True when an edge highlight (liquid glass) should be drawn for [surface]. */
+     @JvmStatic
+     fun wantsSpecularEdge(surface: String): Boolean {
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+index 5cff204fb..a9c15c239 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/row/NotificationBackgroundView.java
+@@ -639,7 +639,7 @@ public class NotificationBackgroundView extends View implements Dumpable,
+         if (tintColor == 0 || LoxyPrefs.material(LoxyMaterial.NOTIF_CARD) == null) {
+             return tintColor;
+         }
+-        return LoxyMaterials.applyFill(LoxyMaterial.NOTIF_CARD, tintColor);
++        return LoxyMaterials.glassCardColor(getContext(), LoxyMaterial.NOTIF_CARD, tintColor);
+     }
+ 
+     @Override
+-- 
+2.43.0
+

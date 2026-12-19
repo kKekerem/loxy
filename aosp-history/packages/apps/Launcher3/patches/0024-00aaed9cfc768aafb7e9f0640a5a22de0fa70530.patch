@@ -1,0 +1,28 @@
+From 00aaed9cfc768aafb7e9f0640a5a22de0fa70530 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 22:17:06 +0300
+Subject: [PATCH] Launcher3: 112 % default icon size
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I8552070accc01db6ab1ea6b8c09c4dd55a00fe23
+---
+ src/com/android/launcher3/loxy/LoxyLauncherSettings.java | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+index 0ad4be7..e7a1414 100644
+--- a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
++++ b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+@@ -82,7 +82,8 @@ public final class LoxyLauncherSettings {
+     public static final String NAV_BUTTONS_DOTS = "dots";
+     public static final String NAV_BUTTONS_LINES = "lines";
+ 
+-    public static final int ICON_SIZE_DEFAULT = 100;
++    /** Icons a little larger than stock by default (user decision 10 Nov; the UI scale is 90 %). */
++    public static final int ICON_SIZE_DEFAULT = 112;
+     public static final int ICON_SIZE_MIN = 70;
+     public static final int ICON_SIZE_MAX = 130;
+ 
+-- 
+2.43.0
+

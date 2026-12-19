@@ -1,0 +1,40 @@
+From 6c6c4ee9497410eee366e5bb66f958ddeb2aa45c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 08:49:58 +0300
+Subject: [PATCH] =?UTF-8?q?Ayarlar:=20saat=20varsay=C4=B1lanlar=C4=B1=20(o?=
+ =?UTF-8?q?pakl=C4=B1k=2092,=20kal=C4=B1nl=C4=B1k=20650)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ifbfe9abef4ab2b0af339d25f59a0dd3f98a8ce60
+---
+ res/xml/loxy_page_lockscreen.xml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/res/xml/loxy_page_lockscreen.xml b/res/xml/loxy_page_lockscreen.xml
+index 047d532..d4e1cd1 100644
+--- a/res/xml/loxy_page_lockscreen.xml
++++ b/res/xml/loxy_page_lockscreen.xml
+@@ -46,7 +46,7 @@
+             android:max="100"
+             app:seekBarIncrement="1"
+             app:showSeekBarValue="true"
+-            android:defaultValue="70" />
++            android:defaultValue="92" />
+         <com.android.settings.loxy.ltd.LoxySliderPreference
+             android:key="loxy_clock_weight"
+             android:title="@string/lxs_loxy_clock_weight_t"
+@@ -54,7 +54,7 @@
+             android:max="900"
+             app:seekBarIncrement="50"
+             app:showSeekBarValue="true"
+-            android:defaultValue="500" />
++            android:defaultValue="650" />
+         <ListPreference
+             android:key="loxy_clock_color"
+             android:title="@string/lxs_loxy_clock_color_t"
+-- 
+2.43.0
+

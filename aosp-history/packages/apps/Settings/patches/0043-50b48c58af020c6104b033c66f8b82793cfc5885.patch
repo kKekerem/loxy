@@ -1,0 +1,193 @@
+From 50b48c58af020c6104b033c66f8b82793cfc5885 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 21:51:50 +0300
+Subject: [PATCH] Settings: glyph-only homepage icons by default, colour
+ choices
+
+Category colours by default (no backgrounds), accent, black / white, grey
+or the stock AOSP icons; 90 % UI scale default in Loxy UI.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ieb41aa184ac44efa633c0470a7ed70be6ccfa900
+---
+ res/values/loxy_arrays.xml                    | 12 ++++--
+ res/xml/loxy_page_appearance.xml              |  2 +-
+ res/xml/loxy_page_display.xml                 |  2 +-
+ .../settings/loxy/LoxyPreviewView.java        | 14 ++++---
+ .../settings/loxy/ltd/LoxyHomepageIcons.java  | 40 +++++++++++--------
+ 5 files changed, 43 insertions(+), 27 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index 058a4ba..ebbea19 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -10,14 +10,18 @@
+         <item>button</item>
+     </string-array>
+     <string-array name="loxy_settings_icon_tint_entries" translatable="false">
+-        <item>Tek renk, vurgu rengi (AOSP)</item>
+-        <item>Kategori tonu</item>
+-        <item>Tek renk, nötr</item>
++        <item>Kategori renkleri</item>
++        <item>Vurgu rengi</item>
++        <item>Siyah / beyaz</item>
++        <item>Gri</item>
++        <item>AOSP (arka planlı)</item>
+     </string-array>
+     <string-array name="loxy_settings_icon_tint_values" translatable="false">
+-        <item>aosp</item>
+         <item>category</item>
++        <item>accent</item>
++        <item>mono</item>
+         <item>gray</item>
++        <item>aosp</item>
+     </string-array>
+     <string-array name="loxy_kb_theme_entries" translatable="false">
+         <item>Sistemi izle</item>
+diff --git a/res/xml/loxy_page_appearance.xml b/res/xml/loxy_page_appearance.xml
+index 99ceb9c..e708d97 100644
+--- a/res/xml/loxy_page_appearance.xml
++++ b/res/xml/loxy_page_appearance.xml
+@@ -60,7 +60,7 @@
+             android:title="@string/lxs_loxy_settings_icon_tint_t"
+             android:entries="@array/loxy_settings_icon_tint_entries"
+             android:entryValues="@array/loxy_settings_icon_tint_values"
+-            android:defaultValue="aosp"
++            android:defaultValue="category"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+diff --git a/res/xml/loxy_page_display.xml b/res/xml/loxy_page_display.xml
+index 5e7f066..6927014 100644
+--- a/res/xml/loxy_page_display.xml
++++ b/res/xml/loxy_page_display.xml
+@@ -19,7 +19,7 @@
+             android:max="125"
+             app:seekBarIncrement="5"
+             app:showSeekBarValue="true"
+-            android:defaultValue="85" />
++            android:defaultValue="90" />
+         <ListPreference
+             android:key="loxy_resolution"
+             android:title="@string/lxs_loxy_resolution_t"
+diff --git a/src/com/android/settings/loxy/LoxyPreviewView.java b/src/com/android/settings/loxy/LoxyPreviewView.java
+index dcb6e7f..d6da5c9 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewView.java
++++ b/src/com/android/settings/loxy/LoxyPreviewView.java
+@@ -117,7 +117,7 @@ public class LoxyPreviewView extends View {
+     private String mFontFamily = null;
+     private int mUiScale = LoxyKeys.UI_SCALE_DEFAULT;
+     private String mResolution = "native";
+-    private String mIconTint = "aosp";
++    private String mIconTint = com.android.settings.loxy.ltd.LoxyHomepageIcons.DEFAULT_MODE;
+     private int mMatShade, mMatDock, mMatFolder, mMatDrawer, mMatVolume, mMatPower, mMatNotif,
+             mMatIsland;
+     private int mGlassBlur = 28, mGlassTint = 45, mTranslucent = 72;
+@@ -274,7 +274,8 @@ public class LoxyPreviewView extends View {
+         mIconRecolor = str(cr, LoxyKeys.ICON_RECOLOR, "off");
+         mUiScale = num(cr, LoxyKeys.UI_SCALE, LoxyKeys.UI_SCALE_DEFAULT);
+         mResolution = str(cr, LoxyKeys.RESOLUTION, "native");
+-        mIconTint = str(cr, LoxyKeys.SETTINGS_ICON_TINT, "aosp");
++        mIconTint = str(cr, LoxyKeys.SETTINGS_ICON_TINT,
++                com.android.settings.loxy.ltd.LoxyHomepageIcons.DEFAULT_MODE);
+ 
+         mMatShade = material(cr, LoxyMaterial.SHADE);
+         mMatDock = material(cr, LoxyMaterial.DOCK);
+@@ -773,11 +774,14 @@ public class LoxyPreviewView extends View {
+         switch (mIconTint) {
+             case "gray":
+                 return LoxyDesign.textSecondary(getContext(), mThemeIdx);
+-            case "category":
++            case "mono":
++                return LoxyDesign.textPrimary(getContext(), mThemeIdx);
++            case "accent":
++            case "aosp": // the stock icons: accent glyph (their plate is not drawn here)
++                return mAccent;
++            default: // "category"
+                 return com.android.settings.loxy.ltd.LoxyHomepageIcons.categoryColor(
+                         HOME_KEYS[i % HOME_KEYS.length]);
+-            default: // "aosp": the stock monochrome icons in the accent
+-                return mAccent;
+         }
+     }
+ 
+diff --git a/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java b/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java
+index 5cc603c..dea3683 100644
+--- a/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java
++++ b/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java
+@@ -19,10 +19,11 @@ import com.loxy.common.LoxyDesign;
+ import com.loxy.common.LoxyKeys;
+ 
+ /**
+- * Loxy Tasarım Dili Settings icons (loxy_settings_icon_tint): "aosp" keeps the stock icons,
+- * the other choices strip the coloured backgrounds (LayerDrawable, AdaptiveIconDrawable,
+- * InsetDrawable) and tint the bare glyph: one colour per settings category, grey, or the
+- * accent.
++ * Loxy Tasarım Dili Settings icons (loxy_settings_icon_tint). Default (user decision 10 Nov):
++ * no background at all, only the coloured glyph. The choices strip the coloured backgrounds
++ * (LayerDrawable, AdaptiveIconDrawable, InsetDrawable) and tint the bare glyph: one colour per
++ * settings category ("category", default), the accent, black / white ("mono") or grey; "aosp"
++ * keeps the stock icons with their backgrounds.
+  */
+ public final class LoxyHomepageIcons {
+     private static final int BLUE = 0xFF387AFF;
+@@ -72,13 +73,16 @@ public final class LoxyHomepageIcons {
+         }
+     }
+ 
++    /** Default of loxy_settings_icon_tint. */
++    public static final String DEFAULT_MODE = "category";
++
+     /** Current choice; the homepage re-binds its icons when it changes. */
+     public static String mode(Context context) {
+         try {
+             return LoxyKeys.getString(context.getContentResolver(),
+-                    LoxyKeys.SETTINGS_ICON_TINT, "aosp");
++                    LoxyKeys.SETTINGS_ICON_TINT, DEFAULT_MODE);
+         } catch (RuntimeException e) {
+-            return "aosp";
++            return DEFAULT_MODE;
+         }
+     }
+ 
+@@ -89,9 +93,7 @@ public final class LoxyHomepageIcons {
+     public static Drawable restyle(Context context, Drawable icon, String key) {
+         if (icon == null || context == null) return icon;
+         try {
+-            String mode = LoxyKeys.getString(context.getContentResolver(),
+-                    LoxyKeys.SETTINGS_ICON_TINT, "aosp");
+-            // User decision 23 Oct: stock AOSP icons unless a Loxy tint is chosen.
++            String mode = mode(context);
+             if ("aosp".equals(mode)) return icon;
+             Drawable glyph = extractForegroundGlyph(icon);
+             if (glyph == null) glyph = icon;
+@@ -101,13 +103,19 @@ public final class LoxyHomepageIcons {
+                     ? cs.newDrawable(context.getResources()) : glyph).mutate();
+ 
+             int tint;
+-            if ("gray".equals(mode)) {
+-                tint = LoxyDesign.icon(context);
+-            } else if (!"category".equals(mode)) {
+-                // "accent" (an older choice) looked like the stock icons: keep those.
+-                return icon;
+-            } else {
+-                tint = categoryColor(key);
++            switch (mode) {
++                case "gray":
++                    tint = LoxyDesign.icon(context);
++                    break;
++                case "accent":
++                    tint = LoxyDesign.accent(context);
++                    break;
++                case "mono":
++                    tint = LoxyDesign.textPrimary(context);
++                    break;
++                default:
++                    tint = categoryColor(key);
++                    break;
+             }
+             clean.setTintList(ColorStateList.valueOf(tint));
+             return clean;
+-- 
+2.43.0
+

@@ -1,0 +1,55 @@
+From a73312f5617c6290ba00ef1fc29698f4d7b7aff9 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 30 Oct 2026 00:52:43 +0300
+Subject: [PATCH] ConnectivityService: skip BPF ringbuf consumers on kernels
+ without ringbuf
+
+BPF ringbuf maps need Linux 5.8+. On begonia's 4.14 kernel the local-net
+and loopback ringbuf maps are never created and opening them aborts
+system_server. Start those consumers only when the map exists.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ib780b74c219d2614507a6dddd0b781031b2de897
+---
+ .../src/com/android/server/ConnectivityService.java   | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
+index 6a455ed..a458419 100644
+--- a/service/src/com/android/server/ConnectivityService.java
++++ b/service/src/com/android/server/ConnectivityService.java
+@@ -660,6 +660,12 @@ public class ConnectivityService extends IConnectivityManager.Stub
+     protected INetd mNetd;
+     private DscpPolicyTracker mDscpPolicyTracker = null;
+     private final LocalNetEventListener mLocalNetEventListener;
++
++    // Loxy legacy kernel: BPF ringbuf maps need Linux 5.8+. On begonia's 4.14 kernel NetBpfLoad
++    // never creates them and opening one aborts system_server, so their consumers stay off.
++    private static boolean hasNetdBpfMap(String name) {
++        return new java.io.File("/sys/fs/bpf/netd_shared/" + name).exists();
++    }
+     private final NetworkStatsManager mStatsManager;
+     private final NetworkPolicyManager mPolicyManager;
+     private final BpfNetMaps mBpfNetMaps;
+@@ -2323,7 +2329,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
+                 ? mDeps.makeMultiProxyTracker(mContext, mHandler)
+                 : mDeps.makeProxyTracker(mContext, mHandler);
+ 
+-        if (mDeps.isAtLeastB()) {
++        if (mDeps.isAtLeastB() && hasNetdBpfMap("map_netd_local_net_note_op_ringbuf")) {
+             mLocalNetEventListener = mDeps.getLocalNetEventListener(
+                     mContext,
+                     mHandler.getLooper(),
+@@ -4702,7 +4708,8 @@ public class ConnectivityService extends IConnectivityManager.Stub
+             mSatisfiedByLocalNetworkMetrics.start();
+         }
+ 
+-        if (mBpfNetMaps.isLoopbackAccessMetricsEnabled()) {
++        if (mBpfNetMaps.isLoopbackAccessMetricsEnabled()
++                && hasNetdBpfMap("map_netd_loopback_access_ringbuf")) {
+             BpfEventPoller.nativeInitLoopbackEventConsumer();
+         }
+ 
+-- 
+2.43.0
+

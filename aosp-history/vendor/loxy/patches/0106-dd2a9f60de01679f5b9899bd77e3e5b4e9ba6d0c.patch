@@ -1,0 +1,130 @@
+From dd2a9f60de01679f5b9899bd77e3e5b4e9ba6d0c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Sat, 14 Nov 2026 00:23:17 +0300
+Subject: [PATCH] =?UTF-8?q?Kilit=20ekran=C4=B1=20ve=20AOD=20tuvali=20?=
+ =?UTF-8?q?=C3=A7enti=C4=9Fe=20girmiyor=20(madde=20120)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı: "kilit ekrnaında bisiler koyuyuom üste .entiğe carpıyor. os ekranı boyle gormeli
+centiği ekran olarak gormemeli ... oraya hicbisi cizilmemeli bizim centik dısında"
+
+Telefonda çentik güvenli payı 76 px, durum çubuğu 78 px. Tuval durum çubuğunun altından,
+yani çentiğin 2 px altından başlıyordu. Bir öğe kesirli kaydırmayla yarım hücre (~90 px)
+yukarı çıkabildiği için en üst satırdaki öğe y=-12'ye, çentiğin içine kadar gidebiliyordu.
+Üst kenarı beş yer ayrı ayrı hesaplıyordu.
+
+Şimdi tek kural var (LoxyCanvasRenderer.canvasTop): tuval durum çubuğunun ve çentiğin
+(+8 dp) altından başlıyor. Hiçbir öğe bu kenarın üstüne çıkmıyor: cellRect kaydırmayı
+sınırlıyor, saat ve bildirim alanı aynı sınırı uyguluyor. Çentik şeridi durum çubuğunun ve
+Loxy adasının. Düzenleyici de aynı kuralı kullandığı için kilit ekranındaki serbest alanı
+birebir gösteriyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../com/loxy/common/LoxyCanvasRenderer.java   | 33 +++++++++++++++++++
+ .../src/com/loxy/clocks/LoxyClockView.kt      | 15 ++++++---
+ 2 files changed, 44 insertions(+), 4 deletions(-)
+ mode change 100755 => 100644 lib/LoxyCommon/src/com/loxy/common/LoxyCanvasRenderer.java
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasRenderer.java b/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasRenderer.java
+old mode 100755
+new mode 100644
+index 5def75d..8e8a626
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasRenderer.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasRenderer.java
+@@ -78,9 +78,42 @@ public final class LoxyCanvasRenderer {
+         float ch = area.height() / (float) LoxyCanvasLayout.ROWS;
+         float left = area.left + (e.col + e.nudgeX) * cw;
+         float top = area.top + (e.row + e.nudgeY) * ch;
++        // Item 120: a nudge never lifts an element above the canvas (into the notch strip).
++        top = Math.max(top, area.top);
+         out.set(left, top, left + e.w * cw, top + e.h * ch);
+     }
+ 
++    /** Item 120: free space kept under the notch (display cutout), dp. */
++    public static final float NOTCH_GAP_DP = 8f;
++
++    /**
++     * Item 120: top of the lock / AOD canvas on the screen, px: below the status bar and below
++     * the display cutout plus {@link #NOTCH_GAP_DP}. Nothing of the canvas is drawn above it;
++     * the notch strip belongs to the status bar and the Loxy island.
++     */
++    public static int canvasTop(int barsTop, int cutoutTop, float density) {
++        int gap = cutoutTop > 0 ? Math.round(NOTCH_GAP_DP * density) : 0;
++        return Math.max(barsTop, cutoutTop + gap);
++    }
++
++    /** {@link #canvasTop(int, int, float)} for a view on the lock screen / AOD. */
++    public static int canvasTop(android.view.View v) {
++        android.view.WindowInsets wi = v.getRootWindowInsets();
++        int bars = wi != null
++                ? wi.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()).top
++                : 0;
++        int cut = 0;
++        android.view.Display d = v.getDisplay();
++        android.view.DisplayCutout dc = d != null ? d.getCutout() : null;
++        if (dc != null) {
++            cut = dc.getSafeInsetTop();
++        } else if (wi != null) {
++            cut = wi.getInsetsIgnoringVisibility(
++                    android.view.WindowInsets.Type.displayCutout()).top;
++        }
++        return canvasTop(bars, cut, v.getResources().getDisplayMetrics().density);
++    }
++
+     /** Draws every element of {@code canvas} that this class draws, in z order. */
+     public void draw(Canvas c, LoxyCanvasLayout layout, String canvas, Rect area, State s) {
+         boolean aod = LoxyCanvasLayout.AOD.equals(canvas);
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+index d1c5b76..b471e01 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+@@ -275,10 +275,15 @@ class LoxyClockView(
+     /** The editor's clock element for the current state (AOD canvas while dozing). */
+     private fun faceElement() = if (doze > 0.5f) (docClockAod ?: docClock) else docClock
+ 
++    /** Item 120: top of the lock canvas: below the status bar and the notch (+ gap). */
++    private fun loxyCanvasTop(): Float =
++        max(context.getSafeStatusBarHeight(), com.loxy.common.LoxyCanvasRenderer.canvasTop(this))
++            .toFloat()
++
+     /** {cell width, cell height} of the editor grid on this screen (§2). */
+     private fun cellSize(): FloatArray {
+         val dm = resources.displayMetrics
+-        val top = context.getSafeStatusBarHeight().toFloat()
++        val top = loxyCanvasTop()
+         val bottom =
+             rootWindowInsets?.getInsetsIgnoringVisibility(
+                 android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+@@ -669,13 +674,15 @@ class LoxyClockView(
+         if (doc != null) {
+             // The editor's cells: the canvas is the screen between the status bar and the
+             // navigation bar, 6 x 12 cells (§2).
+-            val top = context.getSafeStatusBarHeight().toFloat()
++            val top = loxyCanvasTop()
+             val bottomInset =
+                 rootWindowInsets?.getInsetsIgnoringVisibility(
+                     android.view.WindowInsets.Type.navigationBars())?.bottom ?: 0
+             val cellH = (screenH - top - bottomInset) / com.loxy.common.LoxyCanvasLayout.ROWS
+             val cellW = v.width.toFloat() / com.loxy.common.LoxyCanvasLayout.COLS
+-            val want = top + (doc.row + doc.nudgeY) * cellH + (doc.h * cellH - height) / 2f
++            // Item 120: never above the canvas top (the notch strip).
++            val want = (top + (doc.row + doc.nudgeY) * cellH + (doc.h * cellH - height) / 2f)
++                .coerceAtLeast(top)
+             val ty = want - natural
+             if (abs(ty - translationY) > 0.5f) translationY = ty
+             // Horizontal: the clock region is centred on the screen. Its Compose interop
+@@ -693,7 +700,7 @@ class LoxyClockView(
+                 POS_CENTER -> (screenH - h) / 2f
+                 // Above the lock icon and the lock screen shortcuts.
+                 POS_BOTTOM -> screenH * 0.78f - h
+-                else -> context.getSafeStatusBarHeight() + 4 * density
++                else -> loxyCanvasTop() + 4 * density
+             }
+         val t = target - natural
+         if (abs(t - translationY) > 0.5f) translationY = t
+-- 
+2.43.0
+

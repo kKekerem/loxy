@@ -1,0 +1,958 @@
+From f21899b4483cac616da235246818e4240bd585b4 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 18:53:34 +0300
+Subject: [PATCH] LoxyWallpapers: parallax live wallpaper
+
+Tilting the phone moves the picture behind the glass (game rotation
+vector, reference orientation that follows the phone, spring smoothed,
+zoom margin so edges never show). Loxy pictures use their depth layer:
+the subject moves less than the background, which is push-pull filled
+behind it. Sensors and frames only while visible; dark/light pairs
+follow the theme; own photo works as a single layer. Picked in the
+gallery (new section) or from the preview settings (ParallaxPickActivity).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ packages/LoxyWallpapers/AndroidManifest.xml   |  18 +
+ .../LoxyWallpapers/res/values/strings.xml     |   7 +
+ .../LoxyWallpapers/res/xml/wall_parallax.xml  |   6 +
+ .../com/loxy/wallpapers/GalleryActivity.java  | 116 +++++-
+ .../com/loxy/wallpapers/ParallaxLayers.java   | 304 ++++++++++++++
+ .../wallpapers/ParallaxWallpaperService.java  | 392 ++++++++++++++++++
+ 6 files changed, 842 insertions(+), 1 deletion(-)
+ create mode 100644 packages/LoxyWallpapers/res/xml/wall_parallax.xml
+ create mode 100644 packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxLayers.java
+ create mode 100644 packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxWallpaperService.java
+
+diff --git a/packages/LoxyWallpapers/AndroidManifest.xml b/packages/LoxyWallpapers/AndroidManifest.xml
+index 5aee049..55a06b5 100644
+--- a/packages/LoxyWallpapers/AndroidManifest.xml
++++ b/packages/LoxyWallpapers/AndroidManifest.xml
+@@ -25,6 +25,14 @@
+             </intent-filter>
+         </activity>
+ 
++        <!-- Picture choice of the parallax wallpaper (its settingsActivity): the gallery with
++             only the parallax section. -->
++        <activity-alias
++            android:name=".ParallaxPickActivity"
++            android:targetActivity=".GalleryActivity"
++            android:exported="true"
++            android:label="@string/section_parallax" />
++
+         <service
+             android:name=".ShaderWallpaperService"
+             android:exported="true"
+@@ -57,5 +65,15 @@
+             </intent-filter>
+             <meta-data android:name="android.service.wallpaper" android:resource="@xml/wall_weather" />
+         </service>
++        <service
++            android:name=".ParallaxWallpaperService"
++            android:exported="true"
++            android:label="@string/live_parallax"
++            android:permission="android.permission.BIND_WALLPAPER">
++            <intent-filter>
++                <action android:name="android.service.wallpaper.WallpaperService" />
++            </intent-filter>
++            <meta-data android:name="android.service.wallpaper" android:resource="@xml/wall_parallax" />
++        </service>
+     </application>
+ </manifest>
+diff --git a/packages/LoxyWallpapers/res/values/strings.xml b/packages/LoxyWallpapers/res/values/strings.xml
+index 7c0ff96..a18dfc6 100644
+--- a/packages/LoxyWallpapers/res/values/strings.xml
++++ b/packages/LoxyWallpapers/res/values/strings.xml
+@@ -16,4 +16,11 @@
+     <string name="pick_video">Video seç</string>
+     <string name="pick_photo">Fotoğraf seç</string>
+     <string name="auto_pair">Koyu/açık temaya göre otomatik değişir</string>
++    <string name="section_parallax">Paralaks (eğince derinlik)</string>
++    <string name="parallax_hint">Telefonu eğdiğinde resim camın arkasındaymış gibi kayar; Loxy resimlerinde nesne arka plandan ayrı hareket eder.</string>
++    <string name="live_parallax">Paralaks duvar kağıdı</string>
++    <string name="live_parallax_desc">Telefonu eğince derinlik kazanan resim</string>
++    <string name="parallax_own_photo">Kendi fotoğrafınla paralaks</string>
++    <string name="parallax_own_photo_sub">Tek katman: resmin tamamı eğimle kayar</string>
++    <string name="parallax_selected">Seçili</string>
+ </resources>
+diff --git a/packages/LoxyWallpapers/res/xml/wall_parallax.xml b/packages/LoxyWallpapers/res/xml/wall_parallax.xml
+new file mode 100644
+index 0000000..1f28e7d
+--- /dev/null
++++ b/packages/LoxyWallpapers/res/xml/wall_parallax.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Parallax wallpaper; "Ayarlar" in the preview opens the picture choice (ParallaxPickActivity). -->
++<wallpaper xmlns:android="http://schemas.android.com/apk/res/android"
++    android:description="@string/live_parallax_desc"
++    android:settingsActivity="com.loxy.wallpapers.ParallaxPickActivity"
++    android:supportsAmbientMode="false" />
+diff --git a/packages/LoxyWallpapers/src/com/loxy/wallpapers/GalleryActivity.java b/packages/LoxyWallpapers/src/com/loxy/wallpapers/GalleryActivity.java
+index 28df93c..6d3ba31 100644
+--- a/packages/LoxyWallpapers/src/com/loxy/wallpapers/GalleryActivity.java
++++ b/packages/LoxyWallpapers/src/com/loxy/wallpapers/GalleryActivity.java
+@@ -33,6 +33,8 @@ import android.widget.ScrollView;
+ import android.widget.TextView;
+ import android.widget.Toast;
+ 
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxySquircle;
+ import com.loxy.common.LoxySquircleDrawable;
+ 
+ import java.io.File;
+@@ -63,7 +65,10 @@ public class GalleryActivity extends Activity {
+         {0xFF0F172A, 0xFF1E3A8A}, {0xFF111111, 0xFF3A3A3C}, {0xFFE7D9C4, 0xFFB89F7E},
+         {0xFF003B46, 0xFF07575B}, {0xFF2E1065, 0xFF7C3AED}, {0xFFF2F2F7, 0xFFD1D1D6},
+     };
+-    private static final int REQ_VIDEO = 1, REQ_PHOTO = 2;
++    private static final int REQ_VIDEO = 1, REQ_PHOTO = 2, REQ_PARALLAX_PHOTO = 3;
++    /** Activity alias used as the parallax wallpaper's settings: only the parallax section. */
++    private static final String PARALLAX_PICK = "com.loxy.wallpapers.ParallaxPickActivity";
++    static final String EXTRA_PREVIEW_AFTER_PICK = "preview_after_pick";
+ 
+     private float mDensity;
+ 
+@@ -78,6 +83,13 @@ public class GalleryActivity extends Activity {
+         col.setPadding(pad, dp(72), pad, pad); // top third stays calm (title only)
+         scroll.addView(col);
+ 
++        if (isParallaxScreen()) {
++            col.addView(text(getString(R.string.section_parallax), 30, true));
++            addParallaxSection(col, isParallaxPick());
++            setContentView(scroll);
++            return;
++        }
++
+         TextView title = text(getString(R.string.app_name), 30, true);
+         col.addView(title);
+         col.addView(text(getString(R.string.auto_pair), 13, false));
+@@ -118,9 +130,109 @@ public class GalleryActivity extends Activity {
+         }));
+         col.addView(action(R.string.live_video, v -> pick("video/*", REQ_VIDEO)));
+         col.addView(action(R.string.live_weather, v -> pick("image/*", REQ_PHOTO)));
++
++        col.addView(header(R.string.section_parallax));
++        addParallaxSection(col, false);
+         setContentView(scroll);
+     }
+ 
++    /**
++     * Opened as the parallax wallpaper's settings from its live preview: picking only changes
++     * the picture and goes back to that preview. Settings > Loxy UI opens the same screen with
++     * {@link #EXTRA_PREVIEW_AFTER_PICK}, then a pick opens the live preview.
++     */
++    private boolean isParallaxPick() {
++        ComponentName cn = getComponentName();
++        return cn != null && PARALLAX_PICK.equals(cn.getClassName())
++                && !getIntent().getBooleanExtra(EXTRA_PREVIEW_AFTER_PICK, false);
++    }
++
++    private boolean isParallaxScreen() {
++        ComponentName cn = getComponentName();
++        return cn != null && PARALLAX_PICK.equals(cn.getClassName());
++    }
++
++    /**
++     * Parallax wallpaper pictures: every Loxy picture (each has a depth layer, so its subject
++     * moves apart from the background) and the user's own photo (one layer).
++     * {@code pickOnly}: opened from the live wallpaper preview, which shows the result itself.
++     */
++    private void addParallaxSection(LinearLayout col, boolean pickOnly) {
++        col.addView(text(getString(R.string.parallax_hint), 13, false));
++        String current = Prefs.get(this).getString(ParallaxWallpaperService.PREF_SOURCE,
++                ParallaxLayers.DEFAULT_SOURCE);
++        GridLayout g = grid();
++        String[] names = new String[PAIRS.length + EXTRAS.length];
++        System.arraycopy(PAIRS, 0, names, 0, PAIRS.length);
++        System.arraycopy(EXTRAS, 0, names, PAIRS.length, EXTRAS.length);
++        int idx = 0;
++        for (String name : names) {
++            String source = ParallaxLayers.LOXY + name;
++            View t = tile(ParallaxLayers.loxyVariant(name, isDark()), idx++,
++                    v -> chooseParallax(source, pickOnly));
++            if (source.equals(current)) {
++                t.setForeground(new SelectionRing(dp(18), dp(3)));
++                t.setContentDescription(getString(R.string.parallax_selected));
++            }
++            g.addView(t);
++        }
++        col.addView(g);
++        TextView own = action(R.string.parallax_own_photo,
++                v -> pick("image/*", REQ_PARALLAX_PHOTO));
++        own.setText(getString(R.string.parallax_own_photo) + "\n"
++                + getString(R.string.parallax_own_photo_sub));
++        col.addView(own);
++    }
++
++    private void chooseParallax(String source, boolean pickOnly) {
++        Prefs.get(this).edit().putString(ParallaxWallpaperService.PREF_SOURCE, source).apply();
++        if (pickOnly) {
++            finish(); // back to the live preview, which already shows the new picture
++        } else {
++            preview(ParallaxWallpaperService.class);
++        }
++    }
++
++    /** Accent ring over the selected tile (squircle, the tile's own corners). */
++    private final class SelectionRing extends android.graphics.drawable.Drawable {
++        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final android.graphics.Path mPath = new android.graphics.Path();
++        private final android.graphics.RectF mRect = new android.graphics.RectF();
++        private final float mRadius;
++
++        SelectionRing(float radius, float stroke) {
++            mRadius = radius;
++            mPaint.setStyle(Paint.Style.STROKE);
++            mPaint.setStrokeWidth(stroke);
++            mPaint.setColor(LoxyDesign.accent(GalleryActivity.this));
++        }
++
++        @Override
++        public void draw(Canvas c) {
++            float half = mPaint.getStrokeWidth() / 2f;
++            mRect.set(getBounds());
++            mRect.inset(half, half);
++            mPath.reset();
++            LoxySquircle.addRect(mPath, mRect, mRadius, LoxySquircle.N_ICON);
++            c.drawPath(mPath, mPaint);
++        }
++
++        @Override
++        public void setAlpha(int alpha) {
++            mPaint.setAlpha(alpha);
++        }
++
++        @Override
++        public void setColorFilter(android.graphics.ColorFilter cf) {
++            mPaint.setColorFilter(cf);
++        }
++
++        @Override
++        public int getOpacity() {
++            return android.graphics.PixelFormat.TRANSLUCENT;
++        }
++    }
++
+     private boolean isDark() {
+         return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                 == Configuration.UI_MODE_NIGHT_YES;
+@@ -231,6 +343,8 @@ public class GalleryActivity extends Activity {
+         if (req == REQ_VIDEO) {
+             Prefs.get(this).edit().putString(Prefs.VIDEO, uri.toString()).apply();
+             preview(VideoWallpaperService.class);
++        } else if (req == REQ_PARALLAX_PHOTO) {
++            chooseParallax(ParallaxLayers.URI + uri, isParallaxPick());
+         } else {
+             Prefs.get(this).edit().putString(Prefs.PHOTO, uri.toString()).apply();
+             preview(WeatherWallpaperService.class);
+diff --git a/packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxLayers.java b/packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxLayers.java
+new file mode 100644
+index 0000000..3438ce9
+--- /dev/null
++++ b/packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxLayers.java
+@@ -0,0 +1,304 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.wallpapers;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.BitmapFactory;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.PorterDuff;
++import android.graphics.PorterDuffXfermode;
++import android.graphics.Rect;
++import android.net.Uri;
++import android.util.Log;
++
++import java.io.File;
++import java.io.InputStream;
++
++/**
++ * The two layers of the parallax wallpaper, prepared once per picture (never per frame):
++ * <ul>
++ *   <li>{@link #back}: the picture; where a depth layer exists, the subject is replaced by the
++ *       colours around it (push-pull fill), so the subject moving over it never shows its own
++ *       copy behind it;</li>
++ *   <li>{@link #front}: the subject cut out of the picture (the depth layer as alpha), or null
++ *       when the picture has no depth layer (a photo of the user's: one layer).</li>
++ * </ul>
++ * The Loxy pictures carry pre-made depth layers (/product/media/wallpaper/loxy/depth,
++ * grayscale, 255 = in front), the same ones the lock-screen glass clock uses.
++ * Both bitmaps are HARDWARE bitmaps: uploaded to the GPU once, drawn with a matrix per frame.
++ */
++final class ParallaxLayers {
++    private static final String TAG = "LoxyParallax";
++    static final String DEPTH_DIR = "/product/media/wallpaper/loxy/depth/";
++    /** Prefix of a Loxy picture source ("loxy:pair01_loxy_genesis", pairs follow dark/light). */
++    static final String LOXY = "loxy:";
++    /** Prefix of a picture the user picked ("uri:content://..."). */
++    static final String URI = "uri:";
++    static final String DEFAULT_SOURCE = LOXY + "pair01_loxy_genesis";
++
++    final Bitmap back;
++    final Bitmap front;
++    /** Small software copy for WallpaperColors. */
++    final Bitmap colors;
++
++    private ParallaxLayers(Bitmap back, Bitmap front, Bitmap colors) {
++        this.back = back;
++        this.front = front;
++        this.colors = colors;
++    }
++
++    void recycle() {
++        back.recycle();
++        if (front != null) front.recycle();
++        colors.recycle();
++    }
++
++    /** The picture name a Loxy source shows in this theme (pairs have _dark / _light files). */
++    static String loxyVariant(String name, boolean dark) {
++        for (String pair : GalleryActivity.PAIRS) {
++            if (pair.equals(name)) return name + (dark ? "_dark" : "_light");
++        }
++        return name;
++    }
++
++    /**
++     * Loads {@code source} for a surface of {@code minW} x {@code minH} px (the picture is
++     * decoded no smaller than that). Returns null when the picture cannot be read.
++     */
++    static ParallaxLayers load(Context context, String source, boolean dark, int minW, int minH) {
++        Bitmap picture = null;
++        Bitmap mask = null;
++        try {
++            if (source != null && source.startsWith(URI)) {
++                Uri uri = Uri.parse(source.substring(URI.length()));
++                picture = decodeUri(context, uri, minW, minH);
++            } else {
++                String name = source != null && source.startsWith(LOXY)
++                        ? source.substring(LOXY.length()) : DEFAULT_SOURCE.substring(LOXY.length());
++                String variant = loxyVariant(name, dark);
++                File f = GalleryActivity.resolveFile(variant);
++                picture = decodeFile(f, minW, minH);
++                File depth = new File(DEPTH_DIR + "loxy_depth_" + variant);
++                if (picture != null && depth.canRead()) {
++                    mask = BitmapFactory.decodeFile(depth.getPath());
++                }
++            }
++            if (picture == null) return null;
++            Bitmap back;
++            Bitmap front = null;
++            if (mask != null) {
++                int[] alpha = maskAlpha(mask);
++                front = cutOut(picture, alpha, mask.getWidth(), mask.getHeight());
++                back = fillBehind(picture, alpha, mask.getWidth(), mask.getHeight());
++            } else {
++                back = picture.copy(Bitmap.Config.ARGB_8888, false);
++            }
++            Bitmap colors = Bitmap.createScaledBitmap(picture, 64,
++                    Math.max(1, Math.round(64f * picture.getHeight() / picture.getWidth())), true);
++            Bitmap hwBack = back.copy(Bitmap.Config.HARDWARE, false);
++            Bitmap hwFront = front != null ? front.copy(Bitmap.Config.HARDWARE, false) : null;
++            back.recycle();
++            if (front != null) front.recycle();
++            if (hwBack == null) return null;
++            return new ParallaxLayers(hwBack, hwFront, colors);
++        } catch (Exception | OutOfMemoryError e) {
++            Log.w(TAG, "Could not prepare " + source, e);
++            return null;
++        } finally {
++            if (picture != null) picture.recycle();
++            if (mask != null) mask.recycle();
++        }
++    }
++
++    private static Bitmap decodeFile(File f, int minW, int minH) {
++        if (f == null || !f.canRead()) return null;
++        BitmapFactory.Options o = new BitmapFactory.Options();
++        o.inJustDecodeBounds = true;
++        BitmapFactory.decodeFile(f.getPath(), o);
++        o.inSampleSize = sampleSize(o.outWidth, o.outHeight, minW, minH);
++        o.inJustDecodeBounds = false;
++        o.inMutable = false;
++        return BitmapFactory.decodeFile(f.getPath(), o);
++    }
++
++    private static Bitmap decodeUri(Context context, Uri uri, int minW, int minH)
++            throws java.io.IOException {
++        BitmapFactory.Options o = new BitmapFactory.Options();
++        o.inJustDecodeBounds = true;
++        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
++            BitmapFactory.decodeStream(in, null, o);
++        }
++        o.inSampleSize = sampleSize(o.outWidth, o.outHeight, minW, minH);
++        o.inJustDecodeBounds = false;
++        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
++            return BitmapFactory.decodeStream(in, null, o);
++        }
++    }
++
++    /** Largest power of two that keeps the picture covering minW x minH. */
++    private static int sampleSize(int w, int h, int minW, int minH) {
++        int s = 1;
++        if (w <= 0 || h <= 0) return 1;
++        // Cover scale: the picture is drawn centre-cropped, so one side may be cropped.
++        float cover = Math.max(minW / (float) w, minH / (float) h);
++        while (cover * s * 2 <= 1f) s *= 2;
++        return s;
++    }
++
++    /** Grayscale depth layer -> alpha 0..255 per mask pixel. */
++    private static int[] maskAlpha(Bitmap mask) {
++        int n = mask.getWidth() * mask.getHeight();
++        int[] px = new int[n];
++        mask.getPixels(px, 0, mask.getWidth(), 0, 0, mask.getWidth(), mask.getHeight());
++        for (int i = 0; i < n; i++) px[i] = Color.red(px[i]);
++        return px;
++    }
++
++    /** The subject: the picture with the depth layer as its alpha (scaled up, filtered). */
++    private static Bitmap cutOut(Bitmap picture, int[] alpha, int mw, int mh) {
++        int[] px = new int[alpha.length];
++        for (int i = 0; i < px.length; i++) px[i] = alpha[i] << 24;
++        Bitmap a = Bitmap.createBitmap(px, mw, mh, Bitmap.Config.ARGB_8888);
++        Bitmap out = Bitmap.createBitmap(picture.getWidth(), picture.getHeight(),
++                Bitmap.Config.ARGB_8888);
++        Canvas c = new Canvas(out);
++        c.drawBitmap(picture, 0, 0, null);
++        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
++        p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
++        c.drawBitmap(a, null, new Rect(0, 0, out.getWidth(), out.getHeight()), p);
++        a.recycle();
++        return out;
++    }
++
++    /**
++     * The background: the picture with the (slightly grown) subject area filled from its
++     * surroundings by push-pull interpolation at the depth layer's resolution.
++     */
++    private static Bitmap fillBehind(Bitmap picture, int[] alpha, int mw, int mh) {
++        Bitmap small = Bitmap.createScaledBitmap(picture, mw, mh, true);
++        int n = mw * mh;
++        int[] px = new int[n];
++        small.getPixels(px, 0, mw, 0, 0, mw, mh);
++        if (small != picture) small.recycle();
++        float[] hole = grow(alpha, mw, mh, 2);
++        float[] r = new float[n];
++        float[] g = new float[n];
++        float[] b = new float[n];
++        float[] w = new float[n];
++        for (int i = 0; i < n; i++) {
++            w[i] = 1f - hole[i];
++            r[i] = Color.red(px[i]) * w[i];
++            g[i] = Color.green(px[i]) * w[i];
++            b[i] = Color.blue(px[i]) * w[i];
++        }
++        pushPull(r, g, b, w, mw, mh);
++        for (int i = 0; i < n; i++) {
++            int a = Math.round(hole[i] * 255f);
++            px[i] = Color.argb(a, clamp255(r[i]), clamp255(g[i]), clamp255(b[i]));
++        }
++        Bitmap fill = Bitmap.createBitmap(px, mw, mh, Bitmap.Config.ARGB_8888);
++        Bitmap out = picture.copy(Bitmap.Config.ARGB_8888, true);
++        Canvas c = new Canvas(out);
++        c.drawBitmap(fill, null, new Rect(0, 0, out.getWidth(), out.getHeight()),
++                new Paint(Paint.FILTER_BITMAP_FLAG));
++        fill.recycle();
++        return out;
++    }
++
++    /** Max filter of radius {@code rad} over alpha, as 0..1. */
++    private static float[] grow(int[] alpha, int w, int h, int rad) {
++        float[] tmp = new float[w * h];
++        float[] out = new float[w * h];
++        for (int y = 0; y < h; y++) {
++            for (int x = 0; x < w; x++) {
++                int m = 0;
++                for (int k = Math.max(0, x - rad); k <= Math.min(w - 1, x + rad); k++) {
++                    m = Math.max(m, alpha[y * w + k]);
++                }
++                tmp[y * w + x] = m / 255f;
++            }
++        }
++        for (int y = 0; y < h; y++) {
++            for (int x = 0; x < w; x++) {
++                float m = 0f;
++                for (int k = Math.max(0, y - rad); k <= Math.min(h - 1, y + rad); k++) {
++                    m = Math.max(m, tmp[k * w + x]);
++                }
++                out[y * w + x] = m;
++            }
++        }
++        return out;
++    }
++
++    /**
++     * Push-pull: premultiplied colours (r, g, b weighted by w) are averaged down a pyramid, then
++     * each level's holes are filled from the coarser level. On return r, g, b hold plain colours.
++     */
++    private static void pushPull(float[] r, float[] g, float[] b, float[] w, int width,
++            int height) {
++        if (width <= 1 && height <= 1) {
++            normalise(r, g, b, w);
++            return;
++        }
++        int cw = Math.max(1, (width + 1) / 2);
++        int ch = Math.max(1, (height + 1) / 2);
++        int cn = cw * ch;
++        float[] cr = new float[cn];
++        float[] cg = new float[cn];
++        float[] cb = new float[cn];
++        float[] cwt = new float[cn];
++        for (int y = 0; y < height; y++) {
++            for (int x = 0; x < width; x++) {
++                int i = y * width + x;
++                int j = (y / 2) * cw + x / 2;
++                cr[j] += r[i];
++                cg[j] += g[i];
++                cb[j] += b[i];
++                cwt[j] += w[i];
++            }
++        }
++        // Coarse level stays premultiplied with its weight capped at 1.
++        for (int j = 0; j < cn; j++) {
++            if (cwt[j] > 1f) {
++                float k = 1f / cwt[j];
++                cr[j] *= k;
++                cg[j] *= k;
++                cb[j] *= k;
++                cwt[j] = 1f;
++            }
++        }
++        pushPull(cr, cg, cb, cwt, cw, ch); // cr.. now plain colours of the coarse level
++        for (int y = 0; y < height; y++) {
++            for (int x = 0; x < width; x++) {
++                int i = y * width + x;
++                int j = (y / 2) * cw + x / 2;
++                float known = Math.min(1f, w[i]);
++                float pr = w[i] > 0f ? r[i] / w[i] : 0f;
++                float pg = w[i] > 0f ? g[i] / w[i] : 0f;
++                float pb = w[i] > 0f ? b[i] / w[i] : 0f;
++                r[i] = pr * known + cr[j] * (1f - known);
++                g[i] = pg * known + cg[j] * (1f - known);
++                b[i] = pb * known + cb[j] * (1f - known);
++            }
++        }
++    }
++
++    private static void normalise(float[] r, float[] g, float[] b, float[] w) {
++        for (int i = 0; i < r.length; i++) {
++            if (w[i] > 0f) {
++                r[i] /= w[i];
++                g[i] /= w[i];
++                b[i] /= w[i];
++            }
++        }
++    }
++
++    private static int clamp255(float v) {
++        return Math.max(0, Math.min(255, Math.round(v)));
++    }
++}
+diff --git a/packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxWallpaperService.java b/packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxWallpaperService.java
+new file mode 100644
+index 0000000..37fa885
+--- /dev/null
++++ b/packages/LoxyWallpapers/src/com/loxy/wallpapers/ParallaxWallpaperService.java
+@@ -0,0 +1,392 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.wallpapers;
++
++import android.app.WallpaperColors;
++import android.content.SharedPreferences;
++import android.content.res.Configuration;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorEventListener;
++import android.hardware.SensorManager;
++import android.os.Handler;
++import android.os.Looper;
++import android.service.wallpaper.WallpaperService;
++import android.view.Choreographer;
++import android.view.SurfaceHolder;
++
++import java.util.ArrayList;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/**
++ * Parallax wallpaper (iPhone "perspective"): tilting the phone moves the picture behind the
++ * glass, and on Loxy pictures the subject (their depth layer) moves less than the background, so
++ * the picture gets depth. The background is zoomed just enough that its edges never show.
++ *
++ * <p>Tilt comes from the game rotation vector (gyro + accelerometer, no compass jumps), relative
++ * to a reference orientation that slowly follows the phone, so any way of holding it is "centre".
++ * The offsets follow the tilt through a slightly underdamped spring. Frames are drawn only while
++ * the springs move; sensors are registered only while the wallpaper is visible (screen off or
++ * covered by an app = no sensor, no frames). Dark / light pairs follow the system theme.
++ */
++public class ParallaxWallpaperService extends WallpaperService {
++    static final String PREF_SOURCE = "parallax_source";
++    private static final ExecutorService sLoader = Executors.newSingleThreadExecutor();
++
++    private final ArrayList<ParallaxEngine> mEngines = new ArrayList<>();
++
++    @Override
++    public Engine onCreateEngine() {
++        return new ParallaxEngine();
++    }
++
++    @Override
++    public void onConfigurationChanged(Configuration newConfig) {
++        super.onConfigurationChanged(newConfig);
++        for (ParallaxEngine e : new ArrayList<>(mEngines)) e.onThemeMaybeChanged();
++    }
++
++    private boolean isDark() {
++        return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
++                == Configuration.UI_MODE_NIGHT_YES;
++    }
++
++    private final class ParallaxEngine extends Engine implements SensorEventListener,
++            Choreographer.FrameCallback, SharedPreferences.OnSharedPreferenceChangeListener {
++        /** Tilt (rad) that moves a layer by its full range. */
++        private static final float MAX_ANGLE = 0.30f;
++        /** Background range (dp): the deepest layer moves most, like a scene behind glass. */
++        private static final float BACK_RANGE_DP = 26f;
++        /** Subject range (dp): closer to the glass, so it moves less than the background. */
++        private static final float FRONT_RANGE_DP = 9f;
++        /** Seconds for the reference orientation to catch up with how the phone is held. */
++        private static final float RECENTER_SECONDS = 1.6f;
++        /** Soft, slightly underdamped follow (a small overshoot when the tilt stops). */
++        private static final float STIFFNESS = 130f;
++        private static final float DAMPING = 0.72f;
++
++        private final Handler mMain = new Handler(Looper.getMainLooper());
++        private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
++        private final Matrix mMatrix = new Matrix();
++        private final float[] mQuat = new float[4];
++        private final float[] mRef = new float[4];
++        private final float[] mRel = new float[4];
++        private SensorManager mSensors;
++        private Sensor mSensor;
++        private boolean mHasRef;
++        private long mLastSensorNanos;
++
++        private ParallaxLayers mLayers;
++        private String mSource;
++        private boolean mDark;
++        private int mLoadGeneration;
++        private int mWidth;
++        private int mHeight;
++        private float mCoverScale = 1f;
++        private float mBackRange;
++        private float mFrontRange;
++        private boolean mVisible;
++        private boolean mFramePosted;
++        private long mLastFrameNanos;
++
++        // Spring state: x / y offsets in -1..1 units of each layer's range.
++        private float mTargetX;
++        private float mTargetY;
++        private float mX;
++        private float mY;
++        private float mVx;
++        private float mVy;
++
++        @Override
++        public void onCreate(SurfaceHolder holder) {
++            super.onCreate(holder);
++            mEngines.add(this);
++            mSensors = getSystemService(SensorManager.class);
++            if (mSensors != null) {
++                mSensor = mSensors.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR);
++                if (mSensor == null) mSensor = mSensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
++            }
++            float density = getResources().getDisplayMetrics().density;
++            mBackRange = BACK_RANGE_DP * density;
++            mFrontRange = FRONT_RANGE_DP * density;
++            mDark = isDark();
++            mSource = prefs().getString(PREF_SOURCE, ParallaxLayers.DEFAULT_SOURCE);
++            prefs().registerOnSharedPreferenceChangeListener(this);
++        }
++
++        private SharedPreferences prefs() {
++            return GalleryActivity.Prefs.get(ParallaxWallpaperService.this);
++        }
++
++        @Override
++        public void onDestroy() {
++            mEngines.remove(this);
++            prefs().unregisterOnSharedPreferenceChangeListener(this);
++            stopSensor();
++            Choreographer.getInstance().removeFrameCallback(this);
++            mFramePosted = false;
++            mLoadGeneration++;
++            if (mLayers != null) {
++                mLayers.recycle();
++                mLayers = null;
++            }
++            super.onDestroy();
++        }
++
++        @Override
++        public boolean shouldZoomOutWallpaper() {
++            // The system scales the surface on app open / overview, as for ImageWallpaper.
++            return true;
++        }
++
++        @Override
++        public void onSharedPreferenceChanged(SharedPreferences p, String key) {
++            if (!PREF_SOURCE.equals(key)) return;
++            String source = p.getString(PREF_SOURCE, ParallaxLayers.DEFAULT_SOURCE);
++            if (source.equals(mSource)) return;
++            mSource = source;
++            load();
++        }
++
++        void onThemeMaybeChanged() {
++            boolean dark = isDark();
++            if (dark == mDark) return;
++            mDark = dark;
++            load();
++        }
++
++        @Override
++        public void onSurfaceChanged(SurfaceHolder holder, int format, int width, int height) {
++            super.onSurfaceChanged(holder, format, width, height);
++            boolean grew = width > mWidth || height > mHeight;
++            mWidth = width;
++            mHeight = height;
++            if (mLayers == null || grew) {
++                load();
++            } else {
++                layout();
++                draw();
++            }
++        }
++
++        @Override
++        public void onSurfaceRedrawNeeded(SurfaceHolder holder) {
++            draw();
++        }
++
++        @Override
++        public void onVisibilityChanged(boolean visible) {
++            mVisible = visible;
++            if (visible) {
++                startSensor();
++                draw();
++            } else {
++                stopSensor();
++                Choreographer.getInstance().removeFrameCallback(this);
++                mFramePosted = false;
++            }
++        }
++
++        @Override
++        public WallpaperColors onComputeColors() {
++            ParallaxLayers l = mLayers;
++            return l != null ? WallpaperColors.fromBitmap(l.colors) : null;
++        }
++
++        // ------------------------------------------------------------------ loading
++        private void load() {
++            if (mWidth <= 0 || mHeight <= 0) return;
++            final int generation = ++mLoadGeneration;
++            final String source = mSource;
++            final boolean dark = mDark;
++            // Decode no smaller than the zoomed surface.
++            final int minW = Math.round(mWidth + 2 * mBackRange);
++            final int minH = Math.round(mHeight + 2 * mBackRange);
++            sLoader.execute(() -> {
++                ParallaxLayers layers = ParallaxLayers.load(ParallaxWallpaperService.this,
++                        source, dark, minW, minH);
++                if (layers == null && !ParallaxLayers.DEFAULT_SOURCE.equals(source)) {
++                    // The picked photo is gone (deleted, permission revoked): the Loxy default.
++                    layers = ParallaxLayers.load(ParallaxWallpaperService.this,
++                            ParallaxLayers.DEFAULT_SOURCE, dark, minW, minH);
++                }
++                final ParallaxLayers loaded = layers;
++                mMain.post(() -> {
++                    if (generation != mLoadGeneration) {
++                        if (loaded != null) loaded.recycle();
++                        return;
++                    }
++                    ParallaxLayers old = mLayers;
++                    mLayers = loaded;
++                    layout();
++                    draw();
++                    if (old != null) old.recycle();
++                    notifyColorsChanged();
++                });
++            });
++        }
++
++        private void layout() {
++            ParallaxLayers l = mLayers;
++            if (l == null || mWidth <= 0) return;
++            float bw = l.back.getWidth();
++            float bh = l.back.getHeight();
++            // Cover the surface plus the background's travel on every side.
++            mCoverScale = Math.max((mWidth + 2 * mBackRange) / bw, (mHeight + 2 * mBackRange) / bh);
++        }
++
++        // ------------------------------------------------------------------ sensor
++        private void startSensor() {
++            if (mSensor == null || mSensors == null) return;
++            mHasRef = false;
++            mLastSensorNanos = 0;
++            mSensors.registerListener(this, mSensor, SensorManager.SENSOR_DELAY_GAME, mMain);
++        }
++
++        private void stopSensor() {
++            if (mSensors != null) mSensors.unregisterListener(this);
++        }
++
++        @Override
++        public void onSensorChanged(SensorEvent event) {
++            SensorManager.getQuaternionFromVector(mQuat, event.values); // w, x, y, z
++            if (!mHasRef) {
++                System.arraycopy(mQuat, 0, mRef, 0, 4);
++                mHasRef = true;
++                mLastSensorNanos = event.timestamp;
++                return;
++            }
++            float dt = Math.max(0f, Math.min(0.1f, (event.timestamp - mLastSensorNanos) / 1e9f));
++            mLastSensorNanos = event.timestamp;
++            // The reference slowly follows the phone (normalised lerp, same hemisphere).
++            float dot = mRef[0] * mQuat[0] + mRef[1] * mQuat[1] + mRef[2] * mQuat[2]
++                    + mRef[3] * mQuat[3];
++            float sign = dot < 0f ? -1f : 1f;
++            float k = 1f - (float) Math.exp(-dt / RECENTER_SECONDS);
++            float len = 0f;
++            for (int i = 0; i < 4; i++) {
++                mRef[i] += (sign * mQuat[i] - mRef[i]) * k;
++                len += mRef[i] * mRef[i];
++            }
++            len = (float) Math.sqrt(len);
++            if (len > 0f) for (int i = 0; i < 4; i++) mRef[i] /= len;
++            // Relative rotation conj(ref) * q, in the phone's own axes.
++            multiplyConjugate(mRef, mQuat, mRel);
++            float s = mRel[0] < 0f ? -2f : 2f; // small-angle rotation vector = 2 * (x, y, z)
++            float rx = mRel[1] * s; // about the screen's horizontal axis: up / down
++            float ry = mRel[2] * s; // about the screen's vertical axis: left / right
++            // A scene behind the glass shifts with the rotation (+y rotation moves it right,
++            // +x rotation moves it down on screen); soft saturation at the edge of the range.
++            float tx = soft(ry / MAX_ANGLE);
++            float ty = soft(rx / MAX_ANGLE);
++            if (Math.abs(tx - mTargetX) * mBackRange > 0.2f
++                    || Math.abs(ty - mTargetY) * mBackRange > 0.2f) {
++                mTargetX = tx;
++                mTargetY = ty;
++                postFrame();
++            }
++        }
++
++        private float soft(float v) {
++            return (float) Math.tanh(v);
++        }
++
++        /** out = conj(a) * b for quaternions stored as (w, x, y, z). */
++        private void multiplyConjugate(float[] a, float[] b, float[] out) {
++            float aw = a[0];
++            float ax = -a[1];
++            float ay = -a[2];
++            float az = -a[3];
++            out[0] = aw * b[0] - ax * b[1] - ay * b[2] - az * b[3];
++            out[1] = aw * b[1] + ax * b[0] + ay * b[3] - az * b[2];
++            out[2] = aw * b[2] - ax * b[3] + ay * b[0] + az * b[1];
++            out[3] = aw * b[3] + ax * b[2] - ay * b[1] + az * b[0];
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
++
++        // ------------------------------------------------------------------ frames
++        private void postFrame() {
++            if (mFramePosted || !mVisible) return;
++            mFramePosted = true;
++            mLastFrameNanos = 0;
++            Choreographer.getInstance().postFrameCallback(this);
++        }
++
++        @Override
++        public void doFrame(long now) {
++            mFramePosted = false;
++            if (!mVisible) return;
++            float dt = mLastFrameNanos == 0 ? 1f / 60f
++                    : Math.min(1f / 30f, (now - mLastFrameNanos) / 1e9f);
++            mLastFrameNanos = now;
++            float c = 2f * DAMPING * (float) Math.sqrt(STIFFNESS);
++            float h = dt / 4f;
++            for (int i = 0; i < 4; i++) {
++                mVx += (-STIFFNESS * (mX - mTargetX) - c * mVx) * h;
++                mVy += (-STIFFNESS * (mY - mTargetY) - c * mVy) * h;
++                mX += mVx * h;
++                mY += mVy * h;
++            }
++            boolean settled = Math.abs(mX - mTargetX) * mBackRange < 0.1f
++                    && Math.abs(mY - mTargetY) * mBackRange < 0.1f
++                    && Math.abs(mVx) * mBackRange < 2f && Math.abs(mVy) * mBackRange < 2f;
++            if (settled) {
++                mX = mTargetX;
++                mY = mTargetY;
++                mVx = 0f;
++                mVy = 0f;
++            }
++            draw();
++            if (!settled) {
++                mFramePosted = true;
++                Choreographer.getInstance().postFrameCallback(this);
++            }
++        }
++
++        private void draw() {
++            if (mWidth <= 0 || mHeight <= 0) return;
++            SurfaceHolder holder = getSurfaceHolder();
++            Canvas c = null;
++            try {
++                c = holder.lockHardwareCanvas();
++                if (c == null) return;
++                ParallaxLayers l = mLayers;
++                if (l == null) {
++                    c.drawColor(Color.BLACK);
++                    return;
++                }
++                drawLayer(c, l.back, mX * mBackRange, mY * mBackRange);
++                if (l.front != null) {
++                    drawLayer(c, l.front, mX * mFrontRange, mY * mFrontRange);
++                }
++            } catch (IllegalStateException | IllegalArgumentException e) {
++                // surface went away while drawing
++            } finally {
++                if (c != null) {
++                    try {
++                        holder.unlockCanvasAndPost(c);
++                    } catch (IllegalStateException ignored) {
++                        // surface released
++                    }
++                }
++            }
++        }
++
++        private void drawLayer(Canvas c, android.graphics.Bitmap b, float dx, float dy) {
++            float w = b.getWidth() * mCoverScale;
++            float h = b.getHeight() * mCoverScale;
++            mMatrix.setScale(mCoverScale, mCoverScale);
++            mMatrix.postTranslate((mWidth - w) / 2f + dx, (mHeight - h) / 2f + dy);
++            c.drawBitmap(b, mMatrix, mPaint);
++        }
++    }
++}
+-- 
+2.43.0
+

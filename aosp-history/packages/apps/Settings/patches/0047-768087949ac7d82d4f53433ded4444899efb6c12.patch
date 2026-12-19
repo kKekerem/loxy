@@ -1,0 +1,58 @@
+From 768087949ac7d82d4f53433ded4444899efb6c12 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 22:17:14 +0300
+Subject: [PATCH] Settings: preview uses the app icon squircle, 112 % icon size
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ic5d71087d47348eb9fa6b5227a65e29eceecc00f
+---
+ res/xml/loxy_page_home.xml                          | 4 ++--
+ src/com/android/settings/loxy/LoxyIconRenderer.java | 2 +-
+ src/com/android/settings/loxy/LoxyPreviewView.java  | 2 +-
+ 3 files changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/res/xml/loxy_page_home.xml b/res/xml/loxy_page_home.xml
+index a35afd1..5592708 100644
+--- a/res/xml/loxy_page_home.xml
++++ b/res/xml/loxy_page_home.xml
+@@ -24,9 +24,9 @@
+             android:title="@string/lxs_loxy_icon_size_t"
+             app:min="70"
+             android:max="130"
+-            app:seekBarIncrement="5"
++            app:seekBarIncrement="2"
+             app:showSeekBarValue="true"
+-            android:defaultValue="100" />
++            android:defaultValue="112" />
+         <ListPreference
+             android:key="loxy_icon_labels"
+             android:title="@string/lxs_loxy_icon_labels_t"
+diff --git a/src/com/android/settings/loxy/LoxyIconRenderer.java b/src/com/android/settings/loxy/LoxyIconRenderer.java
+index bbbd26f..7950c8e 100644
+--- a/src/com/android/settings/loxy/LoxyIconRenderer.java
++++ b/src/com/android/settings/loxy/LoxyIconRenderer.java
+@@ -472,7 +472,7 @@ final class LoxyIconRenderer {
+                 LoxySquircle.addRect(p, r, w / 2f, 2.6f);
+                 break;
+             default:
+-                LoxySquircle.addRect(p, r, w / 2f, LoxySquircle.N_ICON);
++                LoxySquircle.addRect(p, r, w / 2f, LoxySquircle.N_APP_ICON);
+         }
+         return p;
+     }
+diff --git a/src/com/android/settings/loxy/LoxyPreviewView.java b/src/com/android/settings/loxy/LoxyPreviewView.java
+index d6da5c9..886b661 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewView.java
++++ b/src/com/android/settings/loxy/LoxyPreviewView.java
+@@ -304,7 +304,7 @@ public class LoxyPreviewView extends View {
+         mLedFrame = firstLedFrame(LoxyKeys.getString(cr, LoxyKeys.LED_MATRIX_FRAMES, "[]"));
+ 
+         mHomeGrid = str(cr, LoxyKeys.HOME_GRID, "");
+-        mIconSize = num(cr, LoxyKeys.ICON_SIZE, 100);
++        mIconSize = num(cr, LoxyKeys.ICON_SIZE, 112);
+         mIconLabels = str(cr, LoxyKeys.ICON_LABELS, "show");
+         mFolderStyle = str(cr, LoxyKeys.FOLDER_STYLE, "normal");
+         mHomeSearch = bool(cr, LoxyKeys.HOME_SEARCH, true);
+-- 
+2.43.0
+

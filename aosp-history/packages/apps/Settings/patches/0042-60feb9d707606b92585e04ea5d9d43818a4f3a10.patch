@@ -1,0 +1,55 @@
+From 60feb9d707606b92585e04ea5d9d43818a4f3a10 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 21:44:30 +0300
+Subject: [PATCH] Settings: faster default motion speed in Loxy UI
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ib18f547a06d38d620c31574c56c3882fcb2427f3
+---
+ res/xml/loxy_page_motion_tune.xml                  | 2 +-
+ src/com/android/settings/loxy/LoxyPreviewView.java | 2 +-
+ src/com/android/settings/loxy/LoxyScenes.java      | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/res/xml/loxy_page_motion_tune.xml b/res/xml/loxy_page_motion_tune.xml
+index a96fd84..f4694cd 100644
+--- a/res/xml/loxy_page_motion_tune.xml
++++ b/res/xml/loxy_page_motion_tune.xml
+@@ -16,7 +16,7 @@
+             android:max="200"
+             app:seekBarIncrement="5"
+             app:showSeekBarValue="true"
+-            android:defaultValue="115" />
++            android:defaultValue="140" />
+         <com.android.settings.loxy.ltd.LoxySliderPreference
+             android:key="loxy_motion_bounce"
+             android:title="@string/lxs_loxy_motion_bounce_t"
+diff --git a/src/com/android/settings/loxy/LoxyPreviewView.java b/src/com/android/settings/loxy/LoxyPreviewView.java
+index 3621325..dcb6e7f 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewView.java
++++ b/src/com/android/settings/loxy/LoxyPreviewView.java
+@@ -334,7 +334,7 @@ public class LoxyPreviewView extends View {
+ 
+         mMotionOpen = str(cr, LoxyKeys.MOTION_APP_OPEN, "0");
+         mMotionClose = str(cr, LoxyKeys.MOTION_APP_CLOSE, "0");
+-        mMotionSpeed = num(cr, LoxyKeys.MOTION_SPEED, 115);
++        mMotionSpeed = num(cr, LoxyKeys.MOTION_SPEED, com.loxy.common.LoxySprings.MOTION_SPEED_DEFAULT);
+         mMotionBounce = num(cr, LoxyKeys.MOTION_BOUNCE, 50);
+         mScreenOff = str(cr, LoxyKeys.SCREEN_OFF_ANIM, "fade");
+         mPbaMs = num(cr, LoxyKeys.PBA_MS, 500);
+diff --git a/src/com/android/settings/loxy/LoxyScenes.java b/src/com/android/settings/loxy/LoxyScenes.java
+index d719fc7..3a35823 100644
+--- a/src/com/android/settings/loxy/LoxyScenes.java
++++ b/src/com/android/settings/loxy/LoxyScenes.java
+@@ -108,7 +108,7 @@ final class LoxyScenes {
+         mTheme = theme;
+         ContentResolver cr = mContext.getContentResolver();
+         mIcon = LoxyIconRenderer.read(mContext, mStaged);
+-        mSpeed = num(cr, LoxyKeys.MOTION_SPEED, 115) / 100f;
++        mSpeed = num(cr, LoxyKeys.MOTION_SPEED, com.loxy.common.LoxySprings.MOTION_SPEED_DEFAULT) / 100f;
+         mBounce = num(cr, LoxyKeys.MOTION_BOUNCE, 50);
+         mMoveZeta = flt(cr, LoxyKeys.MOTION_MOVE_DAMPING, 1.00f);
+         mMoveK = flt(cr, LoxyKeys.MOTION_MOVE_STIFFNESS, 224f);
+-- 
+2.43.0
+

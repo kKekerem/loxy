@@ -1,0 +1,2340 @@
+From 64687191ff97c2a91e7a55e73336fa1f3eabdbeb Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 21:31:01 +0300
+Subject: [PATCH] SystemUI: Loxy effect overlay; fingerprint, face, key press
+ and unlock effects
+
+LoxyFx: a spring driven AGSL overlay window shared by the effects.
+- Fingerprint (loxy_fp_anim): pressure_ripple, minimal, prism, cyber, quantum,
+  ring, dotscan, aurora, glass, bloom, pulse, off. Drawn by LoxyBiometricFx in
+  both keyguard modes; the stock ripple only plays for pressure_ripple/minimal.
+- Face (loxy_face_anim): ring_sweep, scan_line, glow_pulse, particles,
+  lock_morph, iris, island_check, aosp, off; scanning loop while face auth runs.
+- Keys (loxy_button_anim): edge_glow, ripple, liquid_drop, line_sweep, pulse,
+  spark, glass, off; power via wakefulness, volume via VolumeDialogController.
+- Unlock (loxy_unlock_effect): none, fade, swirl, curtain, ripple, mosaic,
+  wave, iris, dissolve, zoom_blur as a RenderEffect on the shade window that
+  follows the lock screen -> gone transition with a spring.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ic8e4769d65eebe05cd265525c687acd0c408b51b
+---
+ .../biometrics/AuthRippleController.kt        |   5 +
+ .../systemui/biometrics/AuthRippleView.kt     |  87 +--
+ .../ui/viewmodel/AuthRippleScrimViewModel.kt  |  15 +-
+ .../com/android/systemui/loxy/LoxyModule.kt   |  24 +-
+ .../systemui/loxy/fx/LoxyBiometricFx.kt       | 343 +++++++++
+ .../android/systemui/loxy/fx/LoxyButtonFx.kt  | 284 ++++++++
+ .../com/android/systemui/loxy/fx/LoxyFx.kt    | 387 ++++++++++
+ .../android/systemui/loxy/fx/LoxyFxShaders.kt | 662 ++++++++++++++++++
+ .../android/systemui/loxy/fx/LoxyUnlockFx.kt  | 366 ++++++++++
+ 9 files changed, 2089 insertions(+), 84 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyButtonFx.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFx.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt
+ create mode 100644 packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyUnlockFx.kt
+
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt b/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt
+index 5f7e5d4cf..998c18720 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleController.kt
+@@ -36,6 +36,7 @@ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor
+ import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
+ import com.android.systemui.lifecycle.repeatWhenAttached
++import com.android.systemui.loxy.fx.LoxyBioStyles
+ import com.android.systemui.plugins.statusbar.StatusBarStateController
+ import com.android.systemui.res.R
+ import com.android.systemui.scene.shared.flag.SceneContainerFlag
+@@ -136,6 +137,10 @@ constructor(
+             logger.notShowingUnlockRipple(keyguardNotShowing, unlockNotAllowed)
+             return
+         }
++        // Loxy OS: the other unlock styles are drawn by LoxyBiometricFx.
++        val loxyFace = biometricSourceType == BiometricSourceType.FACE
++        if (!LoxyBioStyles.stockRipple(loxyFace)) return
++        mView.loxyRippleAlpha = LoxyBioStyles.stockRippleAlpha(loxyFace, 62)
+ 
+         updateSensorLocation()
+         if (biometricSourceType == BiometricSourceType.FINGERPRINT) {
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleView.kt b/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleView.kt
+index e739cbf34..9b861d3ed 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleView.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/AuthRippleView.kt
+@@ -265,89 +265,15 @@ class AuthRippleView(context: Context?, attrs: AttributeSet?) : View(context, at
+     }
+ 
+     // ------------------------------------------------------------------ Loxy OS
+-    // Fingerprint unlock styles (Settings > Loxy UI > Lock screen > Fingerprint).
+-    private var loxyStyle = "pressure_ripple"
+-    private val loxyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+-
+-    private fun drawLoxyOverlay(canvas: Canvas, p: Float) {
+-        val cx = origin.x.toFloat()
+-        val cy = origin.y.toFloat()
+-        val d = resources.displayMetrics.density
+-        val maxR = rippleShader.rippleSize.currentWidth.coerceAtLeast(1f)
+-        val fade = (1f - p).coerceIn(0f, 1f)
+-        when (loxyStyle) {
+-            "prism" -> {
+-                loxyPaint.style = Paint.Style.STROKE
+-                loxyPaint.strokeWidth = 3f * d
+-                val colors = intArrayOf(0xFFFF4D6D.toInt(), 0xFF4DFF88.toInt(), 0xFF4D9BFF.toInt())
+-                for (i in colors.indices) {
+-                    loxyPaint.color = ColorUtils.setAlphaComponent(colors[i], (200 * fade).toInt())
+-                    canvas.drawCircle(cx, cy, maxR * 0.5f * (0.94f + i * 0.03f), loxyPaint)
+-                }
+-            }
+-            "cyber" -> {
+-                loxyPaint.style = Paint.Style.STROKE
+-                loxyPaint.strokeWidth = 1.5f * d
+-                loxyPaint.color = ColorUtils.setAlphaComponent(0xFF38BDF8.toInt(), (230 * fade).toInt())
+-                for (i in 0 until 12) {
+-                    val a = Math.toRadians(i * 30.0 + 15 * p)
+-                    val r0 = maxR * 0.08f
+-                    val r1 = maxR * 0.5f * p
+-                    canvas.drawLine(
+-                        cx + (Math.cos(a) * r0).toFloat(), cy + (Math.sin(a) * r0).toFloat(),
+-                        cx + (Math.cos(a) * r1).toFloat(), cy + (Math.sin(a) * r1).toFloat(),
+-                        loxyPaint)
+-                }
+-            }
+-            "quantum" -> {
+-                loxyPaint.style = Paint.Style.FILL
+-                for (i in 0 until 28) {
+-                    val a = Math.toRadians(i * 360.0 / 28 + (i % 3) * 7)
+-                    val r = maxR * 0.5f * p * (0.6f + (i % 5) * 0.1f)
+-                    loxyPaint.color = ColorUtils.setAlphaComponent(
+-                        if (i % 2 == 0) 0xFFF2F2F7.toInt() else 0xFF8B5CF6.toInt(), (255 * fade).toInt())
+-                    canvas.drawCircle(cx + (Math.cos(a) * r).toFloat(),
+-                        cy + (Math.sin(a) * r).toFloat(), (2.4f - p) * d, loxyPaint)
+-                }
+-            }
+-            "ring" -> {
+-                loxyPaint.style = Paint.Style.STROKE
+-                loxyPaint.strokeWidth = 4f * d
+-                loxyPaint.strokeCap = Paint.Cap.ROUND
+-                loxyPaint.color = ColorUtils.setAlphaComponent(0xFF30D158.toInt(), (255 * fade).toInt())
+-                val r = 42f * d
+-                canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -90f,
+-                    (360f * (p * 2f).coerceAtMost(1f)), false, loxyPaint)
+-            }
+-            "dotscan" -> {
+-                loxyPaint.style = Paint.Style.FILL
+-                val step = 10f * d
+-                val half = 6
+-                val scanY = cy - half * step + (2 * half * step) * p
+-                for (gy in -half..half) for (gx in -half..half) {
+-                    val y = cy + gy * step
+-                    val near = (1f - kotlin.math.abs(y - scanY) / (step * 2)).coerceIn(0f, 1f)
+-                    if (gx * gx + gy * gy > half * half) continue
+-                    loxyPaint.color = ColorUtils.setAlphaComponent(
+-                        0xFFF2F2F7.toInt(), (40 + 215 * near * fade).toInt().coerceIn(0, 255))
+-                    canvas.drawCircle(cx + gx * step, y, 1.6f * d, loxyPaint)
+-                }
+-            }
+-            else -> {}
+-        }
+-    }
++    // The Loxy fingerprint / face styles are drawn by com.android.systemui.loxy.fx.LoxyBiometricFx
++    // in its own overlay (legacy keyguard and scene container alike). AuthRippleController only
++    // starts this stock ripple when the style keeps it, and sets its strength here.
++    /** Alpha (0..255) of the unlock ripple colour; "minimal" makes it faint. */
++    var loxyRippleAlpha = 62
+ 
+     /** Ripple that bursts outwards from the position of the sensor to the edges of the screen */
+     fun startUnlockedRipple(onAnimationEnd: Runnable?) {
+-        loxyStyle =
+-            android.provider.Settings.Secure.getString(context.contentResolver, "loxy_fp_anim")
+-                ?: "pressure_ripple"
+-        if (loxyStyle == "off") {
+-            onAnimationEnd?.run()
+-            return
+-        }
+-        rippleShader.color =
+-            ColorUtils.setAlphaComponent(lockScreenColorVal, if (loxyStyle == "minimal") 24 else 62)
++        rippleShader.color = ColorUtils.setAlphaComponent(lockScreenColorVal, loxyRippleAlpha)
+         unlockedRippleAnimator?.cancel()
+ 
+         val rippleAnimator =
+@@ -440,7 +366,6 @@ class AuthRippleView(context: Context?, attrs: AttributeSet?) : View(context, at
+                 rippleShader.rippleSize.currentWidth,
+                 ripplePaint,
+             )
+-            canvas?.let { drawLoxyOverlay(it, rippleShader.rawProgress) }
+         }
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt
+index 09cfcdaa6..6bf258cfe 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/AuthRippleScrimViewModel.kt
+@@ -32,7 +32,9 @@ import com.android.systemui.dagger.qualifiers.Main
+ import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor
+ import com.android.systemui.deviceentry.domain.interactor.AuthRippleInteractor.DwellRipplePhase
+ import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor
++import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
+ import com.android.systemui.lifecycle.HydratedActivatable
++import com.android.systemui.loxy.fx.LoxyBioStyles
+ import com.android.systemui.res.R
+ import com.android.systemui.surfaceeffects.core.dwellrippleeffect.AnimationConfig
+ import com.android.systemui.surfaceeffects.core.dwellrippleeffect.DwellEffectConfig
+@@ -60,7 +62,10 @@ constructor(
+                 } else {
+                     Utils.getColorAttrDefaultColor(sysuiContext, R.attr.wallpaperTextColorAccent)
+                 }
+-            ColorUtils.setAlphaComponent(color, LOCKSCREEN_COLOR_ALPHA)
++            ColorUtils.setAlphaComponent(
++                color,
++                LoxyBioStyles.stockRippleAlpha(isFace = false, LOCKSCREEN_COLOR_ALPHA),
++            )
+         }
+ 
+     private val unlockRippleOrigin = authRippleInteractor.sensorOrigin
+@@ -136,7 +141,13 @@ constructor(
+ 
+     override suspend fun onActivated() {
+         super.onActivated()
+-        authRippleInteractor.showUnlockRipple.collect { showUnlockRipple = true }
++        authRippleInteractor.showUnlockRipple.collect { source ->
++            // Loxy OS: only the styles that keep the stock ripple play it; the others are drawn
++            // by LoxyBiometricFx.
++            if (LoxyBioStyles.stockRipple(source == BiometricUnlockSource.FACE_SENSOR)) {
++                showUnlockRipple = true
++            }
++        }
+     }
+ 
+     override suspend fun onDeactivated() {
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/LoxyModule.kt b/packages/SystemUI/src/com/android/systemui/loxy/LoxyModule.kt
+index 4869d7cf1..6f9e79c1b 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/LoxyModule.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/LoxyModule.kt
+@@ -21,6 +21,9 @@ import android.util.Log
+ import com.android.systemui.CoreStartable
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.loxy.edgelight.LoxyEdgeLightController
++import com.android.systemui.loxy.fx.LoxyBiometricFx
++import com.android.systemui.loxy.fx.LoxyButtonFx
++import com.android.systemui.loxy.fx.LoxyUnlockFx
+ import dagger.Binds
+ import dagger.Module
+ import dagger.multibindings.ClassKey
+@@ -29,7 +32,8 @@ import javax.inject.Inject
+ 
+ /**
+  * Starts the Loxy SystemUI services: initialises the [LoxyPrefs] cache early (so every hook sees
+- * the user's choices from the first frame) and starts edge lighting.
++ * the user's choices from the first frame) and starts edge lighting, the fingerprint / face and
++ * hardware key effects and the lock screen unlock effects.
+  */
+ @SysUISingleton
+ class LoxyCoreStartable
+@@ -37,6 +41,9 @@ class LoxyCoreStartable
+ constructor(
+     private val context: Context,
+     private val edgeLightController: LoxyEdgeLightController,
++    private val biometricFx: LoxyBiometricFx,
++    private val buttonFx: LoxyButtonFx,
++    private val unlockFx: LoxyUnlockFx,
+ ) : CoreStartable {
+     override fun start() {
+         LoxyPrefs.init(context)
+@@ -50,6 +57,21 @@ constructor(
+         } catch (e: RuntimeException) {
+             Log.e("LoxyCoreStartable", "Edge lighting unavailable", e)
+         }
++        try {
++            biometricFx.start()
++        } catch (e: RuntimeException) {
++            Log.e("LoxyCoreStartable", "Fingerprint / face effects unavailable", e)
++        }
++        try {
++            buttonFx.start()
++        } catch (e: RuntimeException) {
++            Log.e("LoxyCoreStartable", "Button effects unavailable", e)
++        }
++        try {
++            unlockFx.start()
++        } catch (e: RuntimeException) {
++            Log.e("LoxyCoreStartable", "Unlock effects unavailable", e)
++        }
+     }
+ }
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt
+new file mode 100644
+index 000000000..b67794351
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt
+@@ -0,0 +1,343 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.systemui.loxy.fx
++
++import android.content.Context
++import android.graphics.RectF
++import android.hardware.biometrics.BiometricSourceType
++import com.android.keyguard.KeyguardUpdateMonitor
++import com.android.keyguard.KeyguardUpdateMonitorCallback
++import com.android.systemui.biometrics.AuthController
++import com.android.systemui.biometrics.data.repository.FacePropertyRepository
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.loxy.LoxyPrefs
++import com.android.systemui.loxy.LoxyTheme
++import com.android.systemui.statusbar.policy.KeyguardStateController
++import com.loxy.common.LoxyKeys
++import javax.inject.Inject
++import kotlin.math.max
++import kotlin.math.min
++
++/**
++ * Fingerprint ([LoxyKeys.FP_ANIM]) and face ([LoxyKeys.FACE_ANIM]) unlock styles and which of them
++ * keep the stock AOSP unlock ripple (AuthRippleView / AuthRippleScrim).
++ */
++object LoxyBioStyles {
++    // -------- fingerprint ids (values of loxy_fp_anim)
++    const val FP_PRESSURE_RIPPLE = "pressure_ripple" // default: AOSP ripple + pressure ring + home ripple
++    const val FP_MINIMAL = "minimal" // faint AOSP ripple only
++    const val FP_PRISM = "prism"
++    const val FP_CYBER = "cyber"
++    const val FP_QUANTUM = "quantum"
++    const val FP_RING = "ring"
++    const val FP_DOTSCAN = "dotscan"
++    const val FP_AURORA = "aurora"
++    const val FP_GLASS = "glass"
++    const val FP_BLOOM = "bloom"
++    const val FP_PULSE = "pulse"
++
++    // -------- face ids (values of loxy_face_anim)
++    const val FACE_RING_SWEEP = "ring_sweep" // default
++    const val FACE_SCAN_LINE = "scan_line"
++    const val FACE_GLOW_PULSE = "glow_pulse"
++    const val FACE_PARTICLES = "particles"
++    const val FACE_LOCK_MORPH = "lock_morph"
++    const val FACE_IRIS = "iris"
++    const val FACE_ISLAND_CHECK = "island_check"
++    const val FACE_AOSP = "aosp" // stock ripple from the camera
++
++    const val OFF = "off"
++
++    @JvmStatic fun fingerprint(): String = LoxyPrefs.getString(LoxyKeys.FP_ANIM, FP_PRESSURE_RIPPLE)
++
++    @JvmStatic fun face(): String = LoxyPrefs.getString(LoxyKeys.FACE_ANIM, FACE_RING_SWEEP)
++
++    /** Whether the stock AOSP unlock ripple plays for this biometric. */
++    @JvmStatic
++    fun stockRipple(isFace: Boolean): Boolean =
++        if (isFace) {
++            face() == FACE_AOSP
++        } else {
++            fingerprint().let { it == FP_PRESSURE_RIPPLE || it == FP_MINIMAL }
++        }
++
++    /** Alpha (0..255) of the stock ripple colour: faint for "minimal". */
++    @JvmStatic
++    fun stockRippleAlpha(isFace: Boolean, aospAlpha: Int): Int =
++        if (!isFace && fingerprint() == FP_MINIMAL) 24 else aospAlpha
++}
++
++/**
++ * Plays the Loxy fingerprint and face unlock effects in the [LoxyFxOverlay], independent of the
++ * keyguard implementation (legacy views or the scene container), from [KeyguardUpdateMonitor]:
++ * - fingerprint: on a successful keyguard authentication, at the sensor (UDFPS centre, the side
++ *   sensor's configured position, or the screen centre for a rear sensor as on the emulator);
++ * - face: a scanning loop while face authentication runs, then the success phase, at the front
++ *   camera (FacePropertyRepository, else the top cutout).
++ */
++@SysUISingleton
++class LoxyBiometricFx
++@Inject
++constructor(
++    private val context: Context,
++    private val overlay: LoxyFxOverlay,
++    private val authController: AuthController,
++    private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
++    private val keyguardStateController: KeyguardStateController,
++    private val facePropertyRepository: FacePropertyRepository,
++) {
++    private val callback =
++        object : KeyguardUpdateMonitorCallback() {
++            override fun onBiometricAuthenticated(
++                userId: Int,
++                biometricSourceType: BiometricSourceType,
++                isStrongBiometric: Boolean,
++            ) {
++                when (biometricSourceType) {
++                    BiometricSourceType.FINGERPRINT -> onFingerprintSuccess()
++                    BiometricSourceType.FACE -> onFaceSuccess()
++                    else -> {}
++                }
++            }
++
++            override fun onBiometricRunningStateChanged(
++                running: Boolean,
++                biometricSourceType: BiometricSourceType,
++            ) {
++                if (biometricSourceType == BiometricSourceType.FACE) onFaceRunning(running)
++            }
++
++            override fun onBiometricAuthFailed(biometricSourceType: BiometricSourceType) {
++                if (biometricSourceType == BiometricSourceType.FACE) {
++                    overlay.find(LoxyFxOverlay.KEY_FACE)?.scanning = false
++                }
++            }
++        }
++
++    fun start() {
++        keyguardUpdateMonitor.registerCallback(callback)
++    }
++
++    private fun allowed(type: BiometricSourceType): Boolean =
++        keyguardStateController.isShowing &&
++            keyguardUpdateMonitor.isUnlockingWithBiometricAllowed(type)
++
++    // ---------------------------------------------------------------- fingerprint
++    private fun onFingerprintSuccess() {
++        val variant = LoxyBioStyles.fingerprint()
++        if (variant == LoxyBioStyles.OFF || variant == LoxyBioStyles.FP_MINIMAL) return
++        if (!allowed(BiometricSourceType.FINGERPRINT)) return
++        val dp = overlay.density
++        val (w, h) = overlay.screenSize()
++        val loc = authController.fingerprintSensorLocation
++        val udfps = authController.isUdfpsSupported
++        val ox: Float
++        val oy: Float
++        val size: Float
++        if (loc != null && (udfps || authController.isSfpsSupported)) {
++            ox = loc.x.toFloat().coerceIn(0f, w.toFloat())
++            oy = loc.y.toFloat().coerceIn(0f, h.toFloat())
++            val r = authController.udfpsRadius
++            size = if (udfps && r > 0f) r else 30f * dp
++        } else {
++            // Rear sensor: there is nothing on the glass, the light starts in the middle.
++            ox = w / 2f
++            oy = h / 2f
++            size = 36f * dp
++        }
++        val accent = LoxyTheme.accent(context)
++        val spec =
++            when (variant) {
++                LoxyBioStyles.FP_PRISM -> Spec(LoxyFxShaders.FP_PRISM, 0f, accent, k = 150f, z = 0.95f)
++                LoxyBioStyles.FP_CYBER -> Spec(LoxyFxShaders.FP_CYBER, 9f, CYAN, k = 220f, z = 0.8f)
++                LoxyBioStyles.FP_QUANTUM -> Spec(LoxyFxShaders.FP_QUANTUM, 0f, VIOLET, k = 140f, z = 0.9f)
++                LoxyBioStyles.FP_RING -> Spec(LoxyFxShaders.FP_RING, 4.5f, GREEN, k = 170f, z = 1f)
++                LoxyBioStyles.FP_DOTSCAN -> Spec(LoxyFxShaders.FP_DOTSCAN, 6.5f, accent, k = 110f, z = 1f)
++                LoxyBioStyles.FP_AURORA -> Spec(LoxyFxShaders.FP_AURORA, 0f, TEAL, k = 90f, z = 1f)
++                LoxyBioStyles.FP_GLASS -> Spec(LoxyFxShaders.FP_GLASS, 6f, accent, k = 260f, z = 0.62f)
++                LoxyBioStyles.FP_BLOOM -> Spec(LoxyFxShaders.FP_BLOOM, 5f, PINK, k = 200f, z = 0.7f)
++                LoxyBioStyles.FP_PULSE -> Spec(LoxyFxShaders.FP_PULSE, 7.5f, accent, k = 120f, z = 1f)
++                else -> Spec(LoxyFxShaders.FP_PRESSURE, 3f, accent, k = 380f, z = 0.62f) // pressure
++            }
++        val script: (FxRun) -> Boolean =
++            when (variant) {
++                LoxyBioStyles.FP_RING -> FxRun.chained(0.97f)
++                LoxyBioStyles.FP_DOTSCAN -> FxRun.chained(0.96f)
++                LoxyBioStyles.FP_GLASS -> FxRun.chained(0.9f)
++                LoxyBioStyles.FP_PULSE -> FxRun.chained(0.3f)
++                else -> withDrift(FxRun.BURST)
++            }
++        val run =
++            build(LoxyFxOverlay.KEY_FINGERPRINT, variant, spec, ox, oy, size, w, h, accent, script)
++                ?: return
++        when (variant) {
++            LoxyBioStyles.FP_PULSE -> run.aux.apply { stiffness = 120f; damping = 1f }
++            LoxyBioStyles.FP_RING -> run.aux.apply { stiffness = 160f; damping = 0.95f }
++            LoxyBioStyles.FP_GLASS -> run.aux.apply { stiffness = 220f; damping = 1f }
++            LoxyBioStyles.FP_AURORA -> run.aux.apply { stiffness = 18f; damping = 1f }
++            LoxyBioStyles.FP_BLOOM -> run.aux.apply { stiffness = 30f; damping = 1f }
++            else -> run.aux.apply { stiffness = 40f; damping = 1f }
++        }
++        overlay.play(run)
++    }
++
++    /** Runs [base] and lets `aux` drift towards 1 meanwhile (packets, twinkle, rotation). */
++    private fun withDrift(base: (FxRun) -> Boolean): (FxRun) -> Boolean = { r ->
++        r.aux.target = 1f
++        base(r)
++    }
++
++    // ---------------------------------------------------------------- face
++    private fun faceVariant(): String? =
++        LoxyBioStyles.face().takeUnless { it == LoxyBioStyles.OFF || it == LoxyBioStyles.FACE_AOSP }
++
++    private fun onFaceRunning(running: Boolean) {
++        val existing = overlay.find(LoxyFxOverlay.KEY_FACE)
++        if (!running) {
++            existing?.scanning = false
++            return
++        }
++        if (!keyguardStateController.isShowing) return
++        if (existing != null && !existing.cancelled) {
++            existing.scanning = true
++            return
++        }
++        startFace(scanning = true, success = false)
++    }
++
++    private fun onFaceSuccess() {
++        val existing = overlay.find(LoxyFxOverlay.KEY_FACE)
++        if (existing != null) {
++            existing.success = true
++            existing.scanning = false
++            return
++        }
++        if (!allowed(BiometricSourceType.FACE)) return
++        startFace(scanning = false, success = true)
++    }
++
++    private fun startFace(scanning: Boolean, success: Boolean) {
++        val variant = faceVariant() ?: return
++        val dp = overlay.density
++        val (w, h) = overlay.screenSize()
++        val cut = overlay.cameraCutout()
++        val sensor = facePropertyRepository.sensorLocation.value
++        val ox = sensor?.x?.toFloat() ?: cut?.exactCenterX() ?: (w / 2f)
++        val oy = sensor?.y?.toFloat() ?: cut?.exactCenterY() ?: (18f * dp)
++        val size = cut?.let { min(it.width(), it.height()) / 2f }?.takeIf { it > 0f } ?: (11f * dp)
++        val accent = LoxyTheme.accent(context)
++        val source =
++            when (variant) {
++                LoxyBioStyles.FACE_SCAN_LINE -> LoxyFxShaders.FACE_SCAN_LINE
++                LoxyBioStyles.FACE_GLOW_PULSE -> LoxyFxShaders.FACE_GLOW_PULSE
++                LoxyBioStyles.FACE_PARTICLES -> LoxyFxShaders.FACE_PARTICLES
++                LoxyBioStyles.FACE_LOCK_MORPH -> LoxyFxShaders.FACE_LOCK_MORPH
++                LoxyBioStyles.FACE_IRIS -> LoxyFxShaders.FACE_IRIS
++                LoxyBioStyles.FACE_ISLAND_CHECK -> LoxyFxShaders.FACE_ISLAND_CHECK
++                else -> LoxyFxShaders.FACE_RING_SWEEP
++            }
++        // Face effects live in the top part of the screen.
++        val bottom =
++            when (variant) {
++                LoxyBioStyles.FACE_GLOW_PULSE -> oy + 420f * dp
++                LoxyBioStyles.FACE_PARTICLES -> oy + 340f * dp
++                LoxyBioStyles.FACE_SCAN_LINE -> oy + 200f * dp
++                else -> oy + 160f * dp
++            }
++        val spec = Spec(source, 0f, GREEN, k = 240f, z = 0.78f)
++        val run =
++            build(LoxyFxOverlay.KEY_FACE, variant, spec, ox, oy, size, w, h, accent, FACE_SCRIPT)
++                ?: return
++        run.bounds.set(0f, 0f, w.toFloat(), min(h.toFloat(), max(bottom, 0f)))
++        run.aux.apply { stiffness = 1.2f; damping = 1f } // scan phase: about 0.75 cycles per second
++        run.scanning = scanning
++        run.success = success
++        overlay.play(run)
++    }
++
++    // ---------------------------------------------------------------- helpers
++    private class Spec(
++        val source: String,
++        /** Bounds half size in multiples of the reference size, 0 = full screen. */
++        val extent: Float,
++        val color2: Int,
++        val k: Float,
++        val z: Float,
++    )
++
++    private fun build(
++        key: String,
++        variant: String,
++        spec: Spec,
++        ox: Float,
++        oy: Float,
++        size: Float,
++        w: Int,
++        h: Int,
++        accent: Int,
++        script: (FxRun) -> Boolean,
++    ): FxRun? {
++        val shader = LoxyFxOverlay.shader(spec.source) ?: return null
++        val bounds =
++            if (spec.extent <= 0f) {
++                RectF(0f, 0f, w.toFloat(), h.toFloat())
++            } else {
++                val e = spec.extent * size
++                RectF(
++                    max(0f, ox - e),
++                    max(0f, oy - e),
++                    min(w.toFloat(), ox + e),
++                    min(h.toFloat(), oy + e),
++                )
++            }
++        val run = FxRun(key, variant, shader, bounds, ox, oy, size, accent, spec.color2, script)
++        run.p.stiffness = spec.k
++        run.p.damping = spec.z
++        run.tune(context)
++        return run
++    }
++
++    companion object {
++        private const val GREEN = 0xFF34C759.toInt()
++        private const val CYAN = 0xFF38BDF8.toInt()
++        private const val VIOLET = 0xFF8B5CF6.toInt()
++        private const val TEAL = 0xFF2DD4BF.toInt()
++        private const val PINK = 0xFFC084FC.toInt()
++
++        /**
++         * Face: while [FxRun.scanning] the scan level rises and `aux` chases an ever increasing
++         * target (a spring driven phase, no clock); [FxRun.success] plays the success spring; an
++         * ended scan without success fades out.
++         */
++        private val FACE_SCRIPT: (FxRun) -> Boolean = { r ->
++            if (r.scanning && !r.success && !r.cancelled) {
++                r.scan.target = 1f
++                r.fade.target = 1f
++                if (r.aux.value > r.aux.target - 0.5f) r.aux.target += 1f
++                if (r.phase == 20) r.phase = 0 // a new attempt started while fading
++            } else {
++                r.scan.target = 0f
++            }
++            if (r.success && r.phase != 10 && r.phase != 11) {
++                r.phase = 10
++                r.fade.target = 1f
++                r.p.target = 1f
++            }
++            if (r.phase == 10 && r.p.value > 0.95f) {
++                r.fade.stiffness = 150f
++                r.fade.damping = 1f
++                r.fade.target = 0f
++                r.phase = 11
++            }
++            if (!r.success && (!r.scanning || r.cancelled) && r.phase < 10) {
++                r.fade.stiffness = 180f
++                r.fade.damping = 1f
++                r.fade.target = 0f
++                r.phase = 20
++            }
++            (r.phase == 11 || r.phase == 20) && r.fade.value < 0.01f && r.fade.target == 0f
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyButtonFx.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyButtonFx.kt
+new file mode 100644
+index 000000000..cde85a86b
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyButtonFx.kt
+@@ -0,0 +1,284 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.systemui.loxy.fx
++
++import android.content.Context
++import android.graphics.RectF
++import android.os.Handler
++import android.view.Surface
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.dagger.qualifiers.Main
++import com.android.systemui.loxy.LoxyPrefs
++import com.android.systemui.loxy.LoxyTheme
++import com.android.systemui.plugins.VolumeDialogController
++import com.android.systemui.power.domain.interactor.PowerInteractor
++import com.android.systemui.power.shared.model.WakeSleepReason
++import com.android.systemui.power.shared.model.WakefulnessState
++import com.android.systemui.res.R
++import com.android.systemui.volume.Events
++import com.loxy.common.LoxyKeys
++import javax.inject.Inject
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.launch
++
++/**
++ * Hardware key press effects ([LoxyKeys.BUTTON_ANIM]), drawn on the screen edge next to the key:
++ * - power: when the power key wakes the device or puts it to sleep ([PowerInteractor]);
++ * - volume up / down: every volume key press that shows the volume panel
++ *   ([VolumeDialogController]); the direction comes from the level change, or from the limit
++ *   when the level is already at its minimum / maximum.
++ *
++ * Key positions: the power key is at `physical_power_button_center_screen_location_y` on the
++ * right edge (natural orientation), the volume rocker below it (Pixel / emulator skin layout).
++ */
++@SysUISingleton
++class LoxyButtonFx
++@Inject
++constructor(
++    private val context: Context,
++    private val overlay: LoxyFxOverlay,
++    private val volumeDialogController: VolumeDialogController,
++    private val powerInteractor: PowerInteractor,
++    @Application private val scope: CoroutineScope,
++    @Main private val mainHandler: Handler,
++) {
++    private var lastStream = -1
++    private var lastLevel = -1
++    private var levelMin = 0
++    private var pendingDir = 0
++
++    private val volumeCallbacks =
++        object : VolumeDialogController.Callbacks {
++            override fun onShowRequested(reason: Int, keyguardLocked: Boolean, lockTaskModeState: Int) {
++                if (reason != Events.SHOW_REASON_VOLUME_CHANGED) return
++                val dir =
++                    when {
++                        pendingDir != 0 -> pendingDir
++                        lastLevel >= 0 && lastLevel <= levelMin -> -1
++                        else -> 1
++                    }
++                pendingDir = 0
++                play(if (dir > 0) Key.VOLUME_UP else Key.VOLUME_DOWN)
++            }
++
++            override fun onStateChanged(state: VolumeDialogController.State) {
++                val ss = state.states.get(state.activeStream) ?: return
++                if (state.activeStream == lastStream && lastLevel >= 0) {
++                    if (ss.level > lastLevel) pendingDir = 1
++                    else if (ss.level < lastLevel) pendingDir = -1
++                }
++                lastStream = state.activeStream
++                lastLevel = ss.level
++                levelMin = ss.levelMin
++            }
++
++            override fun onDismissRequested(reason: Int) {}
++
++            override fun onLayoutDirectionChanged(layoutDirection: Int) {}
++
++            override fun onConfigurationChanged() {}
++
++            override fun onShowVibrateHint() {}
++
++            override fun onShowSilentHint() {}
++
++            override fun onScreenOff() {}
++
++            override fun onShowSafetyWarning(flags: Int) {}
++
++            override fun onAccessibilityModeChanged(showA11yStream: Boolean?) {}
++
++            override fun onCaptionComponentStateChanged(
++                isComponentEnabled: Boolean?,
++                fromTooltip: Boolean?,
++            ) {}
++
++            override fun onCaptionEnabledStateChanged(
++                isEnabled: Boolean?,
++                checkBeforeSwitch: Boolean?,
++            ) {}
++
++            override fun onShowCsdWarning(csdWarning: Int, durationMs: Int) {}
++
++            override fun onVolumeChangedFromKey() {}
++        }
++
++    fun start() {
++        volumeDialogController.addCallback(volumeCallbacks, mainHandler)
++        scope.launch {
++            powerInteractor.detailedWakefulnessEvents.collect { w ->
++                val waking =
++                    w.internalWakefulnessState == WakefulnessState.STARTING_TO_WAKE &&
++                        w.lastWakeReason == WakeSleepReason.POWER_BUTTON
++                val sleeping =
++                    w.internalWakefulnessState == WakefulnessState.STARTING_TO_SLEEP &&
++                        w.lastSleepReason == WakeSleepReason.POWER_BUTTON
++                if (waking || sleeping) play(Key.POWER)
++            }
++        }
++    }
++
++    private enum class Key(val id: String) {
++        POWER("power"),
++        VOLUME_UP("vol_up"),
++        VOLUME_DOWN("vol_down"),
++    }
++
++    private fun play(key: Key) {
++        val variant = LoxyPrefs.getString(context, LoxyKeys.BUTTON_ANIM, DEFAULT)
++        if (variant == OFF) return
++        val runKey = LoxyFxOverlay.KEY_BUTTON + "_" + key.id
++        overlay.find(runKey)?.let { running ->
++            if (running.variant == variant && !running.cancelled) {
++                // Held / repeated key: pulse again from where the springs are, no restart flash.
++                running.phase = 0
++                if (running.p.value > 0.35f) running.p.snap(0.35f)
++                if (variant == RIPPLE || variant == PULSE) running.aux.snap(0f)
++                running.fade.target = 1f
++                return
++            }
++        }
++        val dp = overlay.density
++        val (w, h) = overlay.screenSize()
++        val rotation =
++            try {
++                context.display?.rotation
++            } catch (e: UnsupportedOperationException) {
++                null
++            } ?: Surface.ROTATION_0
++        val rotated = rotation == Surface.ROTATION_90 || rotation == Surface.ROTATION_270
++        val naturalH = if (rotated) w else h
++        val powerY =
++            try {
++                context.resources.getDimensionPixelSize(
++                    R.dimen.physical_power_button_center_screen_location_y
++                ).toFloat()
++            } catch (e: android.content.res.Resources.NotFoundException) {
++                0f
++            }.takeIf { it > 0f } ?: (naturalH * 0.28f)
++        val ny =
++            when (key) {
++                Key.POWER -> powerY / naturalH
++                Key.VOLUME_UP -> powerY / naturalH + 0.11f
++                Key.VOLUME_DOWN -> powerY / naturalH + 0.19f
++            }.coerceIn(0.05f, 0.95f)
++        // Natural right edge (nx = 1) mapped into the current rotation, plus the inward normal.
++        val (ox, oy) = map(1f, ny, rotation, w, h)
++        val (ix, iy) = map(0.98f, ny, rotation, w, h)
++        val len = max(1f, hypot(ix - ox, iy - oy))
++        val half = (if (key == Key.POWER) 30f else 26f) * dp
++        val source =
++            when (variant) {
++                RIPPLE -> LoxyFxShaders.BTN_RIPPLE
++                LIQUID_DROP -> LoxyFxShaders.BTN_LIQUID_DROP
++                LINE_SWEEP -> LoxyFxShaders.BTN_LINE_SWEEP
++                PULSE -> LoxyFxShaders.BTN_PULSE
++                SPARK -> LoxyFxShaders.BTN_SPARK
++                GLASS -> LoxyFxShaders.BTN_GLASS
++                else -> LoxyFxShaders.BTN_EDGE_GLOW
++            }
++        val shader = LoxyFxOverlay.shader(source) ?: return
++        val reach =
++            when (variant) {
++                LINE_SWEEP -> max(w, h).toFloat()
++                RIPPLE -> half * 5f
++                SPARK -> 120f * dp
++                else -> half * 2.6f
++            }
++        val bounds =
++            RectF(
++                max(0f, min(ox, ox + (ix - ox) / len * reach) - reach),
++                max(0f, min(oy, oy + (iy - oy) / len * reach) - reach),
++                min(w.toFloat(), max(ox, ox + (ix - ox) / len * reach) + reach),
++                min(h.toFloat(), max(oy, oy + (iy - oy) / len * reach) + reach),
++            )
++        val script: (FxRun) -> Boolean =
++            when (variant) {
++                RIPPLE -> FxRun.chained(0.35f)
++                PULSE -> FxRun.chained(0.5f)
++                GLASS -> FxRun.chained(0.01f)
++                LIQUID_DROP -> DROP
++                else -> FxRun.BURST
++            }
++        val accent = LoxyTheme.accent(context)
++        val run =
++            FxRun(runKey, variant, shader, bounds, ox, oy, half, accent, accent, script).apply {
++                dirX = (ix - ox) / len
++                dirY = (iy - oy) / len
++                when (variant) {
++                    LIQUID_DROP -> p.apply { stiffness = 380f; damping = 0.45f }
++                    LINE_SWEEP -> p.apply { stiffness = 110f; damping = 1f }
++                    SPARK -> p.apply { stiffness = 140f; damping = 1f }
++                    RIPPLE -> {
++                        p.apply { stiffness = 130f; damping = 1f }
++                        aux.apply { stiffness = 130f; damping = 1f }
++                    }
++                    PULSE -> {
++                        p.apply { stiffness = 520f; damping = 0.55f }
++                        aux.apply { stiffness = 180f; damping = 1f }
++                    }
++                    GLASS -> {
++                        p.apply { stiffness = 420f; damping = 0.7f }
++                        aux.apply { stiffness = 45f; damping = 1f }
++                    }
++                    else -> p.apply { stiffness = 300f; damping = 0.8f }
++                }
++                tune(context)
++            }
++        overlay.play(run)
++    }
++
++    private fun map(nx: Float, ny: Float, rotation: Int, w: Int, h: Int): Pair<Float, Float> =
++        when (rotation) {
++            Surface.ROTATION_90 -> (ny * w) to ((1f - nx) * h)
++            Surface.ROTATION_180 -> ((1f - nx) * w) to ((1f - ny) * h)
++            Surface.ROTATION_270 -> ((1f - ny) * w) to (nx * h)
++            else -> (nx * w) to (ny * h)
++        }
++
++    companion object {
++        const val EDGE_GLOW = "edge_glow" // default
++        const val RIPPLE = "ripple"
++        const val LIQUID_DROP = "liquid_drop"
++        const val LINE_SWEEP = "line_sweep"
++        const val PULSE = "pulse"
++        const val SPARK = "spark"
++        const val GLASS = "glass"
++        const val OFF = "off"
++        const val DEFAULT = EDGE_GLOW
++
++        /** liquid_drop: the drop swells with a wobble, is pulled back into the edge, then fades. */
++        private val DROP: (FxRun) -> Boolean = { r ->
++            when (r.phase) {
++                0 -> {
++                    r.fade.target = 1f
++                    r.p.target = 1f
++                    r.aux.target = 1f
++                    r.phase = 1
++                }
++                1 ->
++                    if ((r.p.value > 0.9f && r.p.settled(0.05f)) || r.cancelled) {
++                        r.p.stiffness = 220f
++                        r.p.damping = 0.9f
++                        r.p.target = 0f
++                        r.aux.target = 0f
++                        r.phase = 2
++                    }
++                2 ->
++                    if (r.p.value < 0.25f) {
++                        r.fade.stiffness = 200f
++                        r.fade.damping = 1f
++                        r.fade.target = 0f
++                        r.phase = 3
++                    }
++            }
++            r.phase == 3 && r.fade.value < 0.01f
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFx.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFx.kt
+new file mode 100644
+index 000000000..243a31ef7
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFx.kt
+@@ -0,0 +1,387 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.systemui.loxy.fx
++
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.PixelFormat
++import android.graphics.RectF
++import android.graphics.RuntimeShader
++import android.os.Handler
++import android.util.Log
++import android.view.Choreographer
++import android.view.View
++import android.view.ViewGroup
++import android.view.WindowManager
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Main
++import com.android.systemui.loxy.LoxyPrefs
++import com.loxy.common.LoxyKeys
++import javax.inject.Inject
++import kotlin.math.abs
++import kotlin.math.min
++import kotlin.math.sqrt
++
++/**
++ * Damped spring integrated on the frame clock (constitution Madde 24): `x'' = -k (x - target) -
++ * 2 zeta sqrt(k) x'`. There is no duration anywhere; a run ends when its springs settle.
++ */
++class FxSpring(initial: Float, var stiffness: Float, var damping: Float) {
++    var value = initial
++    var velocity = 0f
++    var target = initial
++
++    constructor(initial: Float, preset: FloatArray) : this(initial, preset[0], preset[1])
++
++    fun snap(v: Float) {
++        value = v
++        target = v
++        velocity = 0f
++    }
++
++    fun step(dt: Float) {
++        val c = 2f * damping * sqrt(stiffness)
++        val h = dt / SUBSTEPS
++        repeat(SUBSTEPS) {
++            val a = -stiffness * (value - target) - c * velocity
++            velocity += a * h
++            value += velocity * h
++        }
++    }
++
++    fun settled(eps: Float = 0.003f) = abs(value - target) < eps && abs(velocity) < eps * 12f
++
++    private companion object {
++        const val SUBSTEPS = 6
++    }
++}
++
++/**
++ * One effect playing on the [LoxyFxView]: an AGSL shader drawn into [bounds], three springs that
++ * feed the shader (`uP` main progress, `uFade` alpha, `uAux` variant specific) plus `uScan` (face
++ * scanning level), and a [script] that moves the spring targets. The script runs once per frame
++ * before the springs step and returns true when the effect is finished.
++ *
++ * Every shader starts with [LoxyFxShaders.PRELUDE] so all uniforms below always exist.
++ */
++class FxRun(
++    val key: String,
++    val variant: String,
++    private val shader: RuntimeShader,
++    val bounds: RectF,
++    val originX: Float,
++    val originY: Float,
++    val size: Float,
++    val color1: Int,
++    val color2: Int,
++    val script: (FxRun) -> Boolean,
++) {
++    val paint = Paint().also { it.shader = shader }
++    val p = FxSpring(0f, 420f, 0.74f)
++    val fade = FxSpring(0f, 900f, 0.85f)
++    val aux = FxSpring(0f, 260f, 0.9f)
++    val scan = FxSpring(0f, 220f, 1f)
++    var phase = 0
++    var dirX = 0f
++    var dirY = 0f
++
++    /** Set from outside (face auth running): the script keeps the scanning loop alive. */
++    var scanning = false
++
++    /** Set from outside (success arrived): the script plays its success phase. */
++    var success = false
++
++    /** Set from outside: finish as soon as possible (fade out). */
++    var cancelled = false
++
++    private val missing = HashSet<String>()
++
++    /** Applies the speed / bounce of Loxy UI > Motion to every spring of this run. */
++    fun tune(context: Context) {
++        val speed = LoxyPrefs.getInt(context, LoxyKeys.MOTION_SPEED, 115) / 100f
++        val bounce = LoxyPrefs.getInt(context, LoxyKeys.MOTION_BOUNCE, 50)
++        for (s in arrayOf(p, fade, aux, scan)) {
++            s.stiffness *= speed * speed
++            s.damping = (s.damping - (bounce - 50) / 250f).coerceIn(0.35f, 1.2f)
++        }
++    }
++
++    fun step(dt: Float): Boolean {
++        val done = script(this)
++        p.step(dt)
++        fade.step(dt)
++        aux.step(dt)
++        scan.step(dt)
++        return done
++    }
++
++    fun applyUniforms(w: Int, h: Int, density: Float) {
++        set("uRes", w.toFloat(), h.toFloat())
++        set("uOrigin", originX, originY)
++        set("uP", p.value)
++        set("uFade", fade.value.coerceIn(0f, 1f))
++        set("uAux", aux.value)
++        set("uScan", scan.value.coerceIn(0f, 1f))
++        set("uSize", size)
++        set("uDp", density)
++        set("uDir", dirX, dirY)
++        set("uC1", *rgba(color1))
++        set("uC2", *rgba(color2))
++    }
++
++    private fun set(name: String, vararg v: Float) {
++        if (name in missing) return
++        try {
++            shader.setFloatUniform(name, v)
++        } catch (e: IllegalArgumentException) {
++            missing.add(name) // optimised away by the compiler: nothing to feed
++        }
++    }
++
++    private fun rgba(c: Int) =
++        floatArrayOf(
++            Color.red(c) / 255f,
++            Color.green(c) / 255f,
++            Color.blue(c) / 255f,
++            Color.alpha(c) / 255f,
++        )
++
++    // ---------------------------------------------------------------- reusable scripts
++    companion object {
++        /** p 0 -> 1, then fade out once p is (nearly) there. */
++        val BURST: (FxRun) -> Boolean = { r ->
++            when (r.phase) {
++                0 -> {
++                    r.fade.target = 1f
++                    r.p.target = 1f
++                    r.phase = 1
++                }
++                1 ->
++                    if (r.p.value > 0.92f || r.cancelled) {
++                        r.fade.stiffness = min(r.fade.stiffness, 160f)
++                        r.fade.damping = 1f
++                        r.fade.target = 0f
++                        r.phase = 2
++                    }
++            }
++            r.phase == 2 && r.fade.value < 0.01f
++        }
++
++        /** Like [BURST] but `aux` follows once p passed [auxAt] (second ring, pop, ...). */
++        fun chained(auxAt: Float): (FxRun) -> Boolean = { r ->
++            when (r.phase) {
++                0 -> {
++                    r.fade.target = 1f
++                    r.p.target = 1f
++                    r.phase = 1
++                }
++                1 ->
++                    if (r.p.value > auxAt || r.cancelled) {
++                        r.aux.target = 1f
++                        r.phase = 2
++                    }
++                2 ->
++                    if (r.aux.value > 0.9f || r.cancelled) {
++                        r.fade.stiffness = min(r.fade.stiffness, 160f)
++                        r.fade.damping = 1f
++                        r.fade.target = 0f
++                        r.phase = 3
++                    }
++            }
++            r.phase == 3 && r.fade.value < 0.01f
++        }
++    }
++}
++
++/**
++ * Full screen view drawing every running [FxRun] on top of each other. It ticks on the
++ * Choreographer only while something runs and reports [onIdle] when the last run ended.
++ */
++class LoxyFxView(context: Context) : View(context), Choreographer.FrameCallback {
++    private val runs = LinkedHashMap<String, FxRun>()
++    private var ticking = false
++    private var lastNanos = 0L
++    private val density = resources.displayMetrics.density
++    var onIdle: (() -> Unit)? = null
++
++    fun play(run: FxRun) {
++        runs.remove(run.key)
++        runs[run.key] = run
++        if (!ticking) {
++            ticking = true
++            lastNanos = 0L
++            Choreographer.getInstance().postFrameCallback(this)
++        }
++        invalidate()
++    }
++
++    fun find(key: String): FxRun? = runs[key]
++
++    fun hasRuns(): Boolean = runs.isNotEmpty()
++
++    fun clear() {
++        runs.clear()
++        stopTicking()
++        invalidate()
++    }
++
++    private fun stopTicking() {
++        ticking = false
++        Choreographer.getInstance().removeFrameCallback(this)
++    }
++
++    override fun doFrame(frameTimeNanos: Long) {
++        if (!ticking) return
++        val dt =
++            if (lastNanos == 0L) 1f / 60f else min(1f / 30f, (frameTimeNanos - lastNanos) / 1e9f)
++        lastNanos = frameTimeNanos
++        val it = runs.values.iterator()
++        while (it.hasNext()) {
++            val run = it.next()
++            val done =
++                try {
++                    run.step(dt)
++                } catch (e: RuntimeException) {
++                    Log.w(TAG, "effect ${run.key}/${run.variant} failed", e)
++                    true
++                }
++            if (done) it.remove()
++        }
++        invalidate()
++        if (runs.isEmpty()) {
++            stopTicking()
++            onIdle?.invoke()
++        } else {
++            Choreographer.getInstance().postFrameCallback(this)
++        }
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        for (run in runs.values) {
++            run.applyUniforms(width, height, density)
++            canvas.drawRect(run.bounds, run.paint)
++        }
++    }
++
++    override fun onDetachedFromWindow() {
++        stopTicking()
++        super.onDetachedFromWindow()
++    }
++
++    private companion object {
++        const val TAG = "LoxyFxView"
++    }
++}
++
++/**
++ * The trusted, untouchable full screen overlay window the Loxy effects are drawn in (above the
++ * shade, the volume panel and the keyguard: TYPE_NAVIGATION_BAR_PANEL, like edge lighting). The
++ * window exists only while an effect plays.
++ */
++@SysUISingleton
++class LoxyFxOverlay
++@Inject
++constructor(private val context: Context, @Main private val mainHandler: Handler) {
++    private val windowManager: WindowManager? = context.getSystemService(WindowManager::class.java)
++    private var view: LoxyFxView? = null
++    private var attached = false
++
++    val density: Float
++        get() = context.resources.displayMetrics.density
++
++    /** Current window size (natural size of the default display in its current rotation). */
++    fun screenSize(): Pair<Int, Int> {
++        val b = windowManager?.currentWindowMetrics?.bounds
++        return if (b != null && !b.isEmpty) b.width() to b.height()
++        else context.resources.displayMetrics.let { it.widthPixels to it.heightPixels }
++    }
++
++    /** The top camera cutout (notch or punch hole) in window pixels, or null without one. */
++    fun cameraCutout(): android.graphics.Rect? {
++        val cutout = windowManager?.currentWindowMetrics?.windowInsets?.displayCutout ?: return null
++        return cutout.boundingRectTop.takeUnless { it.isEmpty }
++    }
++
++    /** Must be called on the main thread. */
++    fun play(run: FxRun) {
++        val v =
++            view
++                ?: LoxyFxView(context).also { created ->
++                    created.onIdle = { mainHandler.post { removeIfIdle() } }
++                    view = created
++                }
++        if (!attached) {
++            try {
++                windowManager?.addView(v, layoutParams()) ?: return
++                attached = true
++            } catch (e: RuntimeException) {
++                Log.w(TAG, "Unable to add the effect window", e)
++                return
++            }
++        }
++        v.play(run)
++    }
++
++    fun find(key: String): FxRun? = view?.find(key)
++
++    fun clear() {
++        view?.clear()
++        removeIfIdle()
++    }
++
++    private fun removeIfIdle() {
++        val v = view ?: return
++        if (!attached || v.hasRuns()) return
++        try {
++            windowManager?.removeViewImmediate(v)
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "Unable to remove the effect window", e)
++        }
++        attached = false
++    }
++
++    private fun layoutParams(): WindowManager.LayoutParams {
++        val lp =
++            WindowManager.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT,
++                ViewGroup.LayoutParams.MATCH_PARENT,
++                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
++                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
++                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
++                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
++                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
++                    WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
++                PixelFormat.TRANSLUCENT,
++            )
++        lp.privateFlags =
++            lp.privateFlags or
++                WindowManager.LayoutParams.SYSTEM_FLAG_SHOW_FOR_ALL_USERS or
++                WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMATION or
++                WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
++        lp.layoutInDisplayCutoutMode =
++            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
++        lp.setFitInsetsTypes(0)
++        lp.title = "LoxyFx"
++        return lp
++    }
++
++    companion object {
++        private const val TAG = "LoxyFxOverlay"
++        const val KEY_FINGERPRINT = "fp"
++        const val KEY_FACE = "face"
++        const val KEY_BUTTON = "button"
++
++        /** Builds a shader, or null when AGSL is unavailable (the caller then skips the effect). */
++        fun shader(source: String): RuntimeShader? =
++            try {
++                RuntimeShader(source)
++            } catch (e: RuntimeException) {
++                Log.w(TAG, "shader rejected", e)
++                null
++            }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt
+new file mode 100644
+index 000000000..fd76341e1
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt
+@@ -0,0 +1,662 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.systemui.loxy.fx
++
++/**
++ * AGSL sources of the overlay effects (fingerprint, face, hardware buttons). Every shader is
++ * [PRELUDE] + a `main`, returns premultiplied colour and is fed by [FxRun.applyUniforms]:
++ * - `uP` main spring progress (0 -> 1, may overshoot), `uFade` alpha spring, `uAux` variant
++ *   spring (second ring, pop, monotonic scan phase), `uScan` face scanning level 0..1;
++ * - `uOrigin` sensor / camera / button centre, `uSize` reference radius in px, `uDir` inward unit
++ *   normal for edge effects, `uC1` accent, `uC2` variant colour.
++ *
++ * Light is emitted with [glow] (rgb <= alpha, drawn SRC_OVER), so effects add light on top of the
++ * screen the way One UI's do; iOS-like white specular details are mixed in sparingly.
++ */
++object LoxyFxShaders {
++    const val PRELUDE =
++        """
++        uniform float2 uRes;
++        uniform float2 uOrigin;
++        uniform float uP;
++        uniform float uFade;
++        uniform float uAux;
++        uniform float uScan;
++        uniform float uSize;
++        uniform float uDp;
++        uniform float2 uDir;
++        uniform float4 uC1;
++        uniform float4 uC2;
++
++        const float PI = 3.14159265;
++        const float TAU = 6.2831853;
++
++        float hash1(float2 q) { return fract(sin(dot(q, float2(127.1, 311.7))) * 43758.5453); }
++        float vnoise(float2 q) {
++          float2 i = floor(q);
++          float2 f = fract(q);
++          float2 u = f * f * (3.0 - 2.0 * f);
++          float a = hash1(i);
++          float b = hash1(i + float2(1.0, 0.0));
++          float c = hash1(i + float2(0.0, 1.0));
++          float d = hash1(i + float2(1.0, 1.0));
++          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
++        }
++        float band(float d, float r, float w) {
++          float x = (d - r) / max(w, 0.001);
++          return exp(-x * x);
++        }
++        float sdSeg(float2 p, float2 a, float2 b) {
++          float2 pa = p - a;
++          float2 ba = b - a;
++          float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.0001), 0.0, 1.0);
++          return length(pa - ba * h);
++        }
++        float sdBox(float2 q, float2 hs, float r) {
++          r = min(r, min(hs.x, hs.y));
++          float2 k = abs(q) - hs + r;
++          return length(max(k, 0.0)) + min(max(k.x, k.y), 0.0) - r;
++        }
++        // Clockwise angle from 12 o'clock, 0..1 (screen y grows downwards).
++        float clock01(float2 d) {
++          float a = atan(d.x, -d.y);
++          return a < 0.0 ? a / TAU + 1.0 : a / TAU;
++        }
++        float checkMark(float2 q, float s, float w) {
++          float2 k = q / s;
++          float d = min(sdSeg(k, float2(-0.55, 0.02), float2(-0.16, 0.42)),
++                        sdSeg(k, float2(-0.16, 0.42), float2(0.58, -0.38))) * s;
++          return smoothstep(w, w * 0.45, d);
++        }
++        half4 glow(float3 e) {
++          e = clamp(e, 0.0, 1.0);
++          float a = max(e.r, max(e.g, e.b));
++          return half4(half3(e), half(a));
++        }
++        half4 paint(float3 c, float a) {
++          a = clamp(a, 0.0, 1.0);
++          return half4(half3(clamp(c, 0.0, 1.0) * a), half(a));
++        }
++        """
++
++    // ================================================================ fingerprint (FP_ANIM)
++
++    /** pressure_ripple: a pressed ring springs out of the sensor (the AOSP ripple plays too). */
++    const val FP_PRESSURE =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float r = length(p - uOrigin);
++              float k = clamp(uP, 0.0, 1.0);
++              float rr = uSize * mix(0.72, 1.9, uP);
++              float ring = band(r, rr, (1.8 + 3.5 * k) * uDp) * (1.0 - 0.65 * k);
++              float inner = exp(-r * r / (uSize * uSize * 0.8)) * (1.0 - k) * 0.35;
++              float3 e = mix(float3(1.0), uC1.rgb, 0.45) * ring * 0.85 + uC1.rgb * inner;
++              return glow(e * uFade);
++            }
++            """
++
++    /** prism: three spectral rings split by dispersion, with a white core flash. */
++    const val FP_PRISM =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float far = length(max(uOrigin, uRes - uOrigin));
++              float k = clamp(uP, 0.0, 1.0);
++              float rad = mix(uSize * 0.9, far * 0.8, uP);
++              float w = (6.0 + 22.0 * k) * uDp;
++              float sp = (3.0 + 9.0 * k) * uDp;
++              float3 e = float3(band(r, rad + sp, w), band(r, rad, w), band(r, rad - sp, w));
++              e *= float3(1.0, 0.78, 1.0) * (0.95 - 0.55 * k);
++              // thin white leading edge, like light on the rim of a lens
++              e += float3(band(r, rad + sp * 1.8, 1.4 * uDp) * 0.45 * (1.0 - k));
++              float core = exp(-r * r / (uSize * uSize * 2.5)) * (1.0 - k);
++              e += mix(float3(1.0), uC1.rgb, 0.4) * core * 0.8;
++              return glow(e * uFade);
++            }
++            """
++
++    /** cyber: circuit traces shoot out on 18 rays, with tip nodes, data packets and a hex ring. */
++    const val FP_CYBER =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float a = atan(d.y, d.x);
++              float n = 18.0;
++              float sct = floor((a / TAU + 0.5) * n);
++              float rnd = hash1(float2(sct, 3.0));
++              float ang = (sct + 0.5) / n * TAU - PI;
++              float lineDist = abs(sin(a - ang)) * r;
++              float len = mix(uSize, uSize * (2.6 + 4.5 * rnd), clamp(uP, 0.0, 1.2));
++              float ray = smoothstep(1.4 * uDp, 0.2 * uDp, lineDist)
++                  * smoothstep(uSize * 0.85, uSize * 1.05, r) * step(r, len);
++              float2 tip = uOrigin + float2(cos(ang), sin(ang)) * len;
++              float node = smoothstep(4.0 * uDp, 1.6 * uDp, length(p - tip));
++              float pk = band(r, mix(uSize, len, fract(uAux * 1.6 + rnd)), 5.0 * uDp) * ray;
++              float hx = abs(cos(3.0 * a)) * 0.08 + 1.0;
++              float hex = band(r, uSize * (1.0 + 0.22 * uP) * hx, 1.3 * uDp);
++              float3 e = uC2.rgb * (ray * 0.5 + node * 0.95 + hex * 0.75)
++                  + float3(0.85, 1.0, 1.0) * pk;
++              return glow(e * uFade);
++            }
++            """
++
++    /** quantum: three shells of particles burst out and twinkle, accent to violet. */
++    const val FP_QUANTUM =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float a = atan(d.y, d.x);
++              float far = length(max(uOrigin, uRes - uOrigin));
++              float3 e = float3(0.0);
++              for (int i = 0; i < 3; i++) {
++                float fi = float(i);
++                float n = 22.0 + fi * 12.0;
++                float sct = floor((a / TAU + 0.5) * n);
++                float h = hash1(float2(sct, fi * 7.0 + 1.0));
++                float ang = (sct + 0.5 + (h - 0.5) * 0.5) / n * TAU - PI;
++                float pr = uSize * (1.0 + fi * 0.3) + far * 0.42 * uP * (0.35 + 0.65 * h);
++                float2 pp = uOrigin + float2(cos(ang), sin(ang)) * pr;
++                float sz = (1.2 + 1.8 * h) * uDp * (1.3 - 0.6 * clamp(uP, 0.0, 1.0));
++                float dd = length(p - pp);
++                float pd = smoothstep(sz, sz * 0.2, dd) + 0.35 * exp(-dd * dd / (sz * sz * 9.0));
++                float tw = 0.6 + 0.4 * sin(h * 40.0 + uAux * TAU * 2.0);
++                e += mix(uC1.rgb, uC2.rgb, h) * pd * tw;
++              }
++              return glow(e * uFade);
++            }
++            """
++
++    /** ring: a success ring draws clockwise around the sensor, a check appears, ring flies out. */
++    const val FP_RING =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float t = clock01(d);
++              float sweep = clamp(uP, 0.0, 1.0);
++              float fly = clamp(uAux, 0.0, 1.2);
++              float rr = uSize * (1.25 + 0.9 * fly);
++              float th = (2.6 + 1.6 * (1.0 - clamp(fly, 0.0, 1.0))) * uDp;
++              float ringD = abs(r - rr);
++              float arc = step(t, sweep) * smoothstep(th, th - 1.4 * uDp, ringD);
++              float2 head = uOrigin + rr * float2(sin(sweep * TAU), -cos(sweep * TAU));
++              arc = max(arc, smoothstep(th, th - 1.4 * uDp, length(p - head)) * step(0.01, sweep));
++              float track = smoothstep(th, th - 1.4 * uDp, ringD) * 0.16 * (1.0 - fly);
++              float chk = checkMark(d, uSize * 0.5, 2.4 * uDp) * smoothstep(0.6, 0.95, uP)
++                  * (1.0 - clamp(fly, 0.0, 1.0));
++              float halo = band(r, rr, 9.0 * uDp) * 0.3 * (arc + fly * 0.5);
++              float3 e = uC2.rgb * (arc + track + halo) + float3(1.0) * chk;
++              return glow(e * uFade);
++            }
++            """
++
++    /** dotscan: a dot matrix lights up under a scan line, then drifts outwards. */
++    const val FP_DOTSCAN =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float drift = clamp(uAux, 0.0, 1.2);
++              float st = 9.0 * uDp * (1.0 + 1.4 * drift);
++              float2 g = floor(d / st + 0.5);
++              float2 c = g * st;
++              float rad = uSize * 2.2 * (1.0 + 1.1 * drift);
++              float inside = smoothstep(rad, rad - st, length(c));
++              float scanY = mix(-rad, rad, clamp(uP, 0.0, 1.0));
++              float dy = (c.y - scanY) / (st * 1.5);
++              float near = exp(-dy * dy) * (1.0 - clamp(drift, 0.0, 1.0));
++              float dotR = (1.1 + 1.3 * near) * uDp;
++              float pd = smoothstep(dotR, dotR * 0.3, length(d - c));
++              float lvl = (0.22 + 0.78 * near) * inside;
++              float ly = (d.y - scanY) / (1.4 * uDp);
++              float line = exp(-ly * ly) * smoothstep(rad, rad * 0.5, abs(d.x))
++                  * (1.0 - step(0.999, uP)) * (1.0 - clamp(drift, 0.0, 1.0));
++              float3 e = mix(float3(0.92), uC1.rgb, near) * pd * lvl + uC1.rgb * line * 0.6;
++              return glow(e * uFade);
++            }
++            """
++
++    /** aurora: a soft aurora curtain blooms upwards from the sensor, accent to teal to violet. */
++    const val FP_AURORA =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float up = -d.y;
++              float k = clamp(uP, 0.0, 1.0);
++              float spread = mix(uSize * 1.5, uRes.x * 0.62, uP);
++              float xn = d.x / spread;
++              float reach = mix(uSize * 1.5, uRes.y * 0.55, uP);
++              float yn = up / reach;
++              float n = vnoise(float2(d.x / (38.0 * uDp), uAux * 2.5 + up / (150.0 * uDp)));
++              float curtain = exp(-xn * xn * 2.4) * smoothstep(-0.18, 0.08, yn)
++                  * (1.0 - smoothstep(0.35, 1.0 + 0.3 * n, yn));
++              float streak = 0.55 + 0.45 * sin(d.x / (13.0 * uDp) + n * 6.0);
++              float3 col = mix(uC1.rgb, uC2.rgb, clamp(yn * 1.4, 0.0, 1.0));
++              col = mix(col, float3(0.62, 0.42, 1.0), clamp(yn - 0.45, 0.0, 1.0));
++              float base = exp(-dot(d, d) / (uSize * uSize * 3.0)) * (1.0 - 0.5 * k);
++              float3 e = col * curtain * streak * 0.72 + uC1.rgb * base * 0.6;
++              return glow(e * uFade);
++            }
++            """
++
++    /** glass: a liquid glass bubble with rim light and specular grows on the sensor and pops. */
++    const val FP_GLASS =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float pop = clamp(uAux, 0.0, 1.0);
++              float R = uSize * (0.7 + 1.5 * clamp(uP, 0.0, 1.2));
++              float inside = smoothstep(R + uDp, R - uDp, r) * (1.0 - pop);
++              float z = sqrt(max(0.0, 1.0 - (r * r) / (R * R)));
++              float f = 1.0 - z;
++              float fres = f * f * f * inside;
++              float2 hl = uOrigin + float2(-0.38, -0.42) * R;
++              float2 dh = p - hl;
++              float spec = exp(-dot(dh, dh) / (R * R * 0.022)) * inside;
++              float cr = (r - R * 0.72) / (R * 0.12);
++              float caustic = exp(-cr * cr) * smoothstep(0.0, R, d.y) * inside;
++              float ringPop = band(r, R * (1.0 + pop * 1.4), (2.0 + 6.0 * pop) * uDp) * pop * (1.0 - pop) * 4.0;
++              float3 e = float3(1.0) * (fres * 0.85 + spec * 0.9)
++                  + uC1.rgb * (inside * 0.08 + caustic * 0.45)
++                  + mix(uC1.rgb, float3(1.0), 0.5) * ringPop;
++              return glow(e * uFade);
++            }
++            """
++
++    /** bloom: six light petals open around the sensor and turn while they fade. */
++    const val FP_BLOOM =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float a = atan(d.y, d.x) + uAux * 0.8;
++              float open = clamp(uP, 0.0, 1.3);
++              float R = uSize * (0.8 + 2.4 * open);
++              float petal = pow(abs(cos(3.0 * a)), 0.6);
++              float edge = R * (0.35 + 0.65 * petal);
++              float m = smoothstep(edge, edge - 2.0 * uDp, r);
++              float vein = 0.75 + 0.25 * cos(6.0 * a);
++              float t = clamp(r / max(edge, 1.0), 0.0, 1.0);
++              float3 col = mix(float3(1.0), mix(uC1.rgb, uC2.rgb, t), 0.6 + 0.4 * t);
++              float rim = band(r, edge, 1.5 * uDp) * 0.6;
++              float3 e = col * m * (0.3 + 0.4 * t) * vein + col * rim;
++              return glow(e * uFade);
++            }
++            """
++
++    /** pulse: a double heartbeat of rings from the sensor. */
++    const val FP_PULSE =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float r = length(p - uOrigin);
++              float k1 = clamp(uP, 0.0, 1.0);
++              float k2 = clamp(uAux, 0.0, 1.0);
++              float r1 = mix(uSize, uSize * 6.0, uP);
++              float r2 = mix(uSize, uSize * 6.0, uAux);
++              float e1 = band(r, r1, (3.0 + 10.0 * k1) * uDp) * (1.0 - k1);
++              float e2 = band(r, r2, (3.0 + 10.0 * k2) * uDp) * (1.0 - k2) * step(0.002, uAux);
++              float core = exp(-r * r / (uSize * uSize)) * ((1.0 - k1) * 0.6 + (1.0 - k2) * 0.3);
++              float3 e = uC1.rgb * (e1 + e2 * 0.8) + mix(float3(1.0), uC1.rgb, 0.3) * core * 0.55;
++              return glow(e * uFade);
++            }
++            """
++
++    // ================================================================ face (FACE_ANIM)
++    // uScan: scanning level, uAux: monotonic scan phase (fract / sin), uP: success progress.
++
++    /** scan_line: face frame corners under the camera with a scan line; success: check. */
++    const val FACE_SCAN_LINE =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float k = clamp(uP, 0.0, 1.2);
++              float2 c = uOrigin + float2(0.0, 104.0 * uDp);
++              float sc = 1.0 - 0.14 * k;
++              float2 hs = float2(58.0, 70.0) * uDp * sc;
++              float2 q = p - c;
++              float sd = sdBox(q, hs, 24.0 * uDp * sc);
++              float outline = smoothstep(2.4 * uDp, 0.9 * uDp, abs(sd));
++              float corner = smoothstep(hs.x * 0.35, hs.x * 0.5, abs(q.x))
++                  * smoothstep(hs.y * 0.4, hs.y * 0.55, abs(q.y));
++              float br = outline * max(corner, 0.10 * (1.0 - k));
++              float lineY = hs.y * sin(uAux * TAU) * 0.82;
++              float dy = (q.y - lineY) / (1.6 * uDp);
++              float inside = smoothstep(0.0, -6.0 * uDp, sd);
++              float line = exp(-dy * dy) * inside * uScan * (1.0 - clamp(k, 0.0, 1.0));
++              float wash = exp(-abs(q.y - lineY) / (18.0 * uDp)) * inside * uScan * 0.12;
++              float chk = checkMark(q, 26.0 * uDp, 3.0 * uDp) * smoothstep(0.45, 0.9, k);
++              float3 col = mix(uC1.rgb, uC2.rgb, clamp(k * 1.6, 0.0, 1.0));
++              float3 e = col * (br * (0.75 + 0.25 * uScan) + wash) + float3(1.0) * (line * 0.8 + chk);
++              return glow(e * uFade);
++            }
++            """
++
++    /** ring_sweep: a comet arc circles the camera while scanning; success closes and bursts it. */
++    const val FACE_RING_SWEEP =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float k = clamp(uP, 0.0, 1.0);
++              float R = uSize + 11.0 * uDp + 46.0 * uDp * uP;
++              float t = clock01(d);
++              float lag = fract(fract(uAux) - t);
++              float comet = exp(-lag * 5.5) * uScan * (1.0 - k);
++              float ringM = smoothstep(2.4 * uDp, 0.9 * uDp, abs(r - R));
++              float full = smoothstep(0.0, 0.35, k) * (1.0 - smoothstep(0.55, 1.0, k));
++              float3 col = mix(uC1.rgb, uC2.rgb, clamp(k * 2.0, 0.0, 1.0));
++              float halo = band(r, R, 9.0 * uDp) * 0.35 * (comet + full);
++              float3 e = col * (ringM * (comet + 0.12 * uScan + full) + halo);
++              return glow(e * uFade);
++            }
++            """
++
++    /** glow_pulse: the camera breathes light while scanning; success washes down the top edge. */
++    const val FACE_GLOW_PULSE =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float k = clamp(uP, 0.0, 1.0);
++              float breath = 0.5 + 0.5 * sin(uAux * TAU);
++              float hr = uSize + (16.0 + 8.0 * breath) * uDp;
++              float halo = exp(-r * r / (hr * hr)) * uScan * (0.35 + 0.45 * breath);
++              float ring = band(r, hr * 0.9, 1.6 * uDp) * uScan * 0.5;
++              float spreadY = 24.0 * uDp + 300.0 * uDp * k;
++              float spreadX = 60.0 * uDp + uRes.x * k;
++              float wash = exp(-(p.y * p.y) / (spreadY * spreadY)) * exp(-(d.x * d.x) / (spreadX * spreadX))
++                  * smoothstep(0.0, 0.2, k) * (1.0 - k * 0.6);
++              float3 e = uC1.rgb * (halo + ring) + mix(uC1.rgb, float3(1.0), 0.35) * wash * 0.7;
++              return glow(e * uFade);
++            }
++            """
++
++    /** particles: light motes stream into the camera while scanning and burst out on success. */
++    const val FACE_PARTICLES =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float a = atan(d.y, d.x);
++              float k = clamp(uP, 0.0, 1.2);
++              float3 e = float3(0.0);
++              for (int i = 0; i < 2; i++) {
++                float fi = float(i);
++                float n = 20.0 + fi * 10.0;
++                float sct = floor((a / TAU + 0.5) * n);
++                float h = hash1(float2(sct, fi * 5.0 + 2.0));
++                float ang = (sct + 0.5 + (h - 0.5) * 0.6) / n * TAU - PI;
++                float inR = uSize + 70.0 * uDp * (1.0 - fract(uAux * (0.8 + 0.4 * h) + h));
++                float outR = uSize + (40.0 + 260.0 * h) * uDp * k;
++                float pr = mix(inR, outR, smoothstep(0.0, 0.25, k));
++                float2 pp = uOrigin + float2(cos(ang), sin(ang)) * pr;
++                float sz = (1.0 + 1.6 * h) * uDp;
++                float dd = length(p - pp);
++                float vis = mix(uScan, 1.0 - clamp(k, 0.0, 1.0), smoothstep(0.0, 0.25, k));
++                float pd = (smoothstep(sz, sz * 0.2, dd) + 0.3 * exp(-dd * dd / (sz * sz * 8.0))) * vis;
++                e += mix(uC1.rgb, uC2.rgb, h) * pd;
++              }
++              float core = exp(-dot(d, d) / ((uSize + 6.0 * uDp) * (uSize + 6.0 * uDp))) * uScan * 0.4;
++              e += uC1.rgb * core;
++              return glow(e * uFade);
++            }
++            """
++
++    /** lock_morph: a padlock under the camera; its shackle springs open on success. */
++    const val FACE_LOCK_MORPH =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float k = clamp(uP, 0.0, 1.2);
++              float2 c = uOrigin + float2(0.0, 62.0 * uDp);
++              float2 q = p - c;
++              float body = sdBox(q - float2(0.0, 6.0 * uDp), float2(12.0, 9.5) * uDp, 3.5 * uDp);
++              // shackle: a U outline, lifted and turned open around its left leg
++              float lift = 5.0 * uDp * k;
++              float2 pivot = float2(-6.5 * uDp, -2.0 * uDp);
++              float ang = -0.55 * smoothstep(0.25, 1.0, k);
++              float2 s = q - pivot - float2(0.0, -lift);
++              float cs = cos(ang);
++              float sn = sin(ang);
++              s = float2(cs * s.x + sn * s.y, -sn * s.x + cs * s.y) + pivot;
++              float u = abs(sdBox(s - float2(0.0, -6.0 * uDp), float2(6.5, 8.0) * uDp, 6.5 * uDp)) - 1.3 * uDp;
++              u = max(u, s.y - 1.0 * uDp);
++              float bodyM = smoothstep(uDp, 0.0, body);
++              float shM = smoothstep(uDp, 0.0, u);
++              float hole = smoothstep(1.6 * uDp, 0.6 * uDp, length(q - float2(0.0, 5.0 * uDp)));
++              float breath = 0.5 + 0.5 * sin(uAux * TAU);
++              float halo = exp(-dot(q, q) / (900.0 * uDp * uDp)) * (0.15 + 0.2 * breath) * uScan;
++              float3 col = mix(float3(1.0), uC2.rgb, clamp(k * 1.5, 0.0, 1.0));
++              float lockA = max(bodyM * (1.0 - hole * 0.9), shM);
++              float3 e = col * lockA + uC1.rgb * halo + uC2.rgb * band(length(q), 26.0 * uDp * (1.0 + k), 3.0 * uDp) * 0.4 * k;
++              return glow(e * uFade);
++            }
++            """
++
++    /** iris: an iris of fine fibres around the camera breathes while scanning, dilates on success. */
++    const val FACE_IRIS =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float2 d = p - uOrigin;
++              float r = length(d);
++              float a = atan(d.y, d.x);
++              float k = clamp(uP, 0.0, 1.0);
++              float breath = 0.5 + 0.5 * sin(uAux * TAU);
++              float R2 = uSize + 30.0 * uDp + 16.0 * uDp * k;
++              float R1 = mix(uSize + 4.0 * uDp + 3.0 * uDp * breath, R2 - 2.0 * uDp, k * k);
++              float m = smoothstep(R1 - uDp, R1 + uDp, r) * smoothstep(R2 + uDp, R2 - uDp, r);
++              float fib = 0.5 + 0.5 * cos(a * 56.0 + vnoise(float2(a * 9.0, r / (3.0 * uDp))) * 5.0);
++              float t = (r - R1) / max(R2 - R1, 1.0);
++              float3 col = mix(uC2.rgb, uC1.rgb, clamp(t, 0.0, 1.0));
++              float lvl = max(uScan, 1.0 - k) * (0.35 + 0.65 * fib) * m;
++              float limbal = band(r, R2, 1.6 * uDp) * max(uScan, k) * 0.8;
++              float flash = band(r, R2 + 40.0 * uDp * k, 6.0 * uDp) * k * (1.0 - k) * 2.0;
++              float3 e = col * lvl * 0.75 + float3(1.0) * (limbal * 0.5 + flash * 0.6);
++              return glow(e * uFade);
++            }
++            """
++
++    /** island_check: the camera hole grows into a black pill with a green check, iOS style. */
++    const val FACE_ISLAND_CHECK =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float k = clamp(uP, 0.0, 1.2);
++              float hw = uSize + 26.0 * uDp * uScan + 44.0 * uDp * k;
++              float hh = max(uSize, 15.0 * uDp + 3.0 * uDp * k);
++              float2 q = p - uOrigin;
++              float sd = sdBox(q, float2(hw, hh), hh);
++              float fill = smoothstep(uDp, -uDp, sd);
++              float rim = band(sd, -1.0 * uDp, 1.2 * uDp) * 0.18;
++              float2 cq = q - float2(hw - hh, 0.0);
++              float chk = checkMark(cq, 9.0 * uDp, 2.2 * uDp) * smoothstep(0.5, 0.9, k);
++              float breath = 0.5 + 0.5 * sin(uAux * TAU);
++              float dots = 0.0;
++              for (int i = 0; i < 3; i++) {
++                float fi = float(i);
++                float2 dc = q - float2(-hw + hh + fi * 9.0 * uDp, 0.0);
++                float on = 0.35 + 0.65 * (0.5 + 0.5 * sin(uAux * TAU - fi * 1.2));
++                dots += smoothstep(2.4 * uDp, 1.2 * uDp, length(dc)) * on;
++              }
++              dots *= uScan * (1.0 - clamp(k * 2.0, 0.0, 1.0)) * step(uSize * 2.2, hw);
++              float3 col = uC2.rgb * chk + uC1.rgb * dots + float3(rim);
++              return paint(col, max(fill, rim) * uFade);
++            }
++            """
++
++    // ================================================================ buttons (BUTTON_ANIM)
++    // uOrigin: centre of the key on the screen edge, uDir: inward normal, uSize: half key length.
++
++    /** Edge coordinates helper body: u = along the edge, v = inwards from the edge. */
++    private const val EDGE =
++        """
++        float2 edgeUV(float2 p) {
++          float2 d = p - uOrigin;
++          float2 t = float2(-uDir.y, uDir.x);
++          return float2(dot(d, t), dot(d, uDir));
++        }
++        """
++
++    /** edge_glow: light hugs the edge beside the key and spreads along it. */
++    const val BTN_EDGE_GLOW =
++        PRELUDE + EDGE +
++            """
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float k = clamp(uP, 0.0, 1.2);
++              float len = uSize * (0.6 + 1.1 * k);
++              float along = exp(-(uv.x * uv.x) / (len * len));
++              float depth = (6.0 + 22.0 * k) * uDp;
++              float inw = exp(-max(uv.y, 0.0) / depth) * step(-2.0 * uDp, uv.y);
++              float core = exp(-max(uv.y, 0.0) / (2.0 * uDp)) * exp(-(uv.x * uv.x) / (uSize * uSize));
++              float3 e = uC1.rgb * along * inw * 0.8 + mix(uC1.rgb, float3(1.0), 0.6) * core * 0.9;
++              return glow(e * uFade);
++            }
++            """
++
++    /** ripple: half rings run into the screen from the key. */
++    const val BTN_RIPPLE =
++        PRELUDE + EDGE +
++            """
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float2 q = float2(uv.x * 0.8, uv.y);
++              float r = length(q);
++              float k = clamp(uP, 0.0, 1.0);
++              float e1 = band(r, mix(uSize * 0.4, uSize * 4.5, uP), (2.0 + 8.0 * k) * uDp) * (1.0 - k);
++              float k2 = clamp(uAux, 0.0, 1.0);
++              float e2 = band(r, mix(uSize * 0.4, uSize * 4.5, uAux), (2.0 + 8.0 * k2) * uDp) * (1.0 - k2) * step(0.002, uAux);
++              float side = step(-1.0 * uDp, uv.y);
++              float3 e = uC1.rgb * (e1 + 0.7 * e2) * side;
++              return glow(e * uFade);
++            }
++            """
++
++    /** liquid_drop: a drop of liquid glass swells out of the edge, wobbles and is pulled back. */
++    const val BTN_LIQUID_DROP =
++        PRELUDE + EDGE +
++            """
++            float smin(float a, float b, float k) {
++              float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
++              return mix(b, a, h) - k * h * (1.0 - h);
++            }
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float k = uP;
++              float rr = uSize * 0.55 * clamp(k, 0.0, 1.3);
++              float cy = rr * 0.9;
++              float drop = length(float2(uv.x * (1.0 - 0.12 * uAux), uv.y - cy)) - rr;
++              float wall = uv.y + 0.5 * uDp;
++              float d = smin(drop, wall, 14.0 * uDp);
++              float fill = smoothstep(uDp, -uDp, d) * step(-0.5 * uDp, uv.y);
++              float rim = band(d, -1.2 * uDp, 1.4 * uDp);
++              float2 hl = float2(-rr * 0.35, cy - rr * 0.4);
++              float spec = exp(-dot(uv - hl, uv - hl) / max(rr * rr * 0.05, 1.0)) * fill;
++              float hi = clamp(rim * 0.7 + spec, 0.0, 1.0);
++              float3 col = mix(uC1.rgb * 0.8, float3(1.0), hi);
++              float a = clamp(fill * 0.55 + rim * 0.6 + spec * 0.7, 0.0, 1.0) * uFade;
++              return paint(col, a);
++            }
++            """
++
++    /** line_sweep: a bright hairline runs along the edge in both directions from the key. */
++    const val BTN_LINE_SWEEP =
++        PRELUDE + EDGE +
++            """
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float k = clamp(uP, 0.0, 1.2);
++              float reach = uSize + uRes.y * 0.45 * k;
++              float u = abs(uv.x);
++              float head = band(u, reach, 22.0 * uDp);
++              float trail = smoothstep(reach, 0.0, u) * (1.0 - k) * 0.5;
++              float line = exp(-max(uv.y, 0.0) / (1.6 * uDp)) * step(-1.0 * uDp, uv.y);
++              float halo = exp(-max(uv.y, 0.0) / (10.0 * uDp)) * step(-1.0 * uDp, uv.y) * 0.35;
++              float3 e = mix(uC1.rgb, float3(1.0), 0.55) * (head + trail) * line + uC1.rgb * (head + trail) * halo;
++              return glow(e * uFade);
++            }
++            """
++
++    /** pulse: a key shaped pill echoes on screen beside the key and pulses once. */
++    const val BTN_PULSE =
++        PRELUDE + EDGE +
++            """
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float k = clamp(uP, 0.0, 1.2);
++              float grow = 1.0 + 0.25 * k;
++              float2 c = float2(0.0, 7.0 * uDp + 6.0 * uDp * k);
++              float sd = sdBox(uv - c, float2(uSize * grow, 3.0 * uDp * grow), 3.0 * uDp * grow);
++              float fill = smoothstep(uDp, -uDp, sd);
++              float ring = band(sd, 8.0 * uDp * uAux, (1.5 + 3.0 * uAux) * uDp) * (1.0 - clamp(uAux, 0.0, 1.0));
++              float3 e = mix(uC1.rgb, float3(1.0), 0.3) * fill * 0.85 + uC1.rgb * ring * 0.8;
++              return glow(e * uFade);
++            }
++            """
++
++    /** spark: a fan of sparks flies inwards from the key and fades. */
++    const val BTN_SPARK =
++        PRELUDE + EDGE +
++            """
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float k = clamp(uP, 0.0, 1.2);
++              float a = atan(uv.x, max(uv.y, 0.0001));
++              float r = length(uv);
++              float n = 13.0;
++              float sct = floor((a / PI + 0.5) * n);
++              float h = hash1(float2(sct, 9.0));
++              float ang = ((sct + 0.5) / n - 0.5) * PI;
++              float len = (20.0 + 70.0 * h) * uDp * k;
++              float head = len;
++              float tail = max(0.0, len - (14.0 + 10.0 * h) * uDp);
++              float perp = abs(sin(a - ang)) * r;
++              float streak = smoothstep(1.3 * uDp, 0.2 * uDp, perp) * smoothstep(tail, head, r) * step(r, head)
++                  * step(0.0, uv.y);
++              float tipD = length(uv - float2(sin(ang), cos(ang)) * head);
++              float tip = smoothstep(3.0 * uDp, 0.8 * uDp, tipD);
++              float flash = exp(-dot(uv, uv) / (uSize * uSize * 0.25)) * (1.0 - clamp(k, 0.0, 1.0));
++              float3 e = mix(uC1.rgb, float3(1.0, 0.95, 0.8), h) * (streak * 0.8 + tip) * (1.0 - clamp(k - 0.4, 0.0, 1.0))
++                  + float3(1.0) * flash * 0.8;
++              return glow(e * uFade);
++            }
++            """
++
++    /** glass: a frosted glass capsule mirrors the key on screen with a moving specular glint. */
++    const val BTN_GLASS =
++        PRELUDE + EDGE +
++            """
++            half4 main(float2 p) {
++              float2 uv = edgeUV(p);
++              float k = clamp(uP, 0.0, 1.2);
++              float hw = uSize * (0.8 + 0.3 * k);
++              float hh = 9.0 * uDp * (0.6 + 0.4 * k);
++              float2 c = float2(0.0, 6.0 * uDp + hh * k);
++              float sd = sdBox(uv - c, float2(hw, hh), hh);
++              float fill = smoothstep(uDp, -uDp, sd);
++              float rim = band(sd, -0.8 * uDp, 1.0 * uDp);
++              float gx = mix(-hw, hw, clamp(uAux, 0.0, 1.0));
++              float glint = exp(-((uv.x - gx) * (uv.x - gx)) / (36.0 * uDp * uDp)) * fill;
++              float3 col = mix(mix(float3(1.0), uC1.rgb, 0.22), float3(1.0), clamp(glint + rim * 0.5, 0.0, 1.0));
++              float a = clamp(fill * 0.32 + rim * 0.55 + glint * 0.35, 0.0, 1.0) * uFade;
++              return paint(col, a);
++            }
++            """
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyUnlockFx.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyUnlockFx.kt
+new file mode 100644
+index 000000000..b0b866b90
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyUnlockFx.kt
+@@ -0,0 +1,366 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.systemui.loxy.fx
++
++import android.content.Context
++import android.graphics.Color
++import android.graphics.RenderEffect
++import android.graphics.RuntimeShader
++import android.util.Log
++import android.view.Choreographer
++import android.view.View
++import com.android.systemui.dagger.SysUISingleton
++import com.android.systemui.dagger.qualifiers.Application
++import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
++import com.android.systemui.keyguard.shared.model.Edge
++import com.android.systemui.keyguard.shared.model.KeyguardState
++import com.android.systemui.keyguard.shared.model.TransitionState
++import com.android.systemui.keyguard.shared.model.TransitionStep
++import com.android.systemui.loxy.LoxyPrefs
++import com.android.systemui.loxy.LoxyTheme
++import com.android.systemui.scene.shared.flag.SceneContainerFlag
++import com.android.systemui.scene.shared.model.Scenes
++import com.android.systemui.statusbar.NotificationShadeWindowController
++import com.loxy.common.LoxyKeys
++import javax.inject.Inject
++import kotlin.math.min
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.flow.emptyFlow
++import kotlinx.coroutines.flow.merge
++import kotlinx.coroutines.launch
++
++/**
++ * Lock screen unlock effects ([LoxyKeys.UNLOCK_EFFECT], Good Lock "LockStar" style): while the
++ * keyguard goes away (lock screen or bouncer -> gone) an AGSL [RenderEffect] distorts the
++ * notification shade window (the lock screen content) so it swirls, parts like a curtain, ripples,
++ * breaks into a mosaic, waves, closes like an iris, fades, dissolves or zooms away. The home screen
++ * underneath shows through wherever the effect makes the lock screen transparent.
++ *
++ * The effect follows the keyguard transition with a stiff spring (no clock of its own), so a
++ * finger driven swipe drives it directly. Home screen side motion ([LoxyKeys.UNLOCK_ANIM], zoom /
++ * slide) is played by Launcher3.
++ */
++@SysUISingleton
++class LoxyUnlockFx
++@Inject
++constructor(
++    private val context: Context,
++    private val transitionInteractor: KeyguardTransitionInteractor,
++    private val shadeWindowController: NotificationShadeWindowController,
++    @Application private val scope: CoroutineScope,
++) : Choreographer.FrameCallback {
++    private var target: View? = null
++    private var shader: RuntimeShader? = null
++    private var variant = NONE
++    private val spring = FxSpring(0f, 1200f, 1f)
++    private var ticking = false
++    private var lastNanos = 0L
++    private var finishing = false
++
++    fun start() {
++        val lockscreenToGone =
++            transitionInteractor.transition(
++                edge = Edge.create(from = KeyguardState.LOCKSCREEN, to = Scenes.Gone),
++                edgeWithoutSceneContainer =
++                    Edge.create(from = KeyguardState.LOCKSCREEN, to = KeyguardState.GONE),
++            )
++        val bouncerToGone =
++            if (SceneContainerFlag.isEnabled) {
++                emptyFlow() // the bouncer is an overlay: lock screen -> gone covers it
++            } else {
++                transitionInteractor.transition(
++                    Edge.create(from = KeyguardState.PRIMARY_BOUNCER, to = KeyguardState.GONE)
++                )
++            }
++        scope.launch { merge(lockscreenToGone, bouncerToGone).collect { onStep(it) } }
++    }
++
++    private fun onStep(step: TransitionStep) {
++        when (step.transitionState) {
++            TransitionState.STARTED -> begin()
++            TransitionState.RUNNING -> {
++                if (shader == null) return // "none", or the effect could not start
++                spring.target = step.value.coerceIn(0f, 1f)
++                tick()
++            }
++            TransitionState.FINISHED -> end(immediately = true)
++            TransitionState.CANCELED -> {
++                // Swipe released early: spring back to the intact lock screen, then clear.
++                spring.target = 0f
++                finishing = true
++                tick()
++            }
++        }
++    }
++
++    private fun begin(): Boolean {
++        end(immediately = true)
++        val id = LoxyPrefs.getString(context, LoxyKeys.UNLOCK_EFFECT, NONE)
++        val source = SOURCES[id] ?: return false
++        if (LoxyPrefs.getInt(context, LoxyKeys.QUALITY_TIER, 0) >= 3) return false
++        val view = shadeWindowController.windowRootView ?: return false
++        val s = LoxyFxOverlay.shader(source) ?: return false
++        val dp = context.resources.displayMetrics.density
++        val w = view.width.toFloat()
++        val h = view.height.toFloat()
++        if (w <= 0f || h <= 0f) return false
++        val accent = LoxyTheme.accent(context)
++        try {
++            s.setFloatUniform("uRes", w, h)
++            s.setFloatUniform(
++                "uOrigin",
++                w / 2f,
++                if (id == RIPPLE) h * 0.86f else h / 2f,
++            )
++            s.setFloatUniform("uDp", dp)
++            s.setFloatUniform(
++                "uAccent",
++                Color.red(accent) / 255f,
++                Color.green(accent) / 255f,
++                Color.blue(accent) / 255f,
++            )
++        } catch (e: IllegalArgumentException) {
++            Log.w(TAG, "unlock effect $id: bad uniform", e)
++            return false
++        }
++        variant = id
++        shader = s
++        target = view
++        spring.snap(0f)
++        finishing = false
++        apply(0f)
++        return true
++    }
++
++    private fun tick() {
++        if (ticking) return
++        ticking = true
++        lastNanos = 0L
++        Choreographer.getInstance().postFrameCallback(this)
++    }
++
++    override fun doFrame(frameTimeNanos: Long) {
++        if (!ticking) return
++        val dt =
++            if (lastNanos == 0L) 1f / 60f else min(1f / 30f, (frameTimeNanos - lastNanos) / 1e9f)
++        lastNanos = frameTimeNanos
++        spring.step(dt)
++        apply(spring.value.coerceIn(0f, 1f))
++        if (spring.settled(0.002f)) {
++            ticking = false
++            if (finishing && spring.target == 0f) end(immediately = true)
++        } else {
++            Choreographer.getInstance().postFrameCallback(this)
++        }
++    }
++
++    private fun apply(p: Float) {
++        val v = target ?: return
++        val s = shader ?: return
++        try {
++            s.setFloatUniform("uP", p)
++            v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(s, "uContent"))
++        } catch (e: RuntimeException) {
++            Log.w(TAG, "unlock effect $variant failed", e)
++            end(immediately = true)
++        }
++    }
++
++    /** Removes the effect; the keyguard is either gone or fully back at this point. */
++    private fun end(immediately: Boolean) {
++        if (immediately) {
++            ticking = false
++            Choreographer.getInstance().removeFrameCallback(this)
++        }
++        target?.setRenderEffect(null)
++        target = null
++        shader = null
++        variant = NONE
++        finishing = false
++    }
++
++    companion object {
++        private const val TAG = "LoxyUnlockFx"
++
++        const val NONE = "none" // default
++        const val FADE = "fade"
++        const val SWIRL = "swirl"
++        const val CURTAIN = "curtain"
++        const val RIPPLE = "ripple"
++        const val MOSAIC = "mosaic"
++        const val WAVE = "wave"
++        const val IRIS = "iris"
++        const val DISSOLVE = "dissolve"
++        const val ZOOM_BLUR = "zoom_blur"
++
++        private const val HEAD =
++            """
++            uniform shader uContent;
++            uniform float2 uRes;
++            uniform float2 uOrigin;
++            uniform float uP;
++            uniform float uDp;
++            uniform float3 uAccent;
++            float hash1(float2 q) { return fract(sin(dot(q, float2(127.1, 311.7))) * 43758.5453); }
++            float vnoise(float2 q) {
++              float2 i = floor(q);
++              float2 f = fract(q);
++              float2 u = f * f * (3.0 - 2.0 * f);
++              return mix(mix(hash1(i), hash1(i + float2(1.0, 0.0)), u.x),
++                         mix(hash1(i + float2(0.0, 1.0)), hash1(i + float2(1.0, 1.0)), u.x), u.y);
++            }
++            """
++
++        /** The lock screen shrinks back slightly while it fades. */
++        private const val SRC_FADE =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float s = 1.0 + 0.07 * uP;
++                  float2 q = uRes * 0.5 + (p - uRes * 0.5) * s;
++                  return uContent.eval(q) * half(1.0 - smoothstep(0.0, 0.85, uP));
++                }
++                """
++
++        /** A whirlpool turns the lock screen into the centre. */
++        private const val SRC_SWIRL =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float2 d = p - uOrigin;
++                  float r = length(d);
++                  float R = length(uRes) * 0.62;
++                  float t = clamp(1.0 - r / R, 0.0, 1.0);
++                  float ang = uP * 4.2 * t * t;
++                  float c = cos(ang);
++                  float s = sin(ang);
++                  float2 q = float2(c * d.x - s * d.y, s * d.x + c * d.y) * (1.0 + 0.7 * uP * t);
++                  half4 col = uContent.eval(uOrigin + q);
++                  return col * half(1.0 - smoothstep(0.55, 1.0, uP));
++                }
++                """
++
++        /** Two pleated curtains part to the sides. */
++        private const val SRC_CURTAIN =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float mid = uRes.x * 0.5;
++                  float off = uP * mid * 1.08;
++                  float side = p.x < mid ? -1.0 : 1.0;
++                  float qx = p.x - side * off;
++                  float inside = side < 0.0 ? step(qx, mid) : step(mid, qx);
++                  float k = abs(qx - mid) / mid;
++                  float pleat = 0.9 + 0.1 * sin(qx / (22.0 * uDp) * 3.14159 + uP * 2.0);
++                  float shade = mix(1.0, pleat * (1.0 - 0.25 * (1.0 - k)), uP);
++                  half4 c = uContent.eval(float2(qx, p.y));
++                  return half4(c.rgb * half(shade), c.a) * half(inside);
++                }
++                """
++
++        /** A water ring spreads from the bottom and the lock screen is gone inside it. */
++        private const val SRC_RIPPLE =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float2 d = p - uOrigin;
++                  float r = length(d);
++                  float R = uP * length(uRes) * 1.05;
++                  float x = (r - R) / (58.0 * uDp);
++                  float wave = exp(-x * x) * sin(x * 3.0);
++                  float2 dir = r > 0.001 ? d / r : float2(0.0, 0.0);
++                  half4 c = uContent.eval(p + dir * wave * 24.0 * uDp * (1.0 - uP));
++                  float vis = smoothstep(R - 24.0 * uDp, R + 48.0 * uDp, r);
++                  float crest = exp(-x * x) * 0.08 * (1.0 - uP);
++                  return half4(c.rgb + half3(crest) * c.a, c.a) * half(vis);
++                }
++                """
++
++        /** The lock screen breaks into growing tiles that drop out one by one. */
++        private const val SRC_MOSAIC =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float bs = max(1.0, 56.0 * uDp * uP * uP);
++                  float2 cell = floor(p / bs);
++                  float2 q = bs < 1.5 ? p : (cell + 0.5) * bs;
++                  half4 c = uContent.eval(q);
++                  float h = hash1(cell);
++                  float vis = 1.0 - smoothstep(h * 0.55, h * 0.55 + 0.45, uP);
++                  return c * half(vis);
++                }
++                """
++
++        /** A flag-like wave runs through the lock screen and carries it up. */
++        private const val SRC_WAVE =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float amp = 28.0 * uDp * uP;
++                  float2 q = p + float2(sin(p.y / (36.0 * uDp) + uP * 7.0) * amp,
++                                        uP * uP * uRes.y * 0.18 + sin(p.x / (60.0 * uDp)) * amp * 0.3);
++                  return uContent.eval(q) * half(1.0 - smoothstep(0.45, 1.0, uP));
++                }
++                """
++
++        /** A round aperture opens from the centre with a light rim. */
++        private const val SRC_IRIS =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float r = length(p - uOrigin);
++                  float R = uP * length(uRes) * 0.56;
++                  float m = smoothstep(R, R + 22.0 * uDp, r);
++                  float x = (r - R - 11.0 * uDp) / (5.0 * uDp);
++                  float rim = exp(-x * x) * (1.0 - uP) * step(0.001, uP);
++                  half4 c = uContent.eval(p);
++                  return half4(c.rgb * half(m) + half3(uAccent) * half(rim * 0.7), max(c.a * half(m), half(rim * 0.7)));
++                }
++                """
++
++        /** The lock screen burns away in noise with an accent coloured edge. */
++        private const val SRC_DISSOLVE =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float n = vnoise(p / (30.0 * uDp)) * 0.65 + vnoise(p / (9.0 * uDp)) * 0.35;
++                  float t = uP * 1.12;
++                  float m = smoothstep(t - 0.03, t + 0.03, n);
++                  float edge = (1.0 - m) * smoothstep(t - 0.1, t - 0.02, n) * step(0.001, uP);
++                  half4 c = uContent.eval(p);
++                  half3 rgb = c.rgb * half(m) + half3(uAccent) * half(edge);
++                  return half4(rgb, max(c.a * half(m), half(edge)));
++                }
++                """
++
++        /** The lock screen rushes past the viewer with a radial zoom blur. */
++        private const val SRC_ZOOM_BLUR =
++            HEAD +
++                """
++                half4 main(float2 p) {
++                  float2 d = (p - uOrigin) / (1.0 + 0.35 * uP);
++                  half4 acc = half4(0.0);
++                  for (int i = 0; i < 8; i++) {
++                    float f = 1.0 - uP * 0.22 * float(i) / 7.0;
++                    acc += uContent.eval(uOrigin + d * f);
++                  }
++                  return acc * half(0.125) * half(1.0 - smoothstep(0.5, 1.0, uP));
++                }
++                """
++
++        private val SOURCES =
++            mapOf(
++                FADE to SRC_FADE,
++                SWIRL to SRC_SWIRL,
++                CURTAIN to SRC_CURTAIN,
++                RIPPLE to SRC_RIPPLE,
++                MOSAIC to SRC_MOSAIC,
++                WAVE to SRC_WAVE,
++                IRIS to SRC_IRIS,
++                DISSOLVE to SRC_DISSOLVE,
++                ZOOM_BLUR to SRC_ZOOM_BLUR,
++            )
++    }
++}
+-- 
+2.43.0
+

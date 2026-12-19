@@ -1,0 +1,611 @@
+From 0f9a0f13e7499ea3320dc712a6814e4a6b21bb51 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 23 Oct 2026 19:02:39 +0300
+Subject: [PATCH] SystemUI: weather on the still wallpaper, charging glow,
+ black dark theme, rear fingerprint
+
+- ImageWallpaper draws rain, snow or fog over the picture while visible (loxy_wall_effect).
+- Charging: socket-wide dots, a thin green glow while plugged in.
+- Dark mode surfaces are true black; the CONTENT theme style is allowed.
+- Rear fingerprint sensors get their own effect, starting in front of the sensor
+  (loxy_rear_fingerprint_location_normalized_*).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I3e1020f5c1b60e7c024bc9089830f20c7ea1a66a
+---
+ packages/SystemUI/res/values/loxy_config.xml  |  13 ++
+ .../systemui/charging/LoxyChargeGlowView.kt   |  82 +++++++++
+ .../charging/LoxyChargingEffectView.kt        |  30 ++--
+ .../charging/WiredChargingRippleController.kt |  41 +++++
+ .../systemui/loxy/fx/LoxyBiometricFx.kt       |  28 +++-
+ .../android/systemui/loxy/fx/LoxyFxShaders.kt |  21 +++
+ .../theme/ThemeOverlayController.java         |  38 ++---
+ .../systemui/wallpapers/ImageWallpaper.java   | 155 ++++++++++++++++++
+ 8 files changed, 367 insertions(+), 41 deletions(-)
+ create mode 100644 packages/SystemUI/res/values/loxy_config.xml
+ create mode 100644 packages/SystemUI/src/com/android/systemui/charging/LoxyChargeGlowView.kt
+
+diff --git a/packages/SystemUI/res/values/loxy_config.xml b/packages/SystemUI/res/values/loxy_config.xml
+new file mode 100644
+index 000000000..729f71185
+--- /dev/null
++++ b/packages/SystemUI/res/values/loxy_config.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++-->
++<resources>
++    <!-- Loxy OS: where a REAR fingerprint sensor sits on the back of the phone, as a point on
++         the screen in front of it (0..1 of the screen width / height). The rear fingerprint
++         effect starts there. Device overlays set it, e.g. Redmi Note 8 Pro (sensor below the
++         camera, upper middle of the back): x 0.5, y 0.22. The default is the screen centre. -->
++    <item name="loxy_rear_fingerprint_location_normalized_x" type="dimen" format="float">0.5</item>
++    <item name="loxy_rear_fingerprint_location_normalized_y" type="dimen" format="float">0.5</item>
++</resources>
+diff --git a/packages/SystemUI/src/com/android/systemui/charging/LoxyChargeGlowView.kt b/packages/SystemUI/src/com/android/systemui/charging/LoxyChargeGlowView.kt
+new file mode 100644
+index 000000000..c11c16a03
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/charging/LoxyChargeGlowView.kt
+@@ -0,0 +1,82 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.systemui.charging
++
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.RadialGradient
++import android.graphics.Shader
++import android.view.View
++import com.loxy.common.LoxySpringValue
++
++/**
++ * Thin green glow above the charging port, shown for as long as a charger is plugged in (user
++ * decision 23 Oct). It lives in its own short, untouchable window at the bottom of the screen,
++ * is about as wide as the port and fades in and out with a spring.
++ */
++class LoxyChargeGlowView(context: Context, private val portX: Float) : View(context) {
++
++    private val density = resources.displayMetrics.density
++    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
++    private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
++        style = Paint.Style.STROKE
++        strokeCap = Paint.Cap.ROUND
++    }
++    private val green = Color.rgb(48, 209, 88)
++    private var onHidden: Runnable? = null
++    private val alphaSpring =
++        LoxySpringValue(0f, floatArrayOf(120f, 1.0f)) { value, _, settled ->
++            invalidate()
++            if (settled && value < 0.01f) {
++                onHidden?.run()
++                onHidden = null
++            }
++        }
++
++    fun show() {
++        onHidden = null
++        alphaSpring.animateTo(1f)
++    }
++
++    /** Fades out, then runs [whenHidden] (the caller removes the window). */
++    fun hide(whenHidden: Runnable) {
++        onHidden = whenHidden
++        alphaSpring.animateTo(0f)
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        val a = alphaSpring.value().coerceIn(0f, 1f)
++        if (a < 0.005f) return
++        val w = width.toFloat()
++        val h = height.toFloat()
++        val cx = w * portX
++        val socket = SOCKET_DP * density
++        val radius = socket * 1.6f
++        glowPaint.shader = RadialGradient(cx, h, radius,
++            intArrayOf(withAlpha(green, (150 * a).toInt()), withAlpha(green, (60 * a).toInt()),
++                Color.TRANSPARENT),
++            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
++        canvas.drawRect(cx - radius, h - radius, cx + radius, h, glowPaint)
++        linePaint.strokeWidth = 2f * density
++        linePaint.color = withAlpha(green, (230 * a).toInt())
++        canvas.drawLine(cx - socket / 2, h - density, cx + socket / 2, h - density, linePaint)
++    }
++
++    override fun onDetachedFromWindow() {
++        alphaSpring.stop()
++        super.onDetachedFromWindow()
++    }
++
++    private fun withAlpha(color: Int, a: Int) = (color and 0x00FFFFFF) or (a.coerceIn(0, 255) shl 24)
++
++    companion object {
++        /** Width of a USB-C port on a typical phone, in dp. */
++        const val SOCKET_DP = 48f
++        /** Height of the glow window, in dp. */
++        const val HEIGHT_DP = 80
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/charging/LoxyChargingEffectView.kt b/packages/SystemUI/src/com/android/systemui/charging/LoxyChargingEffectView.kt
+index c0f724ee5..46dd0cec2 100644
+--- a/packages/SystemUI/src/com/android/systemui/charging/LoxyChargingEffectView.kt
++++ b/packages/SystemUI/src/com/android/systemui/charging/LoxyChargingEffectView.kt
+@@ -139,14 +139,17 @@ class LoxyChargingEffectView(context: Context) : View(context), Choreographer.Fr
+         val px = w * portX
+         val py = h * portY
+         val full = fill.value() > 0.97f
+-        val total = if (maxHeightFraction <= 0f) 0 else 70
+-        if (full && spawned < total) {
+-            repeat(3) {
++        // User decision 23 Oct: the dots rise from a spot as wide as the charging port, and
++        // there are only a few of them.
++        val total = if (maxHeightFraction <= 0f) 0 else 24
++        val socket = LoxyChargeGlowView.SOCKET_DP * density
++        if (full && spawned < total && random.nextFloat() < 0.5f) {
++            repeat(1) {
+                 if (spawned >= total) return@repeat
+-                val x = px + (random.nextFloat() - 0.5f) * w * 0.5f
+-                val d = Dot(x, py - 6 * density, (random.nextFloat() - 0.5f) * 30 * density,
+-                    -(140 + random.nextFloat() * 160) * density, 1f,
+-                    (1.6f + random.nextFloat() * 2.2f) * density)
++                val x = px + (random.nextFloat() - 0.5f) * socket
++                val d = Dot(x, py - 6 * density, (random.nextFloat() - 0.5f) * 14 * density,
++                    -(150 + random.nextFloat() * 120) * density, 1f,
++                    (1.4f + random.nextFloat() * 1.8f) * density)
+                 if (onLock) {
+                     d.tx = w / 2f
+                     d.ty = h * 0.5f
+@@ -322,16 +325,19 @@ class LoxyChargingEffectView(context: Context) : View(context), Choreographer.Fr
+         val py = h * portY
+         val f = fill.value().coerceIn(0f, 1f)
+         if (f > 0.005f) {
+-            val radius = w * (0.25f + 0.25f * f)
++            // A glow about as wide as the charging port (the thin glow window takes over
++            // once the effect has ended).
++            val socket = LoxyChargeGlowView.SOCKET_DP * density
++            val radius = socket * (1.6f + 1.2f * f)
+             glowPaint.shader = RadialGradient(px, py, radius,
+-                intArrayOf(withAlpha(green, (220 * f).toInt()), withAlpha(green, (90 * f).toInt()),
++                intArrayOf(withAlpha(green, (200 * f).toInt()), withAlpha(green, (80 * f).toInt()),
+                     Color.TRANSPARENT),
+                 floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+-            c.drawRect(0f, py - radius, w, h, glowPaint)
+-            // Bright edge line along the bottom of the screen.
++            c.drawRect(px - radius, py - radius, px + radius, h, glowPaint)
+             linePaint.strokeWidth = 3 * density
+             linePaint.color = withAlpha(green, (255 * f).toInt())
+-            c.drawLine(px - w * 0.3f * f, py - 1.5f * density, px + w * 0.3f * f, py - 1.5f * density, linePaint)
++            c.drawLine(px - socket / 2 * f, py - 1.5f * density, px + socket / 2 * f,
++                py - 1.5f * density, linePaint)
+         }
+         for (d in dots) {
+             dotPaint.color = withAlpha(green, (255 * d.life.coerceIn(0f, 1f)).toInt())
+diff --git a/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt b/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
+index 2e8d63b52..96bcc31ec 100644
+--- a/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
++++ b/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
+@@ -117,10 +117,12 @@ constructor(
+                     if (!pluggedIn && nowPluggedIn) {
+                         startRippleWithDebounce()
+                     }
++                    if (pluggedIn != nowPluggedIn) updateLoxyGlow(nowPluggedIn)
+                     pluggedIn = nowPluggedIn
+                 }
+             }
+         batteryController.addCallback(batteryStateChangeCallback)
++        if (pluggedIn) updateLoxyGlow(true)
+ 
+         val configurationChangedListener =
+             object : ConfigurationController.ConfigurationListener {
+@@ -167,6 +169,45 @@ constructor(
+     // Loxy OS charging animations (Settings > Loxy UI > Motion > Charging).
+     private var loxyView: LoxyChargingEffectView? = null
+ 
++    // Loxy: a thin green glow above the charging port for as long as a charger is plugged in
++    // (user decision 23 Oct). Not shown when the charging animation is off.
++    private var loxyGlow: LoxyChargeGlowView? = null
++
++    private fun updateLoxyGlow(plugged: Boolean) {
++        val mode =
++            android.provider.Settings.Secure.getString(context.contentResolver, "loxy_charge_anim")
++                ?: "energy"
++        val wireless = batteryController.isPluggedInWireless || batteryController.isChargingSourceDock
++        if (plugged && mode != "off" && !wireless) {
++            val view =
++                loxyGlow
++                    ?: LoxyChargeGlowView(context, normalizedPortPosX).also {
++                        loxyGlow = it
++                        val params =
++                            WindowManager.LayoutParams().apply {
++                                copyFrom(windowLayoutParams)
++                                height =
++                                    (LoxyChargeGlowView.HEIGHT_DP *
++                                            context.resources.displayMetrics.density)
++                                        .toInt()
++                                gravity = android.view.Gravity.BOTTOM
++                                title = "Loxy Charging Glow"
++                                packageName = context.opPackageName
++                            }
++                        windowManager.addView(it, params)
++                    }
++            view.show()
++        } else {
++            val view = loxyGlow ?: return
++            view.hide(
++                Runnable {
++                    if (view.parent != null) windowManager.removeView(view)
++                    if (loxyGlow === view) loxyGlow = null
++                }
++            )
++        }
++    }
++
+     private fun startLoxyEffect(mode: String) {
+         if (loxyView?.parent != null) return
+         val view = LoxyChargingEffectView(context)
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt
+index b67794351..8750884f2 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyBiometricFx.kt
+@@ -14,6 +14,7 @@ import com.android.systemui.biometrics.data.repository.FacePropertyRepository
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.loxy.LoxyPrefs
+ import com.android.systemui.loxy.LoxyTheme
++import com.android.systemui.res.R
+ import com.android.systemui.statusbar.policy.KeyguardStateController
+ import com.loxy.common.LoxyKeys
+ import javax.inject.Inject
+@@ -37,6 +38,8 @@ object LoxyBioStyles {
+     const val FP_GLASS = "glass"
+     const val FP_BLOOM = "bloom"
+     const val FP_PULSE = "pulse"
++    /** Rear sensors (Redmi Note 8 Pro): light through the back; the default there. */
++    const val FP_REAR = "rear"
+ 
+     // -------- face ids (values of loxy_face_anim)
+     const val FACE_RING_SWEEP = "ring_sweep" // default
+@@ -142,14 +145,23 @@ constructor(
+             val r = authController.udfpsRadius
+             size = if (udfps && r > 0f) r else 30f * dp
+         } else {
+-            // Rear sensor: there is nothing on the glass, the light starts in the middle.
+-            ox = w / 2f
+-            oy = h / 2f
++            // Rear sensor: nothing on the glass. The light starts at the point in front of the
++            // sensor on the back (device overlay, loxy_rear_fingerprint_location_normalized_*).
++            val res = context.resources
++            ox = w * res.getFloat(R.dimen.loxy_rear_fingerprint_location_normalized_x)
++            oy = h * res.getFloat(R.dimen.loxy_rear_fingerprint_location_normalized_y)
+             size = 36f * dp
+         }
++        val rear = !(loc != null && (udfps || authController.isSfpsSupported))
++        // The default (pressure ring at the sensor) is made for a sensor under the glass; a rear
++        // sensor gets its own effect unless another variant was picked.
++        val shown =
++            if (rear && variant == LoxyBioStyles.FP_PRESSURE_RIPPLE) LoxyBioStyles.FP_REAR
++            else variant
+         val accent = LoxyTheme.accent(context)
+         val spec =
+-            when (variant) {
++            when (shown) {
++                LoxyBioStyles.FP_REAR -> Spec(LoxyFxShaders.FP_REAR, 0f, accent, k = 90f, z = 1f)
+                 LoxyBioStyles.FP_PRISM -> Spec(LoxyFxShaders.FP_PRISM, 0f, accent, k = 150f, z = 0.95f)
+                 LoxyBioStyles.FP_CYBER -> Spec(LoxyFxShaders.FP_CYBER, 9f, CYAN, k = 220f, z = 0.8f)
+                 LoxyBioStyles.FP_QUANTUM -> Spec(LoxyFxShaders.FP_QUANTUM, 0f, VIOLET, k = 140f, z = 0.9f)
+@@ -162,7 +174,8 @@ constructor(
+                 else -> Spec(LoxyFxShaders.FP_PRESSURE, 3f, accent, k = 380f, z = 0.62f) // pressure
+             }
+         val script: (FxRun) -> Boolean =
+-            when (variant) {
++            when (shown) {
++                LoxyBioStyles.FP_REAR -> withDrift(FxRun.BURST)
+                 LoxyBioStyles.FP_RING -> FxRun.chained(0.97f)
+                 LoxyBioStyles.FP_DOTSCAN -> FxRun.chained(0.96f)
+                 LoxyBioStyles.FP_GLASS -> FxRun.chained(0.9f)
+@@ -170,9 +183,10 @@ constructor(
+                 else -> withDrift(FxRun.BURST)
+             }
+         val run =
+-            build(LoxyFxOverlay.KEY_FINGERPRINT, variant, spec, ox, oy, size, w, h, accent, script)
++            build(LoxyFxOverlay.KEY_FINGERPRINT, shown, spec, ox, oy, size, w, h, accent, script)
+                 ?: return
+-        when (variant) {
++        when (shown) {
++            LoxyBioStyles.FP_REAR -> run.aux.apply { stiffness = 25f; damping = 1f }
+             LoxyBioStyles.FP_PULSE -> run.aux.apply { stiffness = 120f; damping = 1f }
+             LoxyBioStyles.FP_RING -> run.aux.apply { stiffness = 160f; damping = 0.95f }
+             LoxyBioStyles.FP_GLASS -> run.aux.apply { stiffness = 220f; damping = 1f }
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt
+index fd76341e1..2bbf18f9d 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/fx/LoxyFxShaders.kt
+@@ -297,6 +297,27 @@ object LoxyFxShaders {
+             }
+             """
+ 
++    /**
++     * rear: a rear sensor's light shines through the phone. A soft bloom with fingerprint ridges
++     * grows from where the sensor sits on the back and fades out over the whole screen.
++     */
++    const val FP_REAR =
++        PRELUDE +
++            """
++            half4 main(float2 p) {
++              float r = length(p - uOrigin);
++              float k = clamp(uP, 0.0, 1.0);
++              float span = length(uRes);
++              float bloomR = mix(uSize * 1.5, span * 0.9, k);
++              float bloom = exp(-r * r / (bloomR * bloomR)) * (1.0 - k) * 0.55;
++              float ridges = 0.5 + 0.5 * sin(r / (3.2 * uDp) - uAux * 6.0);
++              float print = exp(-r * r / (uSize * uSize * 4.0)) * ridges * (1.0 - k) * 0.6;
++              float ring = band(r, mix(uSize, span * 0.75, k), (6.0 + 30.0 * k) * uDp) * (1.0 - k);
++              float3 e = uC1.rgb * (bloom + ring * 0.7) + mix(float3(1.0), uC1.rgb, 0.5) * print;
++              return glow(e * uFade);
++            }
++            """
++
+     /** pulse: a double heartbeat of rings from the sensor. */
+     const val FP_PULSE =
+         PRELUDE +
+diff --git a/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java b/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java
+index bda0dab61..f4240d060 100644
+--- a/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java
++++ b/packages/SystemUI/src/com/android/systemui/theme/ThemeOverlayController.java
+@@ -769,39 +769,30 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
+      * accent colour still reads through. Only surface/background roles change.
+      */
+     private static int loxyExtraDark(String name, int original) {
+-        final int target;
++        // Loxy (user decision 23 Oct): dark mode is true black. The window, cards, buttons and
++        // every surface container are black; only the variant surface (chips, switch tracks)
++        // keeps a faint lift so those controls stay visible.
+         switch (name) {
+             case "background":
+             case "surface":
+             case "surface_dim":
++            case "surface_bright":
+             case "surface_container_lowest":
+-                target = 0xFF000000;
+-                break;
+             case "surface_container_low":
+-                target = 0xFF0E0E10;
+-                break;
+             case "surface_container":
+-                target = 0xFF151517;
+-                break;
+             case "surface_container_high":
+-                target = 0xFF1C1C1E;
+-                break;
+             case "surface_container_highest":
+-            case "surface_bright":
+-                target = 0xFF2C2C2E;
+-                break;
+-            case "surface_variant":
+-                target = 0xFF232326;
+-                break;
++                return 0xFF000000;
++            case "surface_variant": {
++                final float tint = 0.08f;
++                int r = Math.round(0x16 * (1 - tint) + Color.red(original) * tint);
++                int g = Math.round(0x16 * (1 - tint) + Color.green(original) * tint);
++                int b = Math.round(0x18 * (1 - tint) + Color.blue(original) * tint);
++                return Color.argb(255, r, g, b);
++            }
+             default:
+                 return original;
+         }
+-        if (target == 0xFF000000) return target;
+-        final float tint = 0.08f;
+-        int r = Math.round(Color.red(target) * (1 - tint) + Color.red(original) * tint);
+-        int g = Math.round(Color.green(target) * (1 - tint) + Color.green(original) * tint);
+-        int b = Math.round(Color.blue(target) * (1 - tint) + Color.blue(original) * tint);
+-        return Color.argb(255, r, g, b);
+     }
+ 
+     /**
+@@ -963,7 +954,10 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
+                 Arrays.asList(ThemeStyle.EXPRESSIVE,
+                         ThemeStyle.SPRITZ, ThemeStyle.TONAL_SPOT, ThemeStyle.FRUIT_SALAD,
+                         ThemeStyle.RAINBOW, ThemeStyle.VIBRANT,
+-                        ThemeStyle.MONOCHROMATIC));
++                        ThemeStyle.MONOCHROMATIC,
++                        // Loxy: CONTENT keeps the chosen accent as the primary colour and
++                        // derives the secondary from the same hue (default: blue accent).
++                        ThemeStyle.CONTENT));
+ 
+         @ThemeStyle.Type int style = mThemeStyle;
+         final String overlayPackageJson = mSecureSettings.getStringForUser(
+diff --git a/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java b/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java
+index 95f086694..9a7c3e80e 100644
+--- a/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java
++++ b/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java
+@@ -199,11 +199,13 @@ public class ImageWallpaper extends WallpaperService {
+             getDisplayContext().getSystemService(DisplayManager.class)
+                     .registerDisplayListener(this, null);
+             getDisplaySizeAndUpdateColorExtractor();
++            loxyRegisterObserver();
+             Trace.endSection();
+         }
+ 
+         @Override
+         public void onDestroy() {
++            loxyStop(true);
+             Context context = getDisplayContext();
+             if (context != null) {
+                 DisplayManager displayManager = context.getSystemService(DisplayManager.class);
+@@ -217,6 +219,158 @@ public class ImageWallpaper extends WallpaperService {
+             return true;
+         }
+ 
++        // ------------------------------------------------------------------ Loxy weather
++        // Rain / snow / fog over the still wallpaper, home and lock screen (Settings > Loxy UI >
++        // Wallpaper > Weather, loxy_wall_effect). While an effect is on, a screen-sized copy of
++        // the picture is kept and redrawn with the particles on every frame the wallpaper is
++        // visible; with no effect the wallpaper stays a single still frame as in AOSP.
++        private com.loxy.common.LoxyWeatherLayer mLoxyWeather;
++        private Bitmap mLoxyFrame;
++        private boolean mLoxyVisible;
++        private boolean mLoxyLoading;
++        private long mLoxyLastFrame;
++        private android.database.ContentObserver mLoxyObserver;
++        private final android.os.Handler mLoxyMain =
++                new android.os.Handler(Looper.getMainLooper());
++        private final android.view.Choreographer.FrameCallback mLoxyTick = this::loxyDoFrame;
++
++        private String loxyEffect() {
++            Context c = getDisplayContext();
++            if (c == null) return com.loxy.common.LoxyWeatherLayer.NONE;
++            if (android.provider.Settings.Secure.getIntForUser(c.getContentResolver(),
++                    "loxy_quality_tier", 0, mUserTracker.getUserId()) >= 3) {
++                return com.loxy.common.LoxyWeatherLayer.NONE; // weak GPU: no animation
++            }
++            String e = android.provider.Settings.Secure.getStringForUser(c.getContentResolver(),
++                    com.loxy.common.LoxyWeatherLayer.KEY, mUserTracker.getUserId());
++            return e == null ? com.loxy.common.LoxyWeatherLayer.NONE : e;
++        }
++
++        private void loxyRegisterObserver() {
++            Context c = getDisplayContext();
++            if (c == null) return;
++            mLoxyObserver = new android.database.ContentObserver(mLoxyMain) {
++                @Override
++                public void onChange(boolean selfChange) {
++                    if (com.loxy.common.LoxyWeatherLayer.isActive(loxyEffect())) {
++                        loxyUpdateLoop();
++                    } else {
++                        loxyStop(false);
++                    }
++                }
++            };
++            c.getContentResolver().registerContentObserver(
++                    android.provider.Settings.Secure.getUriFor(
++                            com.loxy.common.LoxyWeatherLayer.KEY), false, mLoxyObserver);
++        }
++
++        /** Called with mSurfaceLock held, right after the picture was drawn. */
++        private void loxyCaptureFrame(Bitmap bitmap, Rect dest) {
++            mLoxyLoading = false;
++            if (!com.loxy.common.LoxyWeatherLayer.isActive(loxyEffect())) return;
++            if (bitmap == null || bitmap.isRecycled() || dest.isEmpty()) return;
++            try {
++                Context c = getDisplayContext();
++                int dw = c.getResources().getDisplayMetrics().widthPixels;
++                float k = Math.min(1f, dw * 1.25f / dest.width());
++                int w = Math.max(1, Math.round(dest.width() * k));
++                int h = Math.max(1, Math.round(dest.height() * k));
++                Bitmap copy = Bitmap.createScaledBitmap(bitmap, w, h, true);
++                if (copy == bitmap) copy = bitmap.copy(Bitmap.Config.ARGB_8888, false);
++                if (mLoxyFrame != null) mLoxyFrame.recycle();
++                mLoxyFrame = copy;
++                float density = c.getResources().getDisplayMetrics().density
++                        * dest.width() / (float) Math.max(1, dw);
++                mLoxyWeather = new com.loxy.common.LoxyWeatherLayer(density);
++                mLoxyWeather.setSize(dest.width(), dest.height());
++                mLoxyWeather.setPicture(copy, dest);
++            } catch (RuntimeException | OutOfMemoryError e) {
++                Log.w(TAG, "Loxy weather: no frame copy", e);
++                mLoxyFrame = null;
++            }
++            mLoxyMain.post(this::loxyUpdateLoop);
++        }
++
++        private void loxyUpdateLoop() {
++            String effect = loxyEffect();
++            if (!mLoxyVisible || !com.loxy.common.LoxyWeatherLayer.isActive(effect)) {
++                android.view.Choreographer.getInstance().removeFrameCallback(mLoxyTick);
++                return;
++            }
++            if (mLoxyFrame == null || mLoxyWeather == null) {
++                if (mLoxyLoading) return;
++                mLoxyLoading = true;
++                // The picture was unloaded after the first draw: load and draw it again, the
++                // copy is taken in drawFrameOnCanvas.
++                mLongExecutor.execute(() -> {
++                    synchronized (mLock) {
++                        mDrawn = false;
++                        drawFrameInternal();
++                    }
++                });
++                return;
++            }
++            mLoxyWeather.setEffect(effect);
++            mLoxyLastFrame = 0;
++            android.view.Choreographer.getInstance().removeFrameCallback(mLoxyTick);
++            android.view.Choreographer.getInstance().postFrameCallback(mLoxyTick);
++        }
++
++        private void loxyDoFrame(long now) {
++            if (!mLoxyVisible || mLoxyFrame == null || mLoxyWeather == null) return;
++            float dt = mLoxyLastFrame == 0 ? 1f / 60f
++                    : Math.min(1f / 30f, (now - mLoxyLastFrame) / 1e9f);
++            mLoxyLastFrame = now;
++            synchronized (mSurfaceLock) {
++                if (mSurfaceHolder == null) return;
++                Surface surface = mSurfaceHolder.getSurface();
++                Canvas canvas = null;
++                try {
++                    canvas = surface.lockHardwareCanvas();
++                    Rect dest = mSurfaceHolder.getSurfaceFrame();
++                    canvas.drawBitmap(mLoxyFrame, null, dest, null);
++                    mLoxyWeather.setSize(dest.width(), dest.height());
++                    mLoxyWeather.draw(canvas, dt);
++                } catch (RuntimeException e) {
++                    Log.w(TAG, "Loxy weather frame failed", e);
++                    return;
++                } finally {
++                    if (canvas != null) surface.unlockCanvasAndPost(canvas);
++                }
++            }
++            android.view.Choreographer.getInstance().postFrameCallback(mLoxyTick);
++        }
++
++        /** Stops the weather; {@code destroying} = the engine goes away, else redraw still. */
++        private void loxyStop(boolean destroying) {
++            android.view.Choreographer.getInstance().removeFrameCallback(mLoxyTick);
++            if (destroying && mLoxyObserver != null) {
++                Context c = getDisplayContext();
++                if (c != null) c.getContentResolver().unregisterContentObserver(mLoxyObserver);
++                mLoxyObserver = null;
++            }
++            boolean hadFrame = mLoxyFrame != null;
++            if (mLoxyFrame != null) {
++                mLoxyFrame.recycle();
++                mLoxyFrame = null;
++            }
++            mLoxyWeather = null;
++            if (hadFrame && !destroying) {
++                mLongExecutor.execute(() -> {
++                    synchronized (mLock) {
++                        mDrawn = false;
++                        drawFrameInternal();
++                    }
++                });
++            }
++        }
++
++        @Override
++        public void onVisibilityChanged(boolean visible) {
++            mLoxyVisible = visible;
++            loxyUpdateLoop();
++        }
++
+         @Override
+         public boolean shouldWaitForEngineShown() {
+             return true;
+@@ -303,6 +457,7 @@ public class ImageWallpaper extends WallpaperService {
+                 } finally {
+                     surface.unlockCanvasAndPost(canvas);
+                 }
++                loxyCaptureFrame(bitmap, dest);
+             }
+             Trace.endSection();
+         }
+-- 
+2.43.0
+

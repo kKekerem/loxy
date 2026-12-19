@@ -1,0 +1,42 @@
+From 390b1ceb923f1a554d651ffd8d0e9051e7a87a23 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 18:53:40 +0300
+Subject: [PATCH] Loxy UI wallpapers: parallax wallpaper entry
+
+Opens the parallax picture choice of Loxy Duvar Kagitlari; a pick opens
+the live preview with the real effect.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I9738b5f2d45474778fcc9842cfb3ee0da0ee055f
+---
+ .../settings/loxy/LoxyWallpaperFragment.java       | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/src/com/android/settings/loxy/LoxyWallpaperFragment.java b/src/com/android/settings/loxy/LoxyWallpaperFragment.java
+index 042346e..fc661bf 100644
+--- a/src/com/android/settings/loxy/LoxyWallpaperFragment.java
++++ b/src/com/android/settings/loxy/LoxyWallpaperFragment.java
+@@ -177,6 +177,20 @@ public class LoxyWallpaperFragment extends InstrumentedFragment {
+         actionsCard.addView(actionRow(ctx, "Canlı Hava Efektli Duvar Kağıdı",
+                 "Seçili yağmur/kar efektini canlı sahne olarak uygula",
+                 v -> launchLiveService(ctx, "com.loxy.wallpapers.WeatherWallpaperService")));
++        // Parallax: the picture is chosen in Loxy Duvar Kağıtları (ParallaxWallpaperService reads
++        // it from there); picking one opens the live preview with the real effect.
++        actionsCard.addView(actionRow(ctx, "Paralaks Duvar Kağıdı",
++                "Telefonu eğince resim derinlik kazanır; Loxy resimlerinde nesne ayrı kayar",
++                v -> {
++                    try {
++                        startActivity(new Intent().setComponent(new ComponentName(WALL_PKG,
++                                "com.loxy.wallpapers.ParallaxPickActivity"))
++                                .putExtra("preview_after_pick", true));
++                    } catch (RuntimeException e) {
++                        Toast.makeText(ctx, "Loxy Duvar Kağıtları açılamadı",
++                                Toast.LENGTH_SHORT).show();
++                    }
++                }));
+         // The video wallpaper keeps its video in Loxy Duvar Kağıtları (VideoWallpaperService
+         // reads it from there), so the video is chosen in that app.
+         actionsCard.addView(actionRow(ctx, "Video Duvar Kağıdı",
+-- 
+2.43.0
+

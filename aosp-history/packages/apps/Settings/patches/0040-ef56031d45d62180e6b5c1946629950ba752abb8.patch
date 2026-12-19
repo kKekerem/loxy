@@ -1,0 +1,332 @@
+From ef56031d45d62180e6b5c1946629950ba752abb8 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 19:16:30 +0300
+Subject: [PATCH] Settings: flat two-colour icons by default, wallpaper colour
+ roles
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I75c195738737f2ddfe56b0e3cfba5cc058335678
+---
+ res/values/loxy_arrays.xml                    | 16 ++++----
+ res/values/loxy_goodlock_strings.xml          |  2 +
+ res/values/loxy_strings.xml                   | 12 +++---
+ res/xml/loxy_page_icons.xml                   |  4 +-
+ res/xml/loxy_ui_main.xml                      |  7 ++++
+ .../loxy/LoxyColorRolePreference.java         | 37 ++++++++++++++++--
+ .../settings/loxy/LoxyIconRenderer.java       | 38 ++++++++++++-------
+ .../settings/loxy/LoxyPageFragment.java       |  2 +-
+ 8 files changed, 86 insertions(+), 32 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index fbc40f6..058a4ba 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -740,24 +740,24 @@
+         <item>performance</item>
+     </string-array>
+     <string-array name="loxy_icon_mode_entries" translatable="false">
+-        <item>Varsayılan</item>
++        <item>İki renk</item>
++        <item>Üç renk</item>
++        <item>Tek renk</item>
+         <item>Pixel</item>
++        <item>Uygulamanın kendi rengi</item>
+         <item>Koyu</item>
+         <item>Açık cam</item>
+         <item>Koyu cam</item>
+-        <item>Renkli ton</item>
+-        <item>Çift ton</item>
+-        <item>Üç ton</item>
+     </string-array>
+     <string-array name="loxy_icon_mode_values" translatable="false">
+-        <item>default</item>
++        <item>duo</item>
++        <item>trio</item>
++        <item>tinted</item>
+         <item>pixel</item>
++        <item>default</item>
+         <item>dark</item>
+         <item>clear_light</item>
+         <item>clear_dark</item>
+-        <item>tinted</item>
+-        <item>duo</item>
+-        <item>trio</item>
+     </string-array>
+     <string-array name="loxy_icon_specular_entries" translatable="false">
+         <item>Otomatik</item>
+diff --git a/res/values/loxy_goodlock_strings.xml b/res/values/loxy_goodlock_strings.xml
+index 54a94a9..0aafa38 100644
+--- a/res/values/loxy_goodlock_strings.xml
++++ b/res/values/loxy_goodlock_strings.xml
+@@ -13,6 +13,8 @@
+     <!-- Icon colour roles -->
+     <string name="loxy_gl_color_auto">Otomatik</string>
+     <string name="loxy_gl_color_hex_hint">Özel renk (#RRGGBB)</string>
++    <string name="loxy_gl_color_wallpaper">Duvar kağıdından</string>
++    <string name="loxy_gl_color_wallpaper_n">Duvar kağıdı rengi %1$d</string>
+     <string name="loxy_gl_color_hex_error">Örnek: #38BDF8</string>
+     <string-array name="loxy_gl_palette_names" translatable="false">
+         <item>Vurgu 1</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index 5a14ef7..d90f33b 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -75,6 +75,8 @@
+     <string name="lxs_lx_c_look_s">Tema, renk, bileşenler, yazı, ölçek, malzemeler</string>
+     <string name="lxs_lx_c_screens_t">Ekranlar</string>
+     <string name="lxs_lx_c_screens_s">Kilit ekranı, AOD, ana ekran, ikonlar, duvar kağıdı</string>
++    <string name="lxs_lx_c_security_t">Güvenlik</string>
++    <string name="lxs_lx_c_security_s">Ekran kilidi, parmak izi, yüz tanıma, kilit açma animasyonları</string>
+     <string name="lxs_lx_c_panels_t">Bildirimler ve paneller</string>
+     <string name="lxs_lx_c_panels_s">Bildirim, hızlı ayarlar, durum çubuğu, kapsül</string>
+     <string name="lxs_lx_c_motion_t">Hareket</string>
+@@ -239,18 +241,18 @@
+     <string name="lxs_loxy_icon_mode_t">Simge görünümü</string>
+     <string name="lxs_cat_mode">Görünüm modu</string>
+     <string name="lxs_loxy_icon_color_bg_t">Zemin</string>
+-    <string name="lxs_loxy_icon_color_bg_s">Simgenin arka plan rengi</string>
++    <string name="lxs_loxy_icon_color_bg_s">Özel renk ya da duvar kağıdından</string>
+     <string name="lxs_loxy_icon_color_glyph_t">Glif</string>
+     <string name="lxs_loxy_icon_color_glyph_s">Simgedeki çizimin rengi</string>
+-    <string name="lxs_loxy_icon_color_detail_t">Ayrıntı ve kenar</string>
+-    <string name="lxs_loxy_icon_color_detail_s">Üç tonda ayrıntı ve kenar rengi</string>
+-    <string name="lxs_cat_roles">Renk rolleri (Pixel, renkli, çift ve üç ton)</string>
++    <string name="lxs_loxy_icon_color_detail_t">Kenar</string>
++    <string name="lxs_loxy_icon_color_detail_s">Üç renkte kenar rengi</string>
++    <string name="lxs_cat_roles">Renkler (iki renk, üç renk, tek renk, Pixel)</string>
+     <string name="lxs_loxy_v_shape_t">İkon şekli</string>
+     <string name="lxs_loxy_icon_anim_t">Hareketli simgeler</string>
+     <string name="lxs_loxy_icon_anim_s">Canlı saat ve takvim; dokununca yaylı zıplama</string>
+     <string name="lxs_cat_shape">Şekil ve hareket</string>
+     <string name="lxs_loxy_icon_glass_t">Cam kaplama</string>
+-    <string name="lxs_loxy_icon_glass_s">Varsayılan modda simgelerin üstünde ince cam</string>
++    <string name="lxs_loxy_icon_glass_s">Uygulamanın kendi rengi modunda simgelerin üstünde ince cam</string>
+     <string name="lxs_loxy_icon_specular_t">Parlama yeri</string>
+     <string name="lxs_loxy_icon_hl_top_t">Üst kenar ışığı</string>
+     <string name="lxs_loxy_icon_hl_bottom_t">Alt kenar ışığı</string>
+diff --git a/res/xml/loxy_page_icons.xml b/res/xml/loxy_page_icons.xml
+index b3fffe7..bd55050 100644
+--- a/res/xml/loxy_page_icons.xml
++++ b/res/xml/loxy_page_icons.xml
+@@ -17,7 +17,7 @@
+             android:title="@string/lxs_loxy_icon_mode_t"
+             android:entries="@array/loxy_icon_mode_entries"
+             android:entryValues="@array/loxy_icon_mode_values"
+-            android:defaultValue="default"
++            android:defaultValue="duo"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+@@ -62,7 +62,7 @@
+             android:key="loxy_icon_glass"
+             android:title="@string/lxs_loxy_icon_glass_t"
+             android:summary="@string/lxs_loxy_icon_glass_s"
+-            android:defaultValue="true" />
++            android:defaultValue="false" />
+         <ListPreference
+             android:key="loxy_icon_specular"
+             android:title="@string/lxs_loxy_icon_specular_t"
+diff --git a/res/xml/loxy_ui_main.xml b/res/xml/loxy_ui_main.xml
+index 4f9c0af..590b18a 100644
+--- a/res/xml/loxy_ui_main.xml
++++ b/res/xml/loxy_ui_main.xml
+@@ -30,6 +30,13 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_cat_screens" />
+         </Preference>
++        <Preference
++            android:key="lx_c_security"
++            android:title="@string/lxs_lx_c_security_t"
++            android:summary="@string/lxs_lx_c_security_s"
++            android:persistent="false"
++            android:icon="@drawable/ic_homepage_security"
++            android:fragment="com.android.settings.loxy.LoxySecurityFragment" />
+         <Preference
+             android:key="lx_c_panels"
+             android:title="@string/lxs_lx_c_panels_t"
+diff --git a/src/com/android/settings/loxy/LoxyColorRolePreference.java b/src/com/android/settings/loxy/LoxyColorRolePreference.java
+index 0b69c38..b624ae8 100644
+--- a/src/com/android/settings/loxy/LoxyColorRolePreference.java
++++ b/src/com/android/settings/loxy/LoxyColorRolePreference.java
+@@ -31,6 +31,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+ import com.google.android.material.textfield.TextInputEditText;
+ import com.google.android.material.textfield.TextInputLayout;
+ import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxyIconColors;
++import com.loxy.common.LoxyKeys;
+ 
+ import java.util.ArrayList;
+ import java.util.List;
+@@ -38,8 +40,9 @@ import java.util.Locale;
+ 
+ /**
+  * Colour role picker for the duo / trio icon modes (loxy_icon_color_bg / _glyph / _detail).
+- * The value is a Monet role ("accent1_600": palette accent1/2/3 or neutral1/2, tone 10..900) or
+- * a free "#RRGGBB"; empty means the renderer's own default. The dialog is built from Material 3
++ * The value is a Monet role ("accent1_600": palette accent1/2/3 or neutral1/2, tone 10..900), a
++ * wallpaper colour ("wallpaper1".."wallpaper3", LoxyIconColors) or a free "#RRGGBB"; empty means
++ * the renderer's own default. The dialog is built from Material 3
+  * components only: Chips (one per tone, filled with the real system colour), a TextInputLayout
+  * for HEX, MaterialAlertDialogBuilder.
+  */
+@@ -68,6 +71,10 @@ public class LoxyColorRolePreference extends Preference {
+     static String describe(Context ctx, String value) {
+         if (TextUtils.isEmpty(value)) return ctx.getString(R.string.loxy_gl_color_auto);
+         if (value.startsWith("#")) return value.toUpperCase(Locale.ROOT);
++        if (LoxyIconColors.isWallpaperRole(value)) {
++            return ctx.getString(R.string.loxy_gl_color_wallpaper_n,
++                    value.charAt(value.length() - 1) - '0');
++        }
+         int us = value.indexOf('_');
+         if (us < 0) return value;
+         String pal = value.substring(0, us), tone = value.substring(us + 1);
+@@ -82,8 +89,16 @@ public class LoxyColorRolePreference extends Preference {
+         return palette;
+     }
+ 
++    /** The colour {@code value} paints with this key (wallpaper roles: plate tone for bg). */
++    private int colorOf(Context ctx, String value) {
++        if (LoxyIconColors.isWallpaperRole(value)) {
++            return LoxyIconColors.wallpaper(ctx, value, LoxyKeys.ICON_COLOR_BG.equals(getKey()));
++        }
++        return LoxyIconRenderer.parseRole(ctx, value);
++    }
++
+     private void updateLook() {
+-        int color = LoxyIconRenderer.parseRole(getContext(), mValue);
++        int color = colorOf(getContext(), mValue);
+         GradientDrawable dot = new GradientDrawable();
+         dot.setShape(GradientDrawable.OVAL);
+         int px = LoxyDesign.dpi(getContext(), 24);
+@@ -125,6 +140,22 @@ public class LoxyColorRolePreference extends Preference {
+         chips.add(auto);
+         body.addView(autoGroup);
+ 
++        // The wallpaper's own colours (not the system palette, which follows the accent).
++        TextView wpTitle = new TextView(m3);
++        wpTitle.setText(m3.getString(R.string.loxy_gl_color_wallpaper));
++        wpTitle.setTextAppearance(com.google.android.material.R.style
++                .TextAppearance_Material3_LabelLarge);
++        wpTitle.setPadding(0, LoxyDesign.dpi(m3, 12), 0, LoxyDesign.dpi(m3, 4));
++        body.addView(wpTitle);
++        ChipGroup wpGroup = new ChipGroup(m3);
++        for (String role : new String[] {LoxyIconColors.WALLPAPER_1, LoxyIconColors.WALLPAPER_2,
++                LoxyIconColors.WALLPAPER_3}) {
++            Chip c = chip(m3, describe(m3, role), colorOf(m3, role), role);
++            wpGroup.addView(c);
++            chips.add(c);
++        }
++        body.addView(wpGroup);
++
+         for (String pal : PALETTES) {
+             TextView title = new TextView(m3);
+             title.setText(paletteName(m3, pal));
+diff --git a/src/com/android/settings/loxy/LoxyIconRenderer.java b/src/com/android/settings/loxy/LoxyIconRenderer.java
+index c1e3aae..bbbd26f 100644
+--- a/src/com/android/settings/loxy/LoxyIconRenderer.java
++++ b/src/com/android/settings/loxy/LoxyIconRenderer.java
+@@ -24,6 +24,7 @@ import android.provider.Settings;
+ import android.text.TextUtils;
+ 
+ import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxyIconColors;
+ import com.loxy.common.LoxyKeys;
+ import com.loxy.common.LoxySquircle;
+ 
+@@ -77,11 +78,11 @@ final class LoxyIconRenderer {
+         if (staged == null) staged = Collections.emptyMap();
+         ContentResolver cr = ctx.getContentResolver();
+         Params p = new Params();
+-        p.mode = str(cr, staged, LoxyKeys.ICON_MODE, "default");
++        p.mode = str(cr, staged, LoxyKeys.ICON_MODE, "duo");
+         p.bg = str(cr, staged, LoxyKeys.ICON_COLOR_BG, "");
+         p.glyph = str(cr, staged, LoxyKeys.ICON_COLOR_GLYPH, "");
+         p.detail = str(cr, staged, LoxyKeys.ICON_COLOR_DETAIL, "");
+-        p.glass = num(cr, staged, LoxyKeys.ICON_GLASS, 1) != 0;
++        p.glass = num(cr, staged, LoxyKeys.ICON_GLASS, 0) != 0;
+         p.specular = str(cr, staged, LoxyKeys.ICON_SPECULAR, "auto");
+         p.hlTop = num(cr, staged, LoxyKeys.ICON_HL_TOP, 60);
+         p.hlBottom = num(cr, staged, LoxyKeys.ICON_HL_BOTTOM, 35);
+@@ -153,7 +154,7 @@ final class LoxyIconRenderer {
+                 break;
+             case "duo":
+             case "trio":
+-                plate = resolve(p.bg, p.dark ? "accent1_800" : "accent1_100");
++                plate = iconColor(p.bg, LoxyIconColors.DEFAULT_BG, true);
+                 fill(c, r, plate);
+                 break;
+             case "pixel":
+@@ -178,7 +179,9 @@ final class LoxyIconRenderer {
+         float lift = p.depth / 100f;
+         fg.inset(-size * 0.03f * lift, -size * 0.03f * lift);
+         fg.offset(lx * size * 0.015f * lift + px, ly * size * 0.015f * lift + py);
+-        boolean flat = "pixel".equals(p.mode);
++        // The colour modes are flat (LoxyGlassShader.Params.flat): no layer shadow, no coat.
++        boolean flat = "pixel".equals(p.mode) || "tinted".equals(p.mode) || "duo".equals(p.mode)
++                || "trio".equals(p.mode);
+         if (!flat && !"none".equals(p.shadow) && p.shadowAmt > 0) {
+             float off = size * (0.02f + 0.06f * lift);
+             RectF sh = new RectF(fg);
+@@ -203,21 +206,16 @@ final class LoxyIconRenderer {
+                         : role("accent1_600", 0xFF3E5F90));
+                 break;
+             case "duo":
+-                tintGlyph(c, icon, fg, resolve(p.glyph, p.dark ? "accent1_100" : "accent1_700"));
++                tintGlyph(c, icon, fg, iconColor(p.glyph, LoxyIconColors.DEFAULT_GLYPH, false));
+                 break;
+             case "pixel":
+                 tintGlyph(c, icon, fg, p.glyph == null || p.glyph.isEmpty() ? Color.WHITE
+                         : resolve(p.glyph, "accent1_100"));
+                 break;
+             case "trio": {
+-                int detail = resolve(p.detail, p.dark ? "accent3_300" : "accent3_500");
+-                // Detail: a soft inner disc behind the glyph + the rim ring.
+-                mPaint.setShader(new RadialGradient(r.centerX(), r.centerY(), size * 0.42f,
+-                        LoxyDesign.withAlpha(detail, 0.55f), LoxyDesign.withAlpha(detail, 0f),
+-                        Shader.TileMode.CLAMP));
+-                c.drawRect(r, mPaint);
+-                mPaint.setShader(null);
+-                tintGlyph(c, icon, fg, resolve(p.glyph, p.dark ? "accent1_100" : "accent1_700"));
++                int detail = iconColor(p.detail, LoxyIconColors.DEFAULT_DETAIL, false);
++                // Detail: the ring along the inside of the edge (as the launcher draws it).
++                tintGlyph(c, icon, fg, iconColor(p.glyph, LoxyIconColors.DEFAULT_GLYPH, false));
+                 mStroke.setShader(null);
+                 mStroke.setMaskFilter(null);
+                 mStroke.setStrokeWidth(size * 0.07f);
+@@ -400,6 +398,20 @@ final class LoxyIconRenderer {
+     }
+ 
+     // ------------------------------------------------------------------ colours
++    /**
++     * A duo / trio colour as the launcher resolves it (LoxyIconStyle): "#RRGGBB", a Monet role
++     * or a wallpaper role; empty = {@code def}. {@code plate}: wallpaper roles take the plate tone.
++     */
++    int iconColor(String value, String def, boolean plate) {
++        String v = TextUtils.isEmpty(value) ? def : value.trim();
++        if (LoxyIconColors.isWallpaperRole(v)) return LoxyIconColors.wallpaper(mContext, v, plate);
++        int c = parseRole(mContext, v);
++        if (c != 0) return c;
++        return LoxyIconColors.isWallpaperRole(def)
++                ? LoxyIconColors.wallpaper(mContext, def, plate)
++                : role(def, LoxyDesign.ACCENT_DEFAULT);
++    }
++
+     /** "accent1_600" style Monet role or "#RRGGBB"; empty = {@code defRole}. */
+     int resolve(String value, String defRole) {
+         int v = parseRole(mContext, value);
+diff --git a/src/com/android/settings/loxy/LoxyPageFragment.java b/src/com/android/settings/loxy/LoxyPageFragment.java
+index b7711de..0c59881 100644
+--- a/src/com/android/settings/loxy/LoxyPageFragment.java
++++ b/src/com/android/settings/loxy/LoxyPageFragment.java
+@@ -165,7 +165,7 @@ public class LoxyPageFragment extends SettingsPreferenceFragment
+     private void updateRelevance() {
+         if (mStore == null) return;
+         // Icon colour roles: Pixel, tinted, duo and trio paint with them; detail is trio only.
+-        String mode = mStore.getString(LoxyKeys.ICON_MODE, "default");
++        String mode = mStore.getString(LoxyKeys.ICON_MODE, "duo");
+         boolean roles = "pixel".equals(mode) || "tinted".equals(mode) || "duo".equals(mode)
+                 || "trio".equals(mode);
+         enable(LoxyKeys.ICON_COLOR_BG, roles);
+-- 
+2.43.0
+

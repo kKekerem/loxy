@@ -1,0 +1,993 @@
+From f35d95361ce620fda8acfad5498ef29df6260c43 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 28 Oct 2026 02:30:11 +0300
+Subject: [PATCH] Loxy UI editors: real lock screen or plain editor, no drawn
+ phones
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- LoxyLockPreviewView: the SystemUI remote lock screen preview as a reusable
+  view (the lock page header and the shortcuts editor use it).
+- Alt kısayollar: the real lock screen with SystemUI's own corner shortcuts
+  instead of a drawn phone with an imitation clock.
+- Kilit ekranı widget'ları: the 5 x 5 grid editor on a palette card (black in
+  extra dark); no drawn phone, gradient "wallpaper" or imitation clock.
+- Durum çubuğu simgeleri: the drawn status bar (every icon, present or not) is
+  gone; the real status bar on top of the screen changes with each switch.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Iae706906c7e3b89dd3e73375f30b1dee4ed0def4
+---
+ .../loxy/LoxyLockPreviewPreference.java       | 317 +---------------
+ .../settings/loxy/LoxyLockPreviewView.java    | 340 ++++++++++++++++++
+ .../loxy/LoxyLockShortcutsFragment.java       |  61 +---
+ .../loxy/LoxyLockWidgetsFragment.java         |  73 ++--
+ .../loxy/LoxyStatusIconsFragment.java         |  11 +-
+ 5 files changed, 401 insertions(+), 401 deletions(-)
+ create mode 100644 src/com/android/settings/loxy/LoxyLockPreviewView.java
+
+diff --git a/src/com/android/settings/loxy/LoxyLockPreviewPreference.java b/src/com/android/settings/loxy/LoxyLockPreviewPreference.java
+index 62ce901..11fadef 100644
+--- a/src/com/android/settings/loxy/LoxyLockPreviewPreference.java
++++ b/src/com/android/settings/loxy/LoxyLockPreviewPreference.java
+@@ -4,91 +4,23 @@
+  */
+ package com.android.settings.loxy;
+ 
+-import android.app.WallpaperInfo;
+-import android.app.WallpaperManager;
+ import android.content.Context;
+-import android.database.ContentObserver;
+-import android.graphics.Bitmap;
+-import android.graphics.Canvas;
+-import android.graphics.Color;
+-import android.graphics.Paint;
+-import android.graphics.Path;
+-import android.graphics.Rect;
+-import android.graphics.RectF;
+-import android.graphics.drawable.BitmapDrawable;
+-import android.graphics.drawable.Drawable;
+-import android.net.Uri;
+-import android.os.Bundle;
+-import android.os.Handler;
+-import android.os.Looper;
+-import android.os.Message;
+-import android.os.RemoteException;
+-import android.provider.Settings;
+ import android.util.AttributeSet;
+-import android.util.Log;
+-import android.view.Display;
+-import android.view.Gravity;
+-import android.view.SurfaceControlViewHost;
+-import android.view.SurfaceHolder;
+-import android.view.SurfaceView;
+-import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.FrameLayout;
+-import android.widget.TextView;
+ 
+ import androidx.preference.Preference;
+ import androidx.preference.PreferenceViewHolder;
+ 
+ import com.android.settings.R;
+ import com.loxy.common.LoxyDesign;
+-import com.loxy.common.LoxySquircle;
+-
+-import java.util.concurrent.ExecutorService;
+-import java.util.concurrent.Executors;
+ 
+ /**
+- * The REAL lock screen as the preview of "Kilit ekranı ve saat": SystemUI renders its own
+- * lock screen (the Loxy clock plugin with every editor value, the lock icon and the lock screen
+- * shortcuts) into this preference through the same remote preview the wallpaper picker uses
+- * (content://com.android.systemui.customization, KeyguardRemotePreviewManager). The current lock
+- * wallpaper (with the dark theme dim LoxyServices applies) is drawn under it. Nothing is
+- * imitated: what changes here is what the lock screen shows.
++ * Header of "Kilit ekranı ve saat": the REAL lock screen ({@link LoxyLockPreviewView}, rendered
++ * by SystemUI) instead of a drawn phone. What changes here is what the lock screen shows.
+  */
+ public class LoxyLockPreviewPreference extends Preference {
+-    private static final String TAG = "LoxyLockPreview";
+-
+-    private static final Uri PROVIDER = Uri.parse("content://com.android.systemui.customization");
+-    // KeyguardPreviewConstants (SystemUI customization library).
+-    private static final String KEY_HOST_TOKEN = "host_token";
+-    private static final String KEY_VIEW_WIDTH = "width";
+-    private static final String KEY_VIEW_HEIGHT = "height";
+-    private static final String KEY_DISPLAY_ID = "display_id";
+-    private static final String KEY_SURFACE_PACKAGE = "surface_package";
+-    private static final String KEY_CALLBACK = "callback";
+-    /** Any message id SystemUI does not handle ends the preview (PreviewLifecycleObserver). */
+-    private static final int MSG_DESTROY = 0x10C5;
+-    /** Dim LoxyServices applies to the wallpaper in the dark theme (LoxyGlassBackdrop too). */
+-    private static final String KEY_WALL_DIM = "loxy_wall_dim";
+-
+-    private static final ExecutorService sExecutor = Executors.newSingleThreadExecutor();
+-
+-    private final Handler mMain = new Handler(Looper.getMainLooper());
+     private FrameLayout mFrame;
+-    private SurfaceView mSurface;
+-    private TextView mError;
+-    private Message mCallback;
+-    private SurfaceControlViewHost.SurfacePackage mPackage;
+-    private int mRequest;
+-    private boolean mObserving;
+-
+-    private final ContentObserver mWallObserver = new ContentObserver(mMain) {
+-        @Override
+-        public void onChange(boolean selfChange) {
+-            drawWallpaper();
+-        }
+-    };
+-    private final WallpaperManager.OnColorsChangedListener mColors = (colors, which) ->
+-            mMain.post(this::drawWallpaper);
+ 
+     public LoxyLockPreviewPreference(Context context, AttributeSet attrs) {
+         super(context, attrs);
+@@ -105,249 +37,16 @@ public class LoxyLockPreviewPreference extends Preference {
+         FrameLayout frame = (FrameLayout) holder.findViewById(R.id.loxy_lock_preview_frame);
+         if (frame == null || frame == mFrame) return;
+         mFrame = frame;
+-        build(frame);
+-    }
+-
+-    @Override
+-    public void onDetached() {
+-        release();
+-        stopObserving();
+-        super.onDetached();
+-    }
+-
+-    // ------------------------------------------------------------------ views
+-    private void build(FrameLayout frame) {
+         Context ctx = getContext();
+-        frame.removeAllViews();
+-        Rect screen = ctx.getSystemService(android.view.WindowManager.class)
+-                .getMaximumWindowMetrics().getBounds();
+         int h = Math.round(Math.min(LoxyDesign.dp(ctx, 420),
+                 ctx.getResources().getDisplayMetrics().heightPixels * 0.46f));
+-        int w = Math.round(h * screen.width() / (float) Math.max(1, screen.height()));
++        LoxyLockPreviewView preview = new LoxyLockPreviewView(ctx, h);
++        frame.removeAllViews();
+         ViewGroup.LayoutParams lp = frame.getLayoutParams();
+-        lp.width = w;
+-        lp.height = h;
++        lp.width = preview.previewWidth();
++        lp.height = preview.previewHeight();
+         frame.setLayoutParams(lp);
+-
+-        mSurface = new SurfaceView(ctx);
+-        mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
+-            @Override
+-            public void surfaceCreated(SurfaceHolder holder) {
+-                startObserving();
+-                drawWallpaper();
+-                requestPreview();
+-            }
+-
+-            @Override
+-            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+-                drawWallpaper();
+-            }
+-
+-            @Override
+-            public void surfaceDestroyed(SurfaceHolder holder) {
+-                release();
+-            }
+-        });
+-        frame.addView(mSurface, new FrameLayout.LayoutParams(w, h));
+-
+-        // G2 squircle corners: the page background covers everything outside the squircle
+-        // (a SurfaceView itself can only be clipped with circular corners).
+-        frame.addView(new CornerMask(ctx), new FrameLayout.LayoutParams(w, h));
+-
+-        mError = new TextView(ctx);
+-        mError.setText(R.string.loxy_lock_preview_unavailable);
+-        mError.setTextColor(Color.WHITE);
+-        mError.setGravity(Gravity.CENTER);
+-        int pad = LoxyDesign.dpi(ctx, 16);
+-        mError.setPadding(pad, pad, pad, pad);
+-        mError.setVisibility(View.GONE);
+-        frame.addView(mError, new FrameLayout.LayoutParams(w, h));
+-        frame.setContentDescription(ctx.getString(R.string.loxy_lock_preview_desc));
+-    }
+-
+-    /** Fills the page background outside the squircle of the preview. */
+-    private static final class CornerMask extends View {
+-        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+-        private final Path mPath = new Path();
+-
+-        CornerMask(Context ctx) {
+-            super(ctx);
+-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+-        }
+-
+-        @Override
+-        protected void onDraw(Canvas canvas) {
+-            mPaint.setColor(LoxyDesign.bg(getContext()));
+-            mPath.reset();
+-            RectF r = new RectF(0, 0, getWidth(), getHeight());
+-            LoxySquircle.addRect(mPath, r, LoxyDesign.dp(getContext(), 28), LoxySquircle.N_CARD);
+-            mPath.setFillType(Path.FillType.INVERSE_EVEN_ODD);
+-            canvas.drawPath(mPath, mPaint);
+-        }
+-    }
+-
+-    // ------------------------------------------------------------------ wallpaper
+-    private void startObserving() {
+-        if (mObserving) return;
+-        mObserving = true;
+-        getContext().getContentResolver().registerContentObserver(
+-                Settings.Secure.getUriFor(KEY_WALL_DIM), false, mWallObserver);
+-        try {
+-            WallpaperManager.getInstance(getContext()).addOnColorsChangedListener(mColors, mMain);
+-        } catch (RuntimeException e) {
+-            Log.w(TAG, "no wallpaper change events", e);
+-        }
+-    }
+-
+-    private void stopObserving() {
+-        if (!mObserving) return;
+-        mObserving = false;
+-        getContext().getContentResolver().unregisterContentObserver(mWallObserver);
+-        try {
+-            WallpaperManager.getInstance(getContext()).removeOnColorsChangedListener(mColors);
+-        } catch (RuntimeException e) {
+-            // not registered
+-        }
+-    }
+-
+-    /**
+-     * Draws the lock screen wallpaper into the SurfaceView's own buffer; SystemUI's lock screen
+-     * (the child surface) is composed on top of it. A live wallpaper is shown by its own
+-     * thumbnail, the picture its package publishes.
+-     */
+-    private void drawWallpaper() {
+-        SurfaceView sv = mSurface;
+-        if (sv == null || !sv.getHolder().getSurface().isValid()) return;
+-        Context ctx = getContext();
+-        final int w = sv.getWidth();
+-        final int h = sv.getHeight();
+-        if (w <= 0 || h <= 0) return;
+-        sExecutor.execute(() -> {
+-            Drawable d = null;
+-            try {
+-                WallpaperManager wm = WallpaperManager.getInstance(ctx);
+-                int which = wm.getWallpaperId(WallpaperManager.FLAG_LOCK) > 0
+-                        ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM;
+-                WallpaperInfo live = wm.getWallpaperInfo(which);
+-                if (live != null) {
+-                    d = live.loadThumbnail(ctx.getPackageManager());
+-                } else {
+-                    d = wm.getDrawable(which);
+-                }
+-            } catch (RuntimeException e) {
+-                Log.w(TAG, "lock wallpaper unavailable", e);
+-            }
+-            float dim = Settings.Secure.getFloat(ctx.getContentResolver(), KEY_WALL_DIM, 0f);
+-            final Drawable pic = d;
+-            final float dimF = Math.max(0f, Math.min(1f, dim));
+-            mMain.post(() -> paint(sv, pic, dimF, w, h));
+-        });
+-    }
+-
+-    private void paint(SurfaceView sv, Drawable pic, float dim, int w, int h) {
+-        if (sv != mSurface || !sv.getHolder().getSurface().isValid()) return;
+-        Canvas c = null;
+-        try {
+-            c = sv.getHolder().lockHardwareCanvas();
+-            if (c == null) return;
+-            c.drawColor(Color.BLACK);
+-            if (pic != null) {
+-                int iw = Math.max(1, pic.getIntrinsicWidth());
+-                int ih = Math.max(1, pic.getIntrinsicHeight());
+-                if (pic instanceof BitmapDrawable) {
+-                    Bitmap b = ((BitmapDrawable) pic).getBitmap();
+-                    if (b != null) {
+-                        iw = b.getWidth();
+-                        ih = b.getHeight();
+-                    }
+-                }
+-                // Centre crop, as the wallpaper is shown on the lock screen.
+-                float s = Math.max(w / (float) iw, h / (float) ih);
+-                int dw = Math.round(iw * s);
+-                int dh = Math.round(ih * s);
+-                int left = (w - dw) / 2;
+-                int top = (h - dh) / 2;
+-                pic.setBounds(left, top, left + dw, top + dh);
+-                pic.draw(c);
+-            }
+-            if (dim > 0f) c.drawColor(Color.argb(Math.round(255 * dim), 0, 0, 0));
+-        } catch (RuntimeException e) {
+-            Log.w(TAG, "drawing the wallpaper failed", e);
+-        } finally {
+-            if (c != null) {
+-                try {
+-                    sv.getHolder().unlockCanvasAndPost(c);
+-                } catch (RuntimeException e) {
+-                    // surface gone
+-                }
+-            }
+-        }
+-    }
+-
+-    // ------------------------------------------------------------------ SystemUI preview
+-    private void requestPreview() {
+-        SurfaceView sv = mSurface;
+-        if (sv == null) return;
+-        Display display = sv.getDisplay();
+-        Bundle request = new Bundle();
+-        request.putBinder(KEY_HOST_TOKEN, sv.getHostToken());
+-        request.putInt(KEY_VIEW_WIDTH, sv.getWidth());
+-        request.putInt(KEY_VIEW_HEIGHT, sv.getHeight());
+-        request.putInt(KEY_DISPLAY_ID, display != null ? display.getDisplayId()
+-                : Display.DEFAULT_DISPLAY);
+-        final int id = ++mRequest;
+-        final Context ctx = getContext();
+-        sExecutor.execute(() -> {
+-            Bundle result = null;
+-            try {
+-                result = ctx.getContentResolver().call(PROVIDER, "preview", null, request);
+-            } catch (RuntimeException e) {
+-                Log.w(TAG, "SystemUI lock screen preview failed", e);
+-            }
+-            final Bundle r = result;
+-            mMain.post(() -> onPreview(id, sv, r));
+-        });
+-    }
+-
+-    private void onPreview(int id, SurfaceView sv, Bundle result) {
+-        SurfaceControlViewHost.SurfacePackage pkg = result == null ? null
+-                : result.getParcelable(KEY_SURFACE_PACKAGE,
+-                        SurfaceControlViewHost.SurfacePackage.class);
+-        Message callback = result == null ? null
+-                : result.getParcelable(KEY_CALLBACK, Message.class);
+-        if (id != mRequest || sv != mSurface || !sv.getHolder().getSurface().isValid()) {
+-            // Outdated: tell SystemUI to drop it.
+-            destroy(callback, pkg);
+-            return;
+-        }
+-        if (pkg == null) {
+-            if (mError != null) mError.setVisibility(View.VISIBLE);
+-            return;
+-        }
+-        if (mError != null) mError.setVisibility(View.GONE);
+-        release();
+-        mPackage = pkg;
+-        mCallback = callback;
+-        sv.setChildSurfacePackage(pkg);
+-    }
+-
+-    private void release() {
+-        mRequest++;
+-        destroy(mCallback, mPackage);
+-        mCallback = null;
+-        mPackage = null;
+-    }
+-
+-    private static void destroy(Message callback, SurfaceControlViewHost.SurfacePackage pkg) {
+-        if (callback != null && callback.replyTo != null) {
+-            Message m = Message.obtain();
+-            m.what = MSG_DESTROY;
+-            try {
+-                callback.replyTo.send(m);
+-            } catch (RemoteException e) {
+-                // SystemUI is gone; nothing to end
+-            }
+-        }
+-        if (pkg != null) pkg.release();
++        frame.addView(preview, new FrameLayout.LayoutParams(preview.previewWidth(),
++                preview.previewHeight()));
+     }
+ }
+diff --git a/src/com/android/settings/loxy/LoxyLockPreviewView.java b/src/com/android/settings/loxy/LoxyLockPreviewView.java
+new file mode 100644
+index 0000000..5c2cb88
+--- /dev/null
++++ b/src/com/android/settings/loxy/LoxyLockPreviewView.java
+@@ -0,0 +1,340 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.settings.loxy;
++
++import android.app.WallpaperInfo;
++import android.app.WallpaperManager;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.drawable.BitmapDrawable;
++import android.graphics.drawable.Drawable;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.Message;
++import android.os.RemoteException;
++import android.provider.Settings;
++import android.util.Log;
++import android.view.Display;
++import android.view.Gravity;
++import android.view.SurfaceControlViewHost;
++import android.view.SurfaceHolder;
++import android.view.SurfaceView;
++import android.view.View;
++import android.widget.FrameLayout;
++import android.widget.TextView;
++
++import com.android.settings.R;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxySquircle;
++
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/**
++ * The REAL lock screen, rendered by SystemUI into this view through the same remote preview the
++ * wallpaper picker uses (content://com.android.systemui.customization, KeyguardRemotePreviewManager):
++ * the Loxy clock plugin with every editor value, the lock icon and the lock screen shortcuts. The
++ * current lock wallpaper (with the dark theme dim LoxyServices applies) is drawn under it.
++ * Nothing is imitated. Editors may add an overlay child (it is drawn above the preview).
++ */
++public class LoxyLockPreviewView extends FrameLayout {
++    private static final String TAG = "LoxyLockPreview";
++
++    private static final Uri PROVIDER = Uri.parse("content://com.android.systemui.customization");
++    // KeyguardPreviewConstants (SystemUI customization library).
++    private static final String KEY_HOST_TOKEN = "host_token";
++    private static final String KEY_VIEW_WIDTH = "width";
++    private static final String KEY_VIEW_HEIGHT = "height";
++    private static final String KEY_DISPLAY_ID = "display_id";
++    private static final String KEY_SURFACE_PACKAGE = "surface_package";
++    private static final String KEY_CALLBACK = "callback";
++    /** Any message id SystemUI does not handle ends the preview (PreviewLifecycleObserver). */
++    private static final int MSG_DESTROY = 0x10C5;
++    /** Dim LoxyServices applies to the wallpaper in the dark theme (LoxyGlassBackdrop too). */
++    private static final String KEY_WALL_DIM = "loxy_wall_dim";
++
++    private static final ExecutorService sExecutor = Executors.newSingleThreadExecutor();
++
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final int mWidth;
++    private final int mHeight;
++    private final int[] mScreen = new int[2];
++    private final SurfaceView mSurface;
++    private final TextView mError;
++    private Message mCallback;
++    private SurfaceControlViewHost.SurfacePackage mPackage;
++    private int mRequest;
++    private boolean mObserving;
++
++    private final ContentObserver mWallObserver = new ContentObserver(mMain) {
++        @Override
++        public void onChange(boolean selfChange) {
++            drawWallpaper();
++        }
++    };
++    private final WallpaperManager.OnColorsChangedListener mColors = (colors, which) ->
++            mMain.post(this::drawWallpaper);
++
++    /** A preview {@code heightPx} tall, as wide as the screen's aspect ratio gives. */
++    public LoxyLockPreviewView(Context ctx, int heightPx) {
++        super(ctx);
++        Rect screen = ctx.getSystemService(android.view.WindowManager.class)
++                .getMaximumWindowMetrics().getBounds();
++        mScreen[0] = screen.width();
++        mScreen[1] = screen.height();
++        mHeight = heightPx;
++        mWidth = Math.round(heightPx * screen.width() / (float) Math.max(1, screen.height()));
++        setContentDescription(ctx.getString(R.string.loxy_lock_preview_desc));
++
++        mSurface = new SurfaceView(ctx);
++        mSurface.getHolder().addCallback(new SurfaceHolder.Callback() {
++            @Override
++            public void surfaceCreated(SurfaceHolder holder) {
++                startObserving();
++                drawWallpaper();
++                requestPreview();
++            }
++
++            @Override
++            public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
++                drawWallpaper();
++            }
++
++            @Override
++            public void surfaceDestroyed(SurfaceHolder holder) {
++                release();
++            }
++        });
++        addView(mSurface, new LayoutParams(mWidth, mHeight));
++
++        // G2 squircle corners: the page background covers everything outside the squircle
++        // (a SurfaceView itself can only be clipped with circular corners).
++        addView(new CornerMask(ctx), new LayoutParams(mWidth, mHeight));
++
++        mError = new TextView(ctx);
++        mError.setText(R.string.loxy_lock_preview_unavailable);
++        mError.setTextColor(Color.WHITE);
++        mError.setGravity(Gravity.CENTER);
++        int pad = LoxyDesign.dpi(ctx, 16);
++        mError.setPadding(pad, pad, pad, pad);
++        mError.setVisibility(View.GONE);
++        addView(mError, new LayoutParams(mWidth, mHeight));
++    }
++
++    public int previewWidth() {
++        return mWidth;
++    }
++
++    public int previewHeight() {
++        return mHeight;
++    }
++
++    /** Real screen size in px: preview px = real px * previewWidth() / screen[0]. */
++    public int[] screenSize() {
++        return mScreen.clone();
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        release();
++        stopObserving();
++        super.onDetachedFromWindow();
++    }
++
++    /** Fills the page background outside the squircle of the preview. */
++    private static final class CornerMask extends View {
++        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Path mPath = new Path();
++
++        CornerMask(Context ctx) {
++            super(ctx);
++            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            mPaint.setColor(LoxyDesign.bg(getContext()));
++            mPath.reset();
++            RectF r = new RectF(0, 0, getWidth(), getHeight());
++            LoxySquircle.addRect(mPath, r, LoxyDesign.dp(getContext(), 28), LoxySquircle.N_CARD);
++            mPath.setFillType(Path.FillType.INVERSE_EVEN_ODD);
++            canvas.drawPath(mPath, mPaint);
++        }
++    }
++
++    // ------------------------------------------------------------------ wallpaper
++    private void startObserving() {
++        if (mObserving) return;
++        mObserving = true;
++        getContext().getContentResolver().registerContentObserver(
++                Settings.Secure.getUriFor(KEY_WALL_DIM), false, mWallObserver);
++        try {
++            WallpaperManager.getInstance(getContext()).addOnColorsChangedListener(mColors, mMain);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "no wallpaper change events", e);
++        }
++    }
++
++    private void stopObserving() {
++        if (!mObserving) return;
++        mObserving = false;
++        getContext().getContentResolver().unregisterContentObserver(mWallObserver);
++        try {
++            WallpaperManager.getInstance(getContext()).removeOnColorsChangedListener(mColors);
++        } catch (RuntimeException e) {
++            // not registered
++        }
++    }
++
++    /**
++     * Draws the lock screen wallpaper into the SurfaceView's own buffer; SystemUI's lock screen
++     * (the child surface) is composed on top of it. A live wallpaper is shown by its own
++     * thumbnail, the picture its package publishes.
++     */
++    private void drawWallpaper() {
++        SurfaceView sv = mSurface;
++        if (!sv.getHolder().getSurface().isValid()) return;
++        Context ctx = getContext();
++        final int w = sv.getWidth();
++        final int h = sv.getHeight();
++        if (w <= 0 || h <= 0) return;
++        sExecutor.execute(() -> {
++            Drawable d = null;
++            try {
++                WallpaperManager wm = WallpaperManager.getInstance(ctx);
++                int which = wm.getWallpaperId(WallpaperManager.FLAG_LOCK) > 0
++                        ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM;
++                WallpaperInfo live = wm.getWallpaperInfo(which);
++                if (live != null) {
++                    d = live.loadThumbnail(ctx.getPackageManager());
++                } else {
++                    d = wm.getDrawable(which);
++                }
++            } catch (RuntimeException e) {
++                Log.w(TAG, "lock wallpaper unavailable", e);
++            }
++            float dim = Settings.Secure.getFloat(ctx.getContentResolver(), KEY_WALL_DIM, 0f);
++            final Drawable pic = d;
++            final float dimF = Math.max(0f, Math.min(1f, dim));
++            mMain.post(() -> paint(pic, dimF, w, h));
++        });
++    }
++
++    private void paint(Drawable pic, float dim, int w, int h) {
++        SurfaceView sv = mSurface;
++        if (!sv.getHolder().getSurface().isValid()) return;
++        Canvas c = null;
++        try {
++            c = sv.getHolder().lockHardwareCanvas();
++            if (c == null) return;
++            c.drawColor(Color.BLACK);
++            if (pic != null) {
++                int iw = Math.max(1, pic.getIntrinsicWidth());
++                int ih = Math.max(1, pic.getIntrinsicHeight());
++                if (pic instanceof BitmapDrawable) {
++                    Bitmap b = ((BitmapDrawable) pic).getBitmap();
++                    if (b != null) {
++                        iw = b.getWidth();
++                        ih = b.getHeight();
++                    }
++                }
++                // Centre crop, as the wallpaper is shown on the lock screen.
++                float s = Math.max(w / (float) iw, h / (float) ih);
++                int dw = Math.round(iw * s);
++                int dh = Math.round(ih * s);
++                int left = (w - dw) / 2;
++                int top = (h - dh) / 2;
++                pic.setBounds(left, top, left + dw, top + dh);
++                pic.draw(c);
++            }
++            if (dim > 0f) c.drawColor(Color.argb(Math.round(255 * dim), 0, 0, 0));
++        } catch (RuntimeException e) {
++            Log.w(TAG, "drawing the wallpaper failed", e);
++        } finally {
++            if (c != null) {
++                try {
++                    sv.getHolder().unlockCanvasAndPost(c);
++                } catch (RuntimeException e) {
++                    // surface gone
++                }
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------ SystemUI preview
++    private void requestPreview() {
++        SurfaceView sv = mSurface;
++        Display display = sv.getDisplay();
++        Bundle request = new Bundle();
++        request.putBinder(KEY_HOST_TOKEN, sv.getHostToken());
++        request.putInt(KEY_VIEW_WIDTH, sv.getWidth());
++        request.putInt(KEY_VIEW_HEIGHT, sv.getHeight());
++        request.putInt(KEY_DISPLAY_ID, display != null ? display.getDisplayId()
++                : Display.DEFAULT_DISPLAY);
++        final int id = ++mRequest;
++        final Context ctx = getContext();
++        sExecutor.execute(() -> {
++            Bundle result = null;
++            try {
++                result = ctx.getContentResolver().call(PROVIDER, "preview", null, request);
++            } catch (RuntimeException e) {
++                Log.w(TAG, "SystemUI lock screen preview failed", e);
++            }
++            final Bundle r = result;
++            mMain.post(() -> onPreview(id, r));
++        });
++    }
++
++    private void onPreview(int id, Bundle result) {
++        SurfaceControlViewHost.SurfacePackage pkg = result == null ? null
++                : result.getParcelable(KEY_SURFACE_PACKAGE,
++                        SurfaceControlViewHost.SurfacePackage.class);
++        Message callback = result == null ? null
++                : result.getParcelable(KEY_CALLBACK, Message.class);
++        if (id != mRequest || !mSurface.getHolder().getSurface().isValid()) {
++            // Outdated: tell SystemUI to drop it.
++            destroy(callback, pkg);
++            return;
++        }
++        if (pkg == null) {
++            mError.setVisibility(View.VISIBLE);
++            return;
++        }
++        mError.setVisibility(View.GONE);
++        destroy(mCallback, mPackage);
++        mPackage = pkg;
++        mCallback = callback;
++        mSurface.setChildSurfacePackage(pkg);
++    }
++
++    private void release() {
++        mRequest++;
++        destroy(mCallback, mPackage);
++        mCallback = null;
++        mPackage = null;
++    }
++
++    private static void destroy(Message callback, SurfaceControlViewHost.SurfacePackage pkg) {
++        if (callback != null && callback.replyTo != null) {
++            Message m = Message.obtain();
++            m.what = MSG_DESTROY;
++            try {
++                callback.replyTo.send(m);
++            } catch (RemoteException e) {
++                // SystemUI is gone; nothing to end
++            }
++        }
++        if (pkg != null) pkg.release();
++    }
++}
+diff --git a/src/com/android/settings/loxy/LoxyLockShortcutsFragment.java b/src/com/android/settings/loxy/LoxyLockShortcutsFragment.java
+index c16b10c..8128e2a 100644
+--- a/src/com/android/settings/loxy/LoxyLockShortcutsFragment.java
++++ b/src/com/android/settings/loxy/LoxyLockShortcutsFragment.java
+@@ -35,10 +35,10 @@ import java.util.List;
+ 
+ /**
+  * Lock-screen bottom corner app shortcuts editor ({@link LoxyKeys#LOCK_APP_1} and
+- * {@link LoxyKeys#LOCK_APP_2}).
++ * {@link LoxyKeys#LOCK_APP_2}). The preview on top is the REAL lock screen rendered by SystemUI
++ * ({@link LoxyLockPreviewView}), whose corner buttons are SystemUI's own shortcuts.
+  */
+ public class LoxyLockShortcutsFragment extends InstrumentedFragment {
+-    private ShortcutPreview mPreview;
+     private LinearLayout mRowsContainer;
+ 
+     @Override
+@@ -55,9 +55,14 @@ public class LoxyLockShortcutsFragment extends InstrumentedFragment {
+         col.setPadding(0, LoxyEditorUi.dp(ctx, 8), 0, LoxyEditorUi.dp(ctx, 28));
+         scroll.addView(col);
+ 
+-        mPreview = new ShortcutPreview(ctx);
+-        col.addView(mPreview, new LinearLayout.LayoutParams(
+-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        int h = Math.round(Math.min(LoxyDesign.dp(ctx, 360),
++                ctx.getResources().getDisplayMetrics().heightPixels * 0.42f));
++        LoxyLockPreviewView preview = new LoxyLockPreviewView(ctx, h);
++        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(
++                preview.previewWidth(), preview.previewHeight());
++        plp.gravity = android.view.Gravity.CENTER_HORIZONTAL;
++        plp.bottomMargin = LoxyEditorUi.dp(ctx, 12);
++        col.addView(preview, plp);
+ 
+         col.addView(LoxyEditorUi.body(ctx,
+                 "Kilit ekranının sol ve sağ alt köşelerindeki hızlı uygulama kısayollarını seçin."));
+@@ -112,7 +117,6 @@ public class LoxyLockShortcutsFragment extends InstrumentedFragment {
+                 .setItems(labels.toArray(new CharSequence[0]), (d, which) -> {
+                     Settings.Secure.putString(ctx.getContentResolver(), key, values.get(which));
+                     rebuildRows(ctx);
+-                    mPreview.invalidate();
+                 })
+                 .show();
+     }
+@@ -143,49 +147,4 @@ public class LoxyLockShortcutsFragment extends InstrumentedFragment {
+             return raw;
+         }
+     }
+-
+-    private final class ShortcutPreview extends View {
+-        private final LoxyEditorUi.PhoneMock mPhone;
+-        private final int[] mReal;
+-
+-        ShortcutPreview(Context c) {
+-            super(c);
+-            mPhone = new LoxyEditorUi.PhoneMock(c);
+-            mReal = LoxyEditorUi.screenSize(c);
+-        }
+-
+-        @Override
+-        protected void onMeasure(int widthSpec, int heightSpec) {
+-            int w = MeasureSpec.getSize(widthSpec);
+-            float pw = LoxyEditorUi.phoneWidth(getContext(), w, mReal, 0.44f);
+-            int h = Math.round(LoxyEditorUi.PhoneMock.heightFor(pw, mReal))
+-                    + LoxyEditorUi.dp(getContext(), 16);
+-            setMeasuredDimension(w, h);
+-        }
+-
+-        @Override
+-        protected void onDraw(Canvas c) {
+-            float pw = LoxyEditorUi.phoneWidth(getContext(), getWidth(), mReal, 0.44f);
+-            float left = (getWidth() - pw) / 2f;
+-            mPhone.layout(left, LoxyEditorUi.dp(getContext(), 8), pw, mReal);
+-            mPhone.drawBackground(c);
+-            mPhone.drawClock(c);
+-            ContentResolver cr = getContext().getContentResolver();
+-            Drawable d1 = loadIcon(getContext(), LoxyKeys.getString(cr, LoxyKeys.LOCK_APP_1, ""));
+-            Drawable d2 = loadIcon(getContext(), LoxyKeys.getString(cr, LoxyKeys.LOCK_APP_2, ""));
+-            mPhone.drawShortcuts(c, d1, d2, 1f, 1f);
+-        }
+-
+-        @Override
+-        public boolean onTouchEvent(MotionEvent e) {
+-            if (e.getActionMasked() == MotionEvent.ACTION_UP && !mPhone.screen.isEmpty()) {
+-                if (e.getY() > mPhone.screen.bottom - mPhone.dp(90)) {
+-                    boolean leftSide = e.getX() < mPhone.screen.centerX();
+-                    pickApp(getContext(), leftSide ? LoxyKeys.LOCK_APP_1 : LoxyKeys.LOCK_APP_2);
+-                    return true;
+-                }
+-            }
+-            return true;
+-        }
+-    }
+ }
+diff --git a/src/com/android/settings/loxy/LoxyLockWidgetsFragment.java b/src/com/android/settings/loxy/LoxyLockWidgetsFragment.java
+index 1a711fb..524b249 100644
+--- a/src/com/android/settings/loxy/LoxyLockWidgetsFragment.java
++++ b/src/com/android/settings/loxy/LoxyLockWidgetsFragment.java
+@@ -44,7 +44,9 @@ import java.util.List;
+ 
+ /**
+  * Lock-screen 5x5 widget grid editor (up to 4 widgets).
+- * Writes JSON array to {@link LoxyKeys#LOCK_WIDGETS}.
++ * Writes JSON array to {@link LoxyKeys#LOCK_WIDGETS}; SystemUI shows the widgets under the
++ * lock screen clock. The editor is the grid itself (cells and the placed widgets' icons): it does
++ * not imitate the lock screen (no drawn phone, wallpaper or clock).
+  */
+ public class LoxyLockWidgetsFragment extends InstrumentedFragment {
+     private static final int GRID = 5;
+@@ -271,72 +273,77 @@ public class LoxyLockWidgetsFragment extends InstrumentedFragment {
+     }
+ 
+     private final class GridPreview extends View {
+-        private final LoxyEditorUi.PhoneMock mPhone;
+-        private final int[] mReal;
+         private final RectF mGrid = new RectF();
+         private final RectF mCell = new RectF();
+         private final Path mPath = new Path();
+         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final float mDensity;
+         private int mDragIdx = -1;
+ 
+         GridPreview(Context c) {
+             super(c);
+-            mPhone = new LoxyEditorUi.PhoneMock(c);
+-            mReal = LoxyEditorUi.screenSize(c);
++            mDensity = c.getResources().getDisplayMetrics().density;
++        }
++
++        private float dp(float v) {
++            return v * mDensity;
+         }
+ 
+         @Override
+         protected void onMeasure(int widthSpec, int heightSpec) {
+             int w = MeasureSpec.getSize(widthSpec);
+-            float pw = LoxyEditorUi.phoneWidth(getContext(), w, mReal, 0.42f);
+-            int h = Math.round(LoxyEditorUi.PhoneMock.heightFor(pw, mReal))
+-                    + LoxyEditorUi.dp(getContext(), 16);
+-            setMeasuredDimension(w, h);
++            // A square grid, at most 320 dp wide, with the page margin around it.
++            float side = Math.min(w - 2 * dp(LoxyDesign.PAGE_MARGIN), dp(320));
++            setMeasuredDimension(w, Math.round(side + dp(16)));
+         }
+ 
+         @Override
+         protected void onDraw(Canvas c) {
+-            float pw = LoxyEditorUi.phoneWidth(getContext(), getWidth(), mReal, 0.42f);
+-            float left = (getWidth() - pw) / 2f;
+-            mPhone.layout(left, LoxyEditorUi.dp(getContext(), 8), pw, mReal);
+-            mPhone.drawBackground(c);
+-            mPhone.drawClock(c);
++            float side = Math.min(getWidth() - 2 * dp(LoxyDesign.PAGE_MARGIN), dp(320));
++            float left = (getWidth() - side) / 2f;
++            mGrid.set(left, dp(8), left + side, dp(8) + side);
++            float cell = side / GRID;
+ 
+-            float pad = mPhone.dp(18);
+-            float top = mPhone.screen.top + mPhone.screen.height() * 0.25f;
+-            float size = mPhone.screen.width() - 2 * pad;
+-            mGrid.set(mPhone.screen.left + pad, top, mPhone.screen.left + pad + size, top + size);
+-            float cell = size / GRID;
++            // The grid sits on a card of the page palette (black in extra dark).
++            mPath.reset();
++            LoxySquircle.addRect(mPath, mGrid, dp(24), LoxySquircle.N_CARD);
++            mPaint.setStyle(Paint.Style.FILL);
++            mPaint.setColor(LoxyDesign.card(getContext()));
++            c.drawPath(mPath, mPaint);
+ 
++            int line = LoxyDesign.withAlpha(LoxyDesign.textPrimary(getContext()), 0.19f);
+             mPaint.setStyle(Paint.Style.STROKE);
+-            mPaint.setStrokeWidth(Math.max(1f, mPhone.dp(1)));
+-            mPaint.setColor(0x30FFFFFF);
++            mPaint.setStrokeWidth(Math.max(1f, dp(1)));
++            mPaint.setColor(line);
+             for (int gx = 0; gx < GRID; gx++) {
+                 for (int gy = 0; gy < GRID; gy++) {
+-                    float cl = mGrid.left + gx * cell + mPhone.dp(2);
+-                    float ct = mGrid.top + gy * cell + mPhone.dp(2);
+-                    mCell.set(cl, ct, cl + cell - mPhone.dp(4), ct + cell - mPhone.dp(4));
+-                    c.drawRoundRect(mCell, mPhone.dp(6), mPhone.dp(6), mPaint);
++                    float cl = mGrid.left + gx * cell + dp(4);
++                    float ct = mGrid.top + gy * cell + dp(4);
++                    mCell.set(cl, ct, cl + cell - dp(8), ct + cell - dp(8));
++                    mPath.reset();
++                    LoxySquircle.addRect(mPath, mCell, dp(10), LoxySquircle.N_TILE);
++                    c.drawPath(mPath, mPaint);
+                 }
+             }
+ 
+             int accent = LoxyDesign.accent(getContext());
+             for (int i = 0; i < mItems.size(); i++) {
+                 Item it = mItems.get(i);
+-                float l = mGrid.left + it.x * cell + mPhone.dp(3);
+-                float t = mGrid.top + it.y * cell + mPhone.dp(3);
+-                float r = mGrid.left + (it.x + it.w) * cell - mPhone.dp(3);
+-                float b = mGrid.top + (it.y + it.h) * cell - mPhone.dp(3);
++                float l = mGrid.left + it.x * cell + dp(3);
++                float t = mGrid.top + it.y * cell + dp(3);
++                float r = mGrid.left + (it.x + it.w) * cell - dp(3);
++                float b = mGrid.top + (it.y + it.h) * cell - dp(3);
+                 mCell.set(l, t, r, b);
+                 mPath.reset();
+-                LoxySquircle.addRect(mPath, mCell, mPhone.dp(14), LoxySquircle.N_CARD);
++                LoxySquircle.addRect(mPath, mCell, dp(14), LoxySquircle.N_CARD);
++                int ink = LoxyDesign.textPrimary(getContext());
+                 mPaint.setStyle(Paint.Style.FILL);
+                 mPaint.setColor(i == mSelected
+-                        ? LoxyDesign.withAlpha(accent, 0.42f) : 0x44FFFFFF);
++                        ? LoxyDesign.withAlpha(accent, 0.42f) : LoxyDesign.withAlpha(ink, 0.16f));
+                 c.drawPath(mPath, mPaint);
+                 mPaint.setStyle(Paint.Style.STROKE);
+-                mPaint.setStrokeWidth(mPhone.dp(i == mSelected ? 2.2f : 1f));
+-                mPaint.setColor(i == mSelected ? accent : 0x80FFFFFF);
++                mPaint.setStrokeWidth(dp(i == mSelected ? 2.2f : 1f));
++                mPaint.setColor(i == mSelected ? accent : LoxyDesign.withAlpha(ink, 0.5f));
+                 c.drawPath(mPath, mPaint);
+                 if (it.icon != null) {
+                     float is = Math.min(mCell.width(), mCell.height()) * 0.48f;
+diff --git a/src/com/android/settings/loxy/LoxyStatusIconsFragment.java b/src/com/android/settings/loxy/LoxyStatusIconsFragment.java
+index f1e6769..b136e23 100644
+--- a/src/com/android/settings/loxy/LoxyStatusIconsFragment.java
++++ b/src/com/android/settings/loxy/LoxyStatusIconsFragment.java
+@@ -74,7 +74,7 @@ public class LoxyStatusIconsFragment extends SettingsPreferenceFragment {
+         {"sensors_off", R.string.loxy_gl_slot_sensors_off, R.drawable.ic_location_blocked},
+     };
+ 
+-    /** Slots drawn in the preview's status bar, right to left. */
++    /** Slots in status bar order, right to left (LoxyScenes still reads them). */
+     static final String[] PREVIEW_ORDER = {
+         "battery", "wifi", "mobile", "airplane", "ethernet", "vpn", "bluetooth", "hotspot",
+         "data_saver", "location", "zen", "volume", "mute", "alarm_clock", "cast", "nfc",
+@@ -90,8 +90,6 @@ public class LoxyStatusIconsFragment extends SettingsPreferenceFragment {
+         return 0;
+     }
+ 
+-    private LoxyPreviewPreference mPreview;
+-
+     @Override
+     public int getMetricsCategory() {
+         return SettingsEnums.PAGE_UNKNOWN;
+@@ -102,10 +100,8 @@ public class LoxyStatusIconsFragment extends SettingsPreferenceFragment {
+         Context ctx = getPrefContext();
+         PreferenceScreen screen = getPreferenceManager().createPreferenceScreen(ctx);
+         setPreferenceScreen(screen);
+-        mPreview = new LoxyPreviewPreference(ctx, null);
+-        mPreview.setKey("loxy_preview");
+-        mPreview.setPage(LoxyScenes.PAGE_STATUS_ICONS);
+-        screen.addPreference(mPreview);
++        // No drawn status bar here: it showed every icon whether present or not. The real
++        // status bar at the top of this screen changes with each switch.
+         addGroup(screen, ctx, R.string.loxy_gl_sb_group_connectivity, CONNECTIVITY);
+         addGroup(screen, ctx, R.string.loxy_gl_sb_group_state, STATE);
+     }
+@@ -125,7 +121,6 @@ public class LoxyStatusIconsFragment extends SettingsPreferenceFragment {
+             p.setChecked(!hidden.contains(slot));
+             p.setOnPreferenceChangeListener((pref, value) -> {
+                 setHidden(ctx.getContentResolver(), slot, !((Boolean) value));
+-                if (mPreview != null) mPreview.refresh();
+                 return true;
+             });
+             cat.addPreference(p);
+-- 
+2.43.0
+

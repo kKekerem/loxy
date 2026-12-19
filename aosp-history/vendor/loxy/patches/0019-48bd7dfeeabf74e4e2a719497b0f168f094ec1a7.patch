@@ -1,0 +1,1682 @@
+From 48bd7dfeeabf74e4e2a719497b0f168f094ec1a7 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 16:36:33 +0300
+Subject: [PATCH] WIP LoxyServices: every-app live activities, NotiStar
+ filters, activity log
+
+LiveActivity parses Live Updates (promoted ongoing, ProgressStyle segments
+and points), ongoing / foreground service notifications, alarms and the
+generic template; AppColors picks the app colour (notification colour or
+the icon dominant colour via Material colour utilities). IslandRules reads
+loxy_island_apps and loxy_notif_filters; the listener hides / highlights
+and feeds ActivityLog (SQLite, 7 days, 5000 rows) and its provider.
+Not compile-clean yet: IslandController still uses the old API.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../res/drawable/ic_island_alarm.xml          |  27 ++
+ .../res/drawable/ic_island_battery_alert.xml  |  30 ++
+ .../res/drawable/ic_island_headset.xml        |  27 ++
+ .../src/com/loxy/services/ActivityLog.java    | 396 ++++++++++++++++++
+ .../loxy/services/ActivityLogProvider.java    | 117 ++++++
+ .../src/com/loxy/services/AppColors.java      | 108 +++++
+ .../src/com/loxy/services/IslandRules.java    | 212 ++++++++++
+ .../src/com/loxy/services/LiveActivity.java   | 254 +++++++++--
+ .../loxy/services/LiveActivityListener.java   | 201 +++++++--
+ 9 files changed, 1299 insertions(+), 73 deletions(-)
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_alarm.xml
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_battery_alert.xml
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_headset.xml
+ create mode 100644 packages/LoxyServices/src/com/loxy/services/ActivityLog.java
+ create mode 100644 packages/LoxyServices/src/com/loxy/services/ActivityLogProvider.java
+ create mode 100644 packages/LoxyServices/src/com/loxy/services/AppColors.java
+ create mode 100644 packages/LoxyServices/src/com/loxy/services/IslandRules.java
+
+diff --git a/packages/LoxyServices/res/drawable/ic_island_alarm.xml b/packages/LoxyServices/res/drawable/ic_island_alarm.xml
+new file mode 100644
+index 0000000..2be9492
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_alarm.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (C) 2025 The Android Open Source Project
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++         http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++
++    Loxy: SystemUI's ic_alarm (Material Symbols Rounded), tinted in code.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960">
++  <path
++      android:fillColor="#FFFFFFFF"
++      android:pathData="M520,504L520,360Q520,343 508.5,331.5Q497,320 480,320Q463,320 451.5,331.5Q440,343 440,360L440,519Q440,527 443,534.5Q446,542 452,548L564,660Q575,671 592,671Q609,671 620,660Q631,649 631,632Q631,615 620,604L520,504ZM480,880Q405,880 339.5,851.5Q274,823 225.5,774.5Q177,726 148.5,660.5Q120,595 120,520Q120,445 148.5,379.5Q177,314 225.5,265.5Q274,217 339.5,188.5Q405,160 480,160Q555,160 620.5,188.5Q686,217 734.5,265.5Q783,314 811.5,379.5Q840,445 840,520Q840,595 811.5,660.5Q783,726 734.5,774.5Q686,823 620.5,851.5Q555,880 480,880ZM82,292Q71,281 71,264Q71,247 82,236L196,122Q207,111 224,111Q241,111 252,122Q263,133 263,150Q263,167 252,178L138,292Q127,303 110,303Q93,303 82,292ZM878,292Q867,303 850,303Q833,303 822,292L708,178Q697,167 697,150Q697,133 708,122Q719,111 736,111Q753,111 764,122L878,236Q889,247 889,264Q889,281 878,292Z"/>
++</vector>
+diff --git a/packages/LoxyServices/res/drawable/ic_island_battery_alert.xml b/packages/LoxyServices/res/drawable/ic_island_battery_alert.xml
+new file mode 100644
+index 0000000..edfd118
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_battery_alert.xml
+@@ -0,0 +1,30 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2017 The Android Open Source Project
++  ~
++  ~ Licensed under the Apache License, Version 2.0 (the "License");
++  ~ you may not use this file except in compliance with the License.
++  ~ You may obtain a copy of the License at
++  ~
++  ~      http://www.apache.org/licenses/LICENSE-2.0
++  ~
++  ~ Unless required by applicable law or agreed to in writing, software
++  ~ distributed under the License is distributed on an "AS IS" BASIS,
++  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  ~ See the License for the specific language governing permissions and
++  ~ limitations under the License
++
++  Loxy: Settings' ic_battery_alert_24dp, tinted in code (low battery in the capsule).
++  -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++        android:width="24dp"
++        android:height="24dp"
++        android:viewportWidth="24.0"
++        android:viewportHeight="24.0">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M13,17h-2v-2h2V17zM13,13h-2V8h2V13z"/>
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M16.2,22.5H7.8c-1.3,0 -2.3,-1 -2.3,-2.3V5.8c0,-1.3 1,-2.3 2.3,-2.3h0.7v-2h7v2h0.7c1.3,0 2.3,1.1 2.3,2.3v14.3C18.5,21.5 17.5,22.5 16.2,22.5zM7.8,5.5c-0.2,0 -0.3,0.2 -0.3,0.3v14.3c0,0.2 0.2,0.3 0.3,0.3h8.3c0.2,0 0.3,-0.1 0.3,-0.3V5.8c0,-0.2 -0.1,-0.3 -0.3,-0.3h-2.7v-2h-3v2H7.8z"/>
++</vector>
+diff --git a/packages/LoxyServices/res/drawable/ic_island_headset.xml b/packages/LoxyServices/res/drawable/ic_island_headset.xml
+new file mode 100644
+index 0000000..1aaf6d8
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_headset.xml
+@@ -0,0 +1,27 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++    Copyright (C) 2016 The Android Open Source Project
++
++    Licensed under the Apache License, Version 2.0 (the "License");
++    you may not use this file except in compliance with the License.
++    You may obtain a copy of the License at
++
++         http://www.apache.org/licenses/LICENSE-2.0
++
++    Unless required by applicable law or agreed to in writing, software
++    distributed under the License is distributed on an "AS IS" BASIS,
++    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++    See the License for the specific language governing permissions and
++    limitations under the License.
++
++    Loxy: SystemUI's ic_headset, used for a connected Bluetooth audio device.
++-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFFFF"
++        android:pathData="M19,15v3c0,0.55 -0.45,1 -1,1h-1v-4h2M7,15v4H6c-0.55,0 -1,-0.45 -1,-1v-3h2m5,-13c-4.97,0 -9,4.03 -9,9v7c0,1.66 1.34,3 3,3h3v-8H5v-2c0,-3.87 3.13,-7 7,-7s7,3.13 7,7v2h-4v8h3c1.66,0 3,-1.34 3,-3v-7c0,-4.97 -4.03,-9 -9,-9z" />
++</vector>
+diff --git a/packages/LoxyServices/src/com/loxy/services/ActivityLog.java b/packages/LoxyServices/src/com/loxy/services/ActivityLog.java
+new file mode 100644
+index 0000000..aa69ffb
+--- /dev/null
++++ b/packages/LoxyServices/src/com/loxy/services/ActivityLog.java
+@@ -0,0 +1,396 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.services;
++
++import android.app.Notification;
++import android.content.ContentResolver;
++import android.content.ContentValues;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.database.sqlite.SQLiteDatabase;
++import android.database.sqlite.SQLiteException;
++import android.database.sqlite.SQLiteOpenHelper;
++import android.net.Uri;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.Process;
++import android.provider.Settings;
++import android.service.notification.NotificationListenerService;
++import android.service.notification.StatusBarNotification;
++import android.text.TextUtils;
++import android.util.ArrayMap;
++import android.util.ArraySet;
++import android.util.Log;
++
++import com.loxy.common.LoxyKeys;
++
++import java.util.Set;
++
++/**
++ * Nice Catch equivalent: a local log of posted / removed notifications and settings changes,
++ * kept while loxy_activity_log == 1. Rows live in SQLite in device protected storage, at most
++ * {@link #MAX_ROWS} rows and {@link #KEEP_MS} (7 days). Read by Settings through
++ * {@link ActivityLogProvider} (content://com.loxy.services.log/events).
++ *
++ * Notifications are logged by {@link LiveActivityListener}; settings changes come from
++ * ContentObservers on Settings.System / Secure / Global (with descendants) and record the key
++ * and its new value, coalesced per key so a slider drag gives one row.
++ */
++final class ActivityLog {
++    private static final String TAG = "LoxyActivityLog";
++
++    static final String DB_NAME = "loxy_activity_log.db";
++    static final String TABLE = "events";
++    static final String COL_ID = "_id";
++    static final String COL_TIME = "time";
++    static final String COL_TYPE = "type";
++    static final String COL_PKG = "pkg";
++    static final String COL_TITLE = "title";
++    static final String COL_DETAIL = "detail";
++
++    static final String TYPE_POSTED = "notif_posted";
++    static final String TYPE_REMOVED = "notif_removed";
++    static final String TYPE_SETTING = "setting";
++
++    static final long KEEP_MS = 7L * 24 * 60 * 60 * 1000;
++    static final int MAX_ROWS = 5000;
++    private static final int PRUNE_EVERY = 50;
++    private static final long PRUNE_INTERVAL_MS = 6L * 60 * 60 * 1000;
++    /** A setting must stay unchanged this long before its new value is logged. */
++    private static final long SETTING_SETTLE_MS = 1200;
++    private static final long NOTIFY_DELAY_MS = 400;
++    private static final int MAX_TEXT = 160;
++    private static final int MAX_VALUE = 256;
++
++    /** Written by Loxy itself all the time; they would flood the log. */
++    private static final Set<String> IGNORED_KEYS = new ArraySet<>(new String[] {
++        LoxyKeys.ISLAND_VISIBLE,
++        LoxyKeys.SOLAR_LEVEL,
++        LoxyKeys.EXTRA_DARK_ACTIVE,
++        "time_remaining_estimate_millis",
++        "time_remaining_estimate_based_on_usage",
++        "average_time_to_discharge",
++        "battery_estimates_last_update_time",
++    });
++
++    private static ActivityLog sInstance;
++
++    private final Context mContext;
++    private final ContentResolver mResolver;
++    private final Handler mHandler;
++    private final Db mDb;
++    private volatile boolean mEnabled;
++    private boolean mObserving;
++    private int mInsertsSincePrune;
++    private final SettingsObserver[] mSettings;
++    /** Log thread: pending coalesced settings rows, by "table/key". */
++    private final ArrayMap<String, Runnable> mPending = new ArrayMap<>();
++    /** Listener (main) thread: the title last logged for each live notification key. */
++    private final ArrayMap<String, String> mPostedTitles = new ArrayMap<>();
++
++    private final Runnable mNotify = () -> {
++        try {
++            mResolver.notifyChange(ActivityLogProvider.EVENTS_URI, null);
++        } catch (RuntimeException ignored) {
++            // nobody listening
++        }
++    };
++    private final Runnable mPeriodicPrune = new Runnable() {
++        @Override
++        public void run() {
++            prune();
++            mHandler.postDelayed(this, PRUNE_INTERVAL_MS);
++        }
++    };
++
++    static synchronized ActivityLog get(Context context) {
++        if (sInstance == null) sInstance = new ActivityLog(context.getApplicationContext());
++        return sInstance;
++    }
++
++    private ActivityLog(Context context) {
++        // Device protected storage: the log is readable before the first unlock too.
++        Context de = context.isDeviceProtectedStorage() ? context
++                : context.createDeviceProtectedStorageContext();
++        mContext = context;
++        mResolver = context.getContentResolver();
++        HandlerThread t = new HandlerThread("loxy-activity-log", Process.THREAD_PRIORITY_BACKGROUND);
++        t.start();
++        mHandler = new Handler(t.getLooper());
++        mDb = new Db(de);
++        mSettings = new SettingsObserver[] {
++            new SettingsObserver("system", Settings.System.CONTENT_URI),
++            new SettingsObserver("secure", Settings.Secure.CONTENT_URI),
++            new SettingsObserver("global", Settings.Global.CONTENT_URI),
++        };
++    }
++
++    /** Starts following loxy_activity_log (system user process only). */
++    void start() {
++        mHandler.post(() -> {
++            try {
++                mResolver.registerContentObserver(LoxyKeys.uri(LoxyKeys.ACTIVITY_LOG), false,
++                        new ContentObserver(mHandler) {
++                            @Override
++                            public void onChange(boolean selfChange) {
++                                refresh();
++                            }
++                        });
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Unable to observe " + LoxyKeys.ACTIVITY_LOG, e);
++            }
++            refresh();
++            mHandler.post(mPeriodicPrune);
++        });
++    }
++
++    boolean enabled() {
++        return mEnabled;
++    }
++
++    /** Readable database for the provider (any thread). */
++    SQLiteDatabase readableDatabase() {
++        return mDb.getReadableDatabase();
++    }
++
++    /** Deletes rows (Settings > "clear the log"); returns the number of rows removed. */
++    int delete(String selection, String[] args) {
++        int n = mDb.getWritableDatabase().delete(TABLE, selection, args);
++        mHandler.removeCallbacks(mNotify);
++        mHandler.postDelayed(mNotify, NOTIFY_DELAY_MS);
++        return n;
++    }
++
++    private void refresh() {
++        boolean on = LoxyKeys.getBool(mResolver, LoxyKeys.ACTIVITY_LOG, false);
++        mEnabled = on;
++        if (on && !mObserving) {
++            for (SettingsObserver o : mSettings) {
++                try {
++                    mResolver.registerContentObserver(o.uri, true, o);
++                } catch (RuntimeException e) {
++                    Log.w(TAG, "Unable to observe " + o.uri, e);
++                }
++            }
++            mObserving = true;
++        } else if (!on && mObserving) {
++            for (SettingsObserver o : mSettings) mResolver.unregisterContentObserver(o);
++            for (int i = 0; i < mPending.size(); i++) mHandler.removeCallbacks(mPending.valueAt(i));
++            mPending.clear();
++            mObserving = false;
++        }
++    }
++
++    // ---------------------------------------------------------- notifications
++
++    /** A notification was posted or updated; logged once per key and again when its title changes. */
++    void posted(StatusBarNotification sbn) {
++        if (!mEnabled) {
++            if (!mPostedTitles.isEmpty()) mPostedTitles.clear();
++            return;
++        }
++        if (sbn == null || mContext.getPackageName().equals(sbn.getPackageName())) return;
++        Notification n = sbn.getNotification();
++        if (n == null || (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
++        String title = clip(title(n), MAX_TEXT);
++        String key = sbn.getKey();
++        if (mPostedTitles.containsKey(key) && TextUtils.equals(mPostedTitles.get(key), title)) {
++            return;
++        }
++        mPostedTitles.put(key, title);
++        insert(TYPE_POSTED, sbn.getPackageName(), title, clip(text(n), MAX_TEXT),
++                sbn.getPostTime() > 0 ? sbn.getPostTime() : System.currentTimeMillis());
++    }
++
++    /** A notification left the shade; {@code reason} is NotificationListenerService.REASON_*. */
++    void removed(StatusBarNotification sbn, int reason) {
++        if (sbn == null) return;
++        String key = sbn.getKey();
++        String logged = mPostedTitles.remove(key);
++        if (!mEnabled || mContext.getPackageName().equals(sbn.getPackageName())) return;
++        Notification n = sbn.getNotification();
++        if (n != null && (n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
++        String title = logged != null ? logged : clip(title(n), MAX_TEXT);
++        insert(TYPE_REMOVED, sbn.getPackageName(), title, "reason:" + reasonName(reason),
++                System.currentTimeMillis());
++    }
++
++    /** A NotiStar "hide" filter removed the notification. */
++    void filtered(StatusBarNotification sbn, String keyword) {
++        if (sbn == null) return;
++        mPostedTitles.remove(sbn.getKey());
++        if (!mEnabled) return;
++        insert(TYPE_REMOVED, sbn.getPackageName(), clip(title(sbn.getNotification()), MAX_TEXT),
++                "filter:" + clip(keyword, MAX_TEXT), System.currentTimeMillis());
++    }
++
++    private static String title(Notification n) {
++        if (n == null || n.extras == null) return null;
++        Bundle ex = n.extras;
++        CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE);
++        if (TextUtils.isEmpty(t)) t = ex.getCharSequence(Notification.EXTRA_TITLE_BIG);
++        return t == null ? null : t.toString();
++    }
++
++    private static String text(Notification n) {
++        if (n == null || n.extras == null) return null;
++        CharSequence t = n.extras.getCharSequence(Notification.EXTRA_TEXT);
++        return t == null ? null : t.toString();
++    }
++
++    private static String reasonName(int reason) {
++        switch (reason) {
++            case NotificationListenerService.REASON_CLICK:
++                return "click";
++            case NotificationListenerService.REASON_CANCEL:
++            case NotificationListenerService.REASON_CANCEL_ALL:
++                return "user";
++            case NotificationListenerService.REASON_APP_CANCEL:
++            case NotificationListenerService.REASON_APP_CANCEL_ALL:
++                return "app";
++            case NotificationListenerService.REASON_LISTENER_CANCEL:
++            case NotificationListenerService.REASON_LISTENER_CANCEL_ALL:
++                return "listener";
++            case NotificationListenerService.REASON_SNOOZED:
++                return "snoozed";
++            case NotificationListenerService.REASON_TIMEOUT:
++                return "timeout";
++            case NotificationListenerService.REASON_CHANNEL_BANNED:
++            case NotificationListenerService.REASON_PACKAGE_BANNED:
++                return "blocked";
++            case NotificationListenerService.REASON_GROUP_SUMMARY_CANCELED:
++                return "group";
++            default:
++                return "other";
++        }
++    }
++
++    // --------------------------------------------------------------- settings
++
++    private final class SettingsObserver extends ContentObserver {
++        final String table;
++        final Uri uri;
++
++        SettingsObserver(String table, Uri uri) {
++            super(mHandler);
++            this.table = table;
++            this.uri = uri;
++        }
++
++        @Override
++        public void onChange(boolean selfChange) {
++            // Only the Uri variant carries the key.
++        }
++
++        @Override
++        public void onChange(boolean selfChange, Uri changed) {
++            if (!mEnabled || changed == null) return;
++            String key = changed.getLastPathSegment();
++            if (TextUtils.isEmpty(key) || IGNORED_KEYS.contains(key)) return;
++            // The table root itself (bulk changes) has no key.
++            if (key.equals(table)) return;
++            final String id = table + "/" + key;
++            Runnable old = mPending.remove(id);
++            if (old != null) mHandler.removeCallbacks(old);
++            Runnable r = () -> {
++                mPending.remove(id);
++                recordSetting(table, key);
++            };
++            mPending.put(id, r);
++            mHandler.postDelayed(r, SETTING_SETTLE_MS);
++        }
++    }
++
++    private void recordSetting(String table, String key) {
++        if (!mEnabled) return;
++        String value;
++        try {
++            switch (table) {
++                case "system":
++                    value = Settings.System.getString(mResolver, key);
++                    break;
++                case "global":
++                    value = Settings.Global.getString(mResolver, key);
++                    break;
++                default:
++                    value = Settings.Secure.getString(mResolver, key);
++                    break;
++            }
++        } catch (RuntimeException e) {
++            value = null;
++        }
++        insertNow(TYPE_SETTING, table, key, clip(value, MAX_VALUE), System.currentTimeMillis());
++    }
++
++    // ---------------------------------------------------------------- storage
++
++    private void insert(String type, String pkg, String title, String detail, long time) {
++        mHandler.post(() -> insertNow(type, pkg, title, detail, time));
++    }
++
++    /** Log thread only. */
++    private void insertNow(String type, String pkg, String title, String detail, long time) {
++        try {
++            SQLiteDatabase db = mDb.getWritableDatabase();
++            ContentValues v = new ContentValues();
++            v.put(COL_TIME, time);
++            v.put(COL_TYPE, type);
++            v.put(COL_PKG, pkg);
++            v.put(COL_TITLE, title);
++            v.put(COL_DETAIL, detail);
++            db.insert(TABLE, null, v);
++            if (++mInsertsSincePrune >= PRUNE_EVERY) prune();
++            mHandler.removeCallbacks(mNotify);
++            mHandler.postDelayed(mNotify, NOTIFY_DELAY_MS);
++        } catch (SQLiteException | IllegalStateException e) {
++            Log.w(TAG, "Unable to log " + type, e);
++        }
++    }
++
++    /** Drops rows older than 7 days and keeps the newest {@link #MAX_ROWS}. Log thread only. */
++    private void prune() {
++        mInsertsSincePrune = 0;
++        try {
++            SQLiteDatabase db = mDb.getWritableDatabase();
++            db.delete(TABLE, COL_TIME + " < ?",
++                    new String[] {Long.toString(System.currentTimeMillis() - KEEP_MS)});
++            db.execSQL("DELETE FROM " + TABLE + " WHERE " + COL_ID + " NOT IN (SELECT " + COL_ID
++                    + " FROM " + TABLE + " ORDER BY " + COL_TIME + " DESC, " + COL_ID
++                    + " DESC LIMIT " + MAX_ROWS + ")");
++        } catch (SQLiteException | IllegalStateException e) {
++            Log.w(TAG, "Unable to prune the log", e);
++        }
++    }
++
++    private static String clip(String s, int max) {
++        if (s == null) return null;
++        return s.length() <= max ? s : s.substring(0, max);
++    }
++
++    private static final class Db extends SQLiteOpenHelper {
++        Db(Context context) {
++            super(context, DB_NAME, null, 1);
++        }
++
++        @Override
++        public void onCreate(SQLiteDatabase db) {
++            db.execSQL("CREATE TABLE " + TABLE + " ("
++                    + COL_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
++                    + COL_TIME + " INTEGER NOT NULL, "
++                    + COL_TYPE + " TEXT NOT NULL, "
++                    + COL_PKG + " TEXT, "
++                    + COL_TITLE + " TEXT, "
++                    + COL_DETAIL + " TEXT)");
++            db.execSQL("CREATE INDEX " + TABLE + "_time ON " + TABLE + " (" + COL_TIME + ")");
++        }
++
++        @Override
++        public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
++            db.execSQL("DROP TABLE IF EXISTS " + TABLE);
++            onCreate(db);
++        }
++    }
++}
+diff --git a/packages/LoxyServices/src/com/loxy/services/ActivityLogProvider.java b/packages/LoxyServices/src/com/loxy/services/ActivityLogProvider.java
+new file mode 100644
+index 0000000..ff5417e
+--- /dev/null
++++ b/packages/LoxyServices/src/com/loxy/services/ActivityLogProvider.java
+@@ -0,0 +1,117 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.services;
++
++import android.content.ContentProvider;
++import android.content.ContentUris;
++import android.content.ContentValues;
++import android.content.UriMatcher;
++import android.database.Cursor;
++import android.database.sqlite.SQLiteException;
++import android.database.sqlite.SQLiteQueryBuilder;
++import android.net.Uri;
++import android.text.TextUtils;
++import android.util.ArrayMap;
++import android.util.Log;
++
++import java.util.Map;
++
++/**
++ * Read access to the activity log (Nice Catch) for Settings:
++ *   content://com.loxy.services.log/events[/<id>][?limit=N]
++ * Columns: _id (long), time (long, ms), type ("notif_posted" | "notif_removed" | "setting"),
++ * pkg (text: the app, or "system" / "secure" / "global" for settings), title (text: the
++ * notification title or the setting key), detail (text: notification text, "reason:..." /
++ * "filter:..." for removals, or the new setting value). Default order: newest first.
++ * Guarded by com.loxy.permission.READ_ACTIVITY_LOG (signature) for reads and for delete (clear).
++ */
++public final class ActivityLogProvider extends ContentProvider {
++    private static final String TAG = "LoxyActivityLog";
++
++    static final String AUTHORITY = "com.loxy.services.log";
++    static final Uri EVENTS_URI = Uri.parse("content://" + AUTHORITY + "/events");
++
++    private static final int EVENTS = 1;
++    private static final int EVENT_ID = 2;
++    private static final UriMatcher MATCHER = new UriMatcher(UriMatcher.NO_MATCH);
++    private static final Map<String, String> PROJECTION = new ArrayMap<>();
++
++    static {
++        MATCHER.addURI(AUTHORITY, "events", EVENTS);
++        MATCHER.addURI(AUTHORITY, "events/#", EVENT_ID);
++        for (String c : new String[] {ActivityLog.COL_ID, ActivityLog.COL_TIME,
++                ActivityLog.COL_TYPE, ActivityLog.COL_PKG, ActivityLog.COL_TITLE,
++                ActivityLog.COL_DETAIL}) {
++            PROJECTION.put(c, c);
++        }
++    }
++
++    @Override
++    public boolean onCreate() {
++        return true;
++    }
++
++    @Override
++    public Cursor query(Uri uri, String[] projection, String selection, String[] selectionArgs,
++            String sortOrder) {
++        int match = MATCHER.match(uri);
++        if (match != EVENTS && match != EVENT_ID) return null;
++        SQLiteQueryBuilder qb = new SQLiteQueryBuilder();
++        qb.setTables(ActivityLog.TABLE);
++        qb.setProjectionMap(PROJECTION);
++        qb.setStrict(true);
++        qb.setStrictColumns(true);
++        qb.setStrictGrammar(true);
++        if (match == EVENT_ID) {
++            qb.appendWhere(ActivityLog.COL_ID + "=" + ContentUris.parseId(uri));
++        }
++        String limit = uri.getQueryParameter("limit");
++        if (limit != null && !TextUtils.isDigitsOnly(limit)) limit = null;
++        String order = TextUtils.isEmpty(sortOrder)
++                ? ActivityLog.COL_TIME + " DESC, " + ActivityLog.COL_ID + " DESC" : sortOrder;
++        try {
++            Cursor c = qb.query(ActivityLog.get(getContext()).readableDatabase(), projection,
++                    selection, selectionArgs, null, null, order, limit);
++            if (c != null) c.setNotificationUri(getContext().getContentResolver(), EVENTS_URI);
++            return c;
++        } catch (SQLiteException e) {
++            Log.w(TAG, "Query failed", e);
++            return null;
++        }
++    }
++
++    @Override
++    public String getType(Uri uri) {
++        switch (MATCHER.match(uri)) {
++            case EVENTS:
++                return "vnd.android.cursor.dir/vnd.com.loxy.event";
++            case EVENT_ID:
++                return "vnd.android.cursor.item/vnd.com.loxy.event";
++            default:
++                return null;
++        }
++    }
++
++    @Override
++    public Uri insert(Uri uri, ContentValues values) {
++        throw new UnsupportedOperationException("The activity log is written by LoxyServices");
++    }
++
++    @Override
++    public int delete(Uri uri, String selection, String[] selectionArgs) {
++        int match = MATCHER.match(uri);
++        if (match == EVENT_ID) {
++            return ActivityLog.get(getContext()).delete(ActivityLog.COL_ID + "=?",
++                    new String[] {Long.toString(ContentUris.parseId(uri))});
++        }
++        if (match != EVENTS) return 0;
++        return ActivityLog.get(getContext()).delete(selection, selectionArgs);
++    }
++
++    @Override
++    public int update(Uri uri, ContentValues values, String selection, String[] selectionArgs) {
++        throw new UnsupportedOperationException("The activity log is read only");
++    }
++}
+diff --git a/packages/LoxyServices/src/com/loxy/services/AppColors.java b/packages/LoxyServices/src/com/loxy/services/AppColors.java
+new file mode 100644
+index 0000000..e80fcf3
+--- /dev/null
++++ b/packages/LoxyServices/src/com/loxy/services/AppColors.java
+@@ -0,0 +1,108 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.services;
++
++import android.app.Notification;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.drawable.Drawable;
++import android.util.ArrayMap;
++
++import com.google.android.material.color.utilities.Hct;
++import com.google.android.material.color.utilities.QuantizerCelebi;
++import com.google.android.material.color.utilities.Score;
++
++import java.util.List;
++import java.util.Map;
++
++/**
++ * The colour an app brings into the live capsule: its notification colour, or else the dominant
++ * colour of its launcher icon, picked with Material's own colour science (QuantizerCelebi +
++ * Score, the algorithm Monet uses for wallpapers). Colours are moved to a tone that reads on the
++ * always-dark capsule (HCT tone 65..85). Grey colours return 0: the capsule then uses the accent.
++ * Main thread only.
++ */
++final class AppColors {
++    private static final int SAMPLE = 48;
++    private static final int MAX_CACHED = 96;
++    /** Package -> dominant icon colour (raw, 0 = none). */
++    private static final ArrayMap<String, Integer> sIconColors = new ArrayMap<>();
++
++    private AppColors() {}
++
++    /** Capsule colour of {@code pkg}; {@code icon} may be null (then the app icon is loaded). */
++    static int resolve(Context ctx, String pkg, int notificationColor, Drawable icon) {
++        int raw = 0;
++        if (notificationColor != Notification.COLOR_DEFAULT
++                && Color.alpha(notificationColor) > 0) {
++            raw = notificationColor | 0xFF000000;
++        }
++        int c = raw == 0 ? 0 : forDarkSurface(raw);
++        if (c == 0) c = forDarkSurface(iconColor(ctx, pkg, icon));
++        return c;
++    }
++
++    /** Dominant colour of the app icon, or 0. Cached per package. */
++    static int iconColor(Context ctx, String pkg, Drawable icon) {
++        if (pkg == null) return 0;
++        Integer cached = sIconColors.get(pkg);
++        if (cached != null) return cached;
++        int color = 0;
++        try {
++            Drawable d = icon;
++            if (d == null) d = ctx.getPackageManager().getApplicationIcon(pkg);
++            color = dominant(d);
++        } catch (PackageManager.NameNotFoundException | RuntimeException | OutOfMemoryError e) {
++            color = 0;
++        }
++        if (sIconColors.size() >= MAX_CACHED) sIconColors.clear();
++        sIconColors.put(pkg, color);
++        return color;
++    }
++
++    /** Forgets a package's icon colour (its icon changed or it was removed). */
++    static void forget(String pkg) {
++        if (pkg != null) sIconColors.remove(pkg);
++    }
++
++    private static int dominant(Drawable icon) {
++        if (icon == null) return 0;
++        // Draw a copy: the original drawable may be shown by an ImageView with its own bounds.
++        Drawable.ConstantState cs = icon.getConstantState();
++        Drawable d = cs != null ? cs.newDrawable().mutate() : icon;
++        Bitmap b = Bitmap.createBitmap(SAMPLE, SAMPLE, Bitmap.Config.ARGB_8888);
++        try {
++            Canvas c = new Canvas(b);
++            d.setBounds(0, 0, SAMPLE, SAMPLE);
++            d.draw(c);
++            int[] px = new int[SAMPLE * SAMPLE];
++            b.getPixels(px, 0, SAMPLE, 0, 0, SAMPLE, SAMPLE);
++            int n = 0;
++            for (int p : px) {
++                if (Color.alpha(p) >= 250) px[n++] = p;
++            }
++            if (n < 16) return 0;
++            int[] opaque = new int[n];
++            System.arraycopy(px, 0, opaque, 0, n);
++            Map<Integer, Integer> q = QuantizerCelebi.quantize(opaque, 16);
++            List<Integer> ranked = Score.score(q, 1, 0, true);
++            return ranked.isEmpty() ? 0 : ranked.get(0);
++        } finally {
++            b.recycle();
++        }
++    }
++
++    /** {@code argb} at a tone readable on black, or 0 for greys (no real hue). */
++    static int forDarkSurface(int argb) {
++        if (argb == 0) return 0;
++        Hct h = Hct.fromInt(argb | 0xFF000000);
++        if (h.getChroma() < 12.0) return 0;
++        double tone = Math.max(65.0, Math.min(85.0, h.getTone()));
++        return Hct.from(h.getHue(), Math.max(h.getChroma(), 32.0), tone).toInt();
++    }
++}
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandRules.java b/packages/LoxyServices/src/com/loxy/services/IslandRules.java
+new file mode 100644
+index 0000000..03992b7
+--- /dev/null
++++ b/packages/LoxyServices/src/com/loxy/services/IslandRules.java
+@@ -0,0 +1,212 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.services;
++
++import android.app.Notification;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.os.Bundle;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.UserHandle;
++import android.service.notification.StatusBarNotification;
++import android.text.TextUtils;
++import android.util.ArrayMap;
++import android.util.Log;
++
++import com.loxy.common.LoxyKeys;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Iterator;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * The user's rules for notifications, read from Loxy UI (Settings.Secure):
++ *  - loxy_island_apps: JSON {"pkg": "show" | "compact" | "hide"}; missing apps are "show";
++ *  - loxy_notif_filters (NotiStar): JSON [{"kw": "...", "action": "hide" | "highlight"}].
++ * Keywords match the title and text of a notification, case-insensitively in the device
++ * language. Values are re-read when the settings change. Main thread only.
++ */
++final class IslandRules {
++    private static final String TAG = "LoxyIslandRules";
++
++    static final String MODE_SHOW = "show";
++    static final String MODE_COMPACT = "compact";
++    static final String MODE_HIDE = "hide";
++
++    static final String ACTION_HIDE = "hide";
++    static final String ACTION_HIGHLIGHT = "highlight";
++
++    /** One NotiStar keyword filter. */
++    static final class Filter {
++        final String keyword;
++        final String action;
++        private final String mNeedle;
++
++        Filter(String keyword, String action, Locale locale) {
++            this.keyword = keyword;
++            this.action = action;
++            mNeedle = keyword.toLowerCase(locale);
++        }
++
++        boolean hides() {
++            return ACTION_HIDE.equals(action);
++        }
++
++        boolean highlights() {
++            return ACTION_HIGHLIGHT.equals(action);
++        }
++    }
++
++    private static IslandRules sInstance;
++
++    private final ContentResolver mResolver;
++    private final ArrayMap<String, String> mModes = new ArrayMap<>();
++    private List<Filter> mFilters = Collections.emptyList();
++    private Locale mLocale = Locale.getDefault();
++    private final List<Runnable> mListeners = new ArrayList<>();
++
++    static IslandRules get(Context context) {
++        if (sInstance == null) sInstance = new IslandRules(context.getApplicationContext());
++        return sInstance;
++    }
++
++    private IslandRules(Context context) {
++        mResolver = context.getContentResolver();
++        Handler main = new Handler(Looper.getMainLooper());
++        ContentObserver modes = new ContentObserver(main) {
++            @Override
++            public void onChange(boolean selfChange) {
++                loadModes();
++                changed();
++            }
++        };
++        ContentObserver filters = new ContentObserver(main) {
++            @Override
++            public void onChange(boolean selfChange) {
++                loadFilters();
++                changed();
++            }
++        };
++        try {
++            mResolver.registerContentObserver(LoxyKeys.uri(LoxyKeys.ISLAND_APPS), false, modes,
++                    UserHandle.USER_ALL);
++            mResolver.registerContentObserver(LoxyKeys.uri(LoxyKeys.NOTIF_FILTERS), false,
++                    filters, UserHandle.USER_ALL);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to observe the notification rules", e);
++        }
++        loadModes();
++        loadFilters();
++    }
++
++    void addListener(Runnable r) {
++        if (!mListeners.contains(r)) mListeners.add(r);
++    }
++
++    void removeListener(Runnable r) {
++        mListeners.remove(r);
++    }
++
++    private void changed() {
++        for (Runnable r : new ArrayList<>(mListeners)) r.run();
++    }
++
++    /** "show", "compact" or "hide" for {@code pkg}. */
++    String mode(String pkg) {
++        if (pkg == null) return MODE_SHOW;
++        String m = mModes.get(pkg);
++        return m == null ? MODE_SHOW : m;
++    }
++
++    boolean hasFilters() {
++        return !mFilters.isEmpty();
++    }
++
++    /**
++     * The filter that applies to {@code sbn}: a matching "hide" filter wins over "highlight";
++     * null when none matches.
++     */
++    Filter match(StatusBarNotification sbn) {
++        if (mFilters.isEmpty() || sbn == null) return null;
++        String haystack = searchableText(sbn.getNotification());
++        if (haystack.isEmpty()) return null;
++        Filter highlight = null;
++        for (Filter f : mFilters) {
++            if (!haystack.contains(f.mNeedle)) continue;
++            if (f.hides()) return f;
++            if (highlight == null && f.highlights()) highlight = f;
++        }
++        return highlight;
++    }
++
++    private String searchableText(Notification n) {
++        if (n == null || n.extras == null) return "";
++        Bundle ex = n.extras;
++        StringBuilder sb = new StringBuilder();
++        append(sb, ex.getCharSequence(Notification.EXTRA_TITLE));
++        append(sb, ex.getCharSequence(Notification.EXTRA_TITLE_BIG));
++        append(sb, ex.getCharSequence(Notification.EXTRA_TEXT));
++        append(sb, ex.getCharSequence(Notification.EXTRA_BIG_TEXT));
++        append(sb, ex.getCharSequence(Notification.EXTRA_SUB_TEXT));
++        append(sb, ex.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
++        append(sb, n.tickerText);
++        return sb.toString().toLowerCase(mLocale);
++    }
++
++    private static void append(StringBuilder sb, CharSequence s) {
++        if (TextUtils.isEmpty(s)) return;
++        if (sb.length() > 0) sb.append('\n');
++        sb.append(s);
++    }
++
++    private void loadModes() {
++        mModes.clear();
++        String json = LoxyKeys.getString(mResolver, LoxyKeys.ISLAND_APPS, "");
++        if (json.isEmpty()) return;
++        try {
++            JSONObject o = new JSONObject(json);
++            for (Iterator<String> it = o.keys(); it.hasNext(); ) {
++                String pkg = it.next();
++                String mode = o.optString(pkg, MODE_SHOW);
++                if (MODE_COMPACT.equals(mode) || MODE_HIDE.equals(mode)) mModes.put(pkg, mode);
++            }
++        } catch (JSONException e) {
++            Log.w(TAG, "Invalid " + LoxyKeys.ISLAND_APPS, e);
++        }
++    }
++
++    private void loadFilters() {
++        mLocale = Locale.getDefault();
++        String json = LoxyKeys.getString(mResolver, LoxyKeys.NOTIF_FILTERS, "");
++        if (json.isEmpty()) {
++            mFilters = Collections.emptyList();
++            return;
++        }
++        List<Filter> list = new ArrayList<>();
++        try {
++            JSONArray a = new JSONArray(json);
++            for (int i = 0; i < a.length(); i++) {
++                JSONObject o = a.optJSONObject(i);
++                if (o == null) continue;
++                String kw = o.optString("kw", "").trim();
++                String action = o.optString("action", "");
++                if (kw.isEmpty()) continue;
++                if (!ACTION_HIDE.equals(action) && !ACTION_HIGHLIGHT.equals(action)) continue;
++                list.add(new Filter(kw, action, mLocale));
++            }
++        } catch (JSONException e) {
++            Log.w(TAG, "Invalid " + LoxyKeys.NOTIF_FILTERS, e);
++        }
++        mFilters = list;
++    }
++}
+diff --git a/packages/LoxyServices/src/com/loxy/services/LiveActivity.java b/packages/LoxyServices/src/com/loxy/services/LiveActivity.java
+index fcc3398..e008b8a 100644
+--- a/packages/LoxyServices/src/com/loxy/services/LiveActivity.java
++++ b/packages/LoxyServices/src/com/loxy/services/LiveActivity.java
+@@ -5,6 +5,7 @@
+ package com.loxy.services;
+ 
+ import android.app.Notification;
++import android.app.NotificationManager;
+ import android.app.PendingIntent;
+ import android.app.Person;
+ import android.content.Context;
+@@ -22,24 +23,32 @@ import android.widget.RemoteViews;
+ import java.lang.reflect.Field;
+ import java.time.Instant;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+ 
+ /**
+- * One ongoing notification shown as a "live activity" in the capsule: screen recording,
+- * a timer / stopwatch (or any other ongoing chronometer), navigation, and calls of apps that do
+- * not go through Telecom (Notification.CallStyle). Everything comes from the notification itself.
++ * One notification shown as a "live activity" in the capsule. Any app can bring one:
++ *  - Live Updates: promoted ongoing notifications (FLAG_PROMOTED_ONGOING) and
++ *    Notification.ProgressStyle with its segments and points;
++ *  - ongoing / foreground service notifications, with or without progress or a chronometer;
++ *  - notifications a NotiStar "highlight" filter matched.
++ * Special templates: screen recording, timer / stopwatch (any ongoing chronometer), navigation,
++ * calls of apps that do not go through Telecom (Notification.CallStyle) and a ringing alarm.
++ * Everything else uses the generic template. All values come from the notification itself.
+  * Immutable; a new instance is parsed for every post of the notification.
+  */
+ final class LiveActivity {
+     /** SystemUI's screen recorder (RecordingService / ScreenRecordingServiceNotificationInteractor). */
+     static final String SYSUI_PACKAGE = "com.android.systemui";
+     static final String SCREEN_RECORD_CHANNEL = "screen_record";
+-    /** At most this many notification actions are offered in the expanded capsule. */
+-    private static final int MAX_ACTIONS = 3;
++    /** Notification.Builder keeps at most 3 action buttons; CallStyle may add its own. */
++    private static final int MAX_ACTIONS = 5;
++    /** Importance unknown (no ranking available). */
++    static final int IMPORTANCE_UNKNOWN = Integer.MIN_VALUE;
+ 
+     final String key;
+     final String pkg;
+-    /** {@link IslandController#KIND_REC}, KIND_TIMER, KIND_NAV or KIND_CALL. */
++    /** {@link IslandController#KIND_REC}, KIND_TIMER, KIND_NAV, KIND_CALL, KIND_ALARM, KIND_GENERIC. */
+     final int kind;
+     final long postTime;
+     final PendingIntent contentIntent;
+@@ -50,10 +59,37 @@ final class LiveActivity {
+     final Drawable icon;
+     /** True for a monochrome notification icon tinted white (drawn without a squircle clip). */
+     final boolean iconTinted;
+-    /** The notification's own actions with a title and an intent (at most {@link #MAX_ACTIONS}). */
++    /** The notification's own actions with a title and an intent (no inline reply). */
+     final List<Notification.Action> actions;
+     private final String mIconKey;
+ 
++    // Generic template (filled for every kind).
++    /** EXTRA_TITLE, or the app label. */
++    final CharSequence title;
++    /** EXTRA_BIG_TEXT, else EXTRA_TEXT. */
++    final CharSequence body;
++    final CharSequence subText;
++    /** Notification.Builder#setShortCriticalText: what a status chip shows. */
++    final CharSequence shortText;
++    final boolean hasProgress;
++    final int progress;
++    final int progressMax;
++    final boolean indeterminate;
++    /** ProgressStyle segments (lengths in progress units) and their colours (0 = app colour). */
++    final int[] segLengths;
++    final int[] segColors;
++    /** ProgressStyle points (positions in progress units) and their colours (0 = app colour). */
++    final int[] pointPositions;
++    final int[] pointColors;
++    /** App colour for the dark capsule (notification colour or icon colour), 0 = use accent. */
++    final int color;
++    /** FLAG_PROMOTED_ONGOING: the system made this a Live Update. */
++    final boolean promoted;
++    /** A NotiStar "highlight" keyword matched. */
++    final boolean highlighted;
++    /** loxy_island_apps says "compact": never opens beyond the compact capsule. */
++    final boolean compactOnly;
++
+     // Chronometer: the shown value is (now - base), or (base - now) when counting down.
+     private final long mBase;
+     private final boolean mWallClock;
+@@ -79,8 +115,24 @@ final class LiveActivity {
+         this.label = b.label;
+         this.icon = b.icon;
+         this.iconTinted = b.iconTinted;
+-        this.actions = b.actions;
++        this.actions = Collections.unmodifiableList(b.actions);
+         mIconKey = b.iconKey;
++        this.title = b.title;
++        this.body = b.body;
++        this.subText = b.subText;
++        this.shortText = b.shortText;
++        this.hasProgress = b.hasProgress;
++        this.progress = b.progress;
++        this.progressMax = b.progressMax;
++        this.indeterminate = b.indeterminate;
++        this.segLengths = b.segLengths;
++        this.segColors = b.segColors;
++        this.pointPositions = b.pointPositions;
++        this.pointColors = b.pointColors;
++        this.color = b.color;
++        this.promoted = b.promoted;
++        this.highlighted = b.highlighted;
++        this.compactOnly = b.compactOnly;
+         mBase = b.base;
+         mWallClock = b.wallClock;
+         mCountDown = b.countDown;
+@@ -94,14 +146,31 @@ final class LiveActivity {
+     }
+ 
+     private static final class Builder {
+-        StatusBarNotification sbn;
++        final Context ctx;
++        final StatusBarNotification sbn;
+         int kind;
+         CharSequence text;
+         CharSequence label;
+         Drawable icon;
+         boolean iconTinted;
+         String iconKey;
+-        List<Notification.Action> actions = new ArrayList<>();
++        final List<Notification.Action> actions = new ArrayList<>();
++        CharSequence title;
++        CharSequence body;
++        CharSequence subText;
++        CharSequence shortText;
++        boolean hasProgress;
++        int progress;
++        int progressMax;
++        boolean indeterminate;
++        int[] segLengths = new int[0];
++        int[] segColors = new int[0];
++        int[] pointPositions = new int[0];
++        int[] pointColors = new int[0];
++        int color;
++        boolean promoted;
++        boolean highlighted;
++        boolean compactOnly;
+         long base;
+         boolean wallClock = true;
+         boolean countDown;
+@@ -113,11 +182,26 @@ final class LiveActivity {
+         PendingIntent answer;
+         PendingIntent decline;
+ 
+-        Builder(Context ctx, StatusBarNotification sbn, int kind) {
++        Builder(Context ctx, StatusBarNotification sbn, int kind, boolean highlighted,
++                boolean compactOnly) {
++            this.ctx = ctx;
+             this.sbn = sbn;
+             this.kind = kind;
++            this.highlighted = highlighted;
++            this.compactOnly = compactOnly;
+             this.label = appLabel(ctx, sbn.getPackageName());
+             Notification n = sbn.getNotification();
++            Bundle ex = n.extras != null ? n.extras : Bundle.EMPTY;
++            promoted = (n.flags & Notification.FLAG_PROMOTED_ONGOING) != 0;
++            CharSequence t = ex.getCharSequence(Notification.EXTRA_TITLE);
++            if (TextUtils.isEmpty(t)) t = ex.getCharSequence(Notification.EXTRA_TITLE_BIG);
++            title = TextUtils.isEmpty(t) ? label : t;
++            CharSequence big = ex.getCharSequence(Notification.EXTRA_BIG_TEXT);
++            body = !TextUtils.isEmpty(big) ? big : ex.getCharSequence(Notification.EXTRA_TEXT);
++            subText = ex.getCharSequence(Notification.EXTRA_SUB_TEXT);
++            String critical = ex.getString(Notification.EXTRA_SHORT_CRITICAL_TEXT);
++            shortText = TextUtils.isEmpty(critical) ? null : critical;
++            progress(n, ex);
+             if (n.actions != null) {
+                 for (Notification.Action a : n.actions) {
+                     if (a == null || a.actionIntent == null || TextUtils.isEmpty(a.title)) continue;
+@@ -129,6 +213,49 @@ final class LiveActivity {
+             }
+         }
+ 
++        /** Progress from the standard extras; ProgressStyle adds segments and points. */
++        private void progress(Notification n, Bundle ex) {
++            int max = ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0);
++            int value = ex.getInt(Notification.EXTRA_PROGRESS, 0);
++            indeterminate = ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false);
++            boolean style = false;
++            try {
++                style = n.isStyle(Notification.ProgressStyle.class);
++            } catch (RuntimeException ignored) {
++                // not a ProgressStyle
++            }
++            if (style) {
++                List<Notification.ProgressStyle.Segment> segs =
++                        Notification.ProgressStyle.getProgressSegmentsFromBundleList(
++                                ex.getParcelableArrayList(Notification.EXTRA_PROGRESS_SEGMENTS,
++                                        Bundle.class));
++                List<Notification.ProgressStyle.Point> pts =
++                        Notification.ProgressStyle.getProgressPointsFromBundleList(
++                                ex.getParcelableArrayList(Notification.EXTRA_PROGRESS_POINTS,
++                                        Bundle.class));
++                segLengths = new int[segs.size()];
++                segColors = new int[segs.size()];
++                int sum = 0;
++                for (int i = 0; i < segs.size(); i++) {
++                    segLengths[i] = segs.get(i).getLength();
++                    segColors[i] = AppColors.forDarkSurface(segs.get(i).getColor());
++                    sum += Math.max(0, segLengths[i]);
++                }
++                pointPositions = new int[pts.size()];
++                pointColors = new int[pts.size()];
++                for (int i = 0; i < pts.size(); i++) {
++                    pointPositions[i] = pts.get(i).getPosition();
++                    pointColors[i] = AppColors.forDarkSurface(pts.get(i).getColor());
++                }
++                if (max <= 0) max = sum > 0 ? sum : 100;
++                hasProgress = true;
++            } else {
++                hasProgress = max > 0 || indeterminate;
++            }
++            progressMax = Math.max(0, max);
++            progress = Math.max(0, Math.min(value, Math.max(0, max)));
++        }
++
+         Builder time(long base, boolean wallClock, boolean countDown, boolean running,
+                 long frozenMs) {
+             this.base = base;
+@@ -141,6 +268,11 @@ final class LiveActivity {
+         }
+ 
+         LiveActivity build() {
++            Notification n = sbn.getNotification();
++            // Only the launcher icon speaks for the app (not a caller photo or a manoeuvre).
++            boolean appIcon = !iconTinted && iconKey != null && iconKey.startsWith("app:");
++            color = AppColors.resolve(ctx, sbn.getPackageName(), n.color,
++                    appIcon ? icon : null);
+             return new LiveActivity(this);
+         }
+     }
+@@ -148,20 +280,23 @@ final class LiveActivity {
+     /**
+      * Parses {@code sbn}; returns null when it is not a live activity. {@code previous} is the
+      * last parsed version of the same notification (its icon is reused when unchanged).
++     * {@code importance} is the channel importance from the listener's ranking (or
++     * {@link #IMPORTANCE_UNKNOWN}); {@code highlighted} makes any notification an activity.
+      */
+-    static LiveActivity from(Context ctx, StatusBarNotification sbn, LiveActivity previous) {
++    static LiveActivity from(Context ctx, StatusBarNotification sbn, LiveActivity previous,
++            int importance, boolean highlighted, boolean compactOnly) {
+         Notification n = sbn.getNotification();
+         if (n == null) return null;
+         String pkg = sbn.getPackageName();
+         if (ctx.getPackageName().equals(pkg)) return null;
+-        if ((n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE))
+-                == 0) {
+-            return null;
+-        }
+         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
+         Bundle ex = n.extras != null ? n.extras : Bundle.EMPTY;
+         // Media sessions have their own capsule content (artwork + controls).
+         if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null;
++        boolean ongoing = (n.flags & Notification.FLAG_ONGOING_EVENT) != 0;
++        boolean fgs = (n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0;
++        boolean promoted = (n.flags & Notification.FLAG_PROMOTED_ONGOING) != 0;
++        if (!ongoing && !fgs && !promoted && !highlighted) return null;
+ 
+         // getWhen() maps the legacy "0" to the creation time, like SystemUI's chronometer does.
+         long when = n.getWhen();
+@@ -170,21 +305,22 @@ final class LiveActivity {
+             // Only the running recording carries a chronometer; "processing" and error
+             // notifications on the same channel are not live activities.
+             if (!chrono) return null;
+-            return new Builder(ctx, sbn, IslandController.KIND_REC)
++            return new Builder(ctx, sbn, IslandController.KIND_REC, highlighted, compactOnly)
+                     .time(when, true, false, true, 0).build();
+         }
+         if (Notification.CATEGORY_CALL.equals(n.category)
+                 || n.isStyle(Notification.CallStyle.class)) {
+-            return call(ctx, sbn, ex, when, chrono, previous);
++            return call(ctx, sbn, ex, when, chrono, previous, highlighted, compactOnly);
+         }
+         if (chrono) {
+             // Standard chronometer (clock apps using setUsesChronometer, workouts...):
+             // the base is the notification's when field (wall clock).
+             boolean down = ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false);
+-            return timer(ctx, sbn, ex, when, true, down, true, previous);
++            return timer(ctx, sbn, ex, when, true, down, true, previous, highlighted,
++                    compactOnly);
+         }
+         if (Notification.CATEGORY_NAVIGATION.equals(n.category)) {
+-            return navigation(ctx, sbn, ex, previous);
++            return navigation(ctx, sbn, ex, previous, highlighted, compactOnly);
+         }
+         // AOSP DeskClock (timers: category "alarm", stopwatch: no category) does not use the
+         // chronometer extras; it puts a Chronometer into a custom content view instead.
+@@ -192,14 +328,46 @@ final class LiveActivity {
+         if (c == null) c = chronometerIn(n.bigContentView);
+         if (c == null) c = chronometerIn(n.headsUpContentView);
+         if (c != null) {
+-            return timer(ctx, sbn, ex, c.base, c.wallClock, c.countDown, c.started, previous);
++            return timer(ctx, sbn, ex, c.base, c.wallClock, c.countDown, c.started, previous,
++                    highlighted, compactOnly);
+         }
+-        return null;
++        // A ringing alarm: DeskClock's alarm notification is an ongoing "alarm" with a full
++        // screen intent (or insistent sound) and Snooze / Dismiss actions.
++        if (Notification.CATEGORY_ALARM.equals(n.category)
++                && (n.fullScreenIntent != null || (n.flags & Notification.FLAG_INSISTENT) != 0)) {
++            Builder b = new Builder(ctx, sbn, IslandController.KIND_ALARM, highlighted,
++                    compactOnly);
++            b.text = b.title;
++            appIconInto(ctx, sbn, previous, b);
++            return b.build();
++        }
++        return generic(ctx, sbn, previous, importance, highlighted, compactOnly);
++    }
++
++    /** Any other app: the generic template. */
++    private static LiveActivity generic(Context ctx, StatusBarNotification sbn,
++            LiveActivity previous, int importance, boolean highlighted, boolean compactOnly) {
++        String pkg = sbn.getPackageName();
++        if (!highlighted) {
++            // Plain ongoing notifications of the platform itself are status, not activities
++            // (USB debugging, charging over USB, SystemUI's own services).
++            if ("android".equals(pkg) || SYSUI_PACKAGE.equals(pkg)) return null;
++            // Minimised channels stay out of sight in the shade, so they do here too.
++            if (importance != IMPORTANCE_UNKNOWN
++                    && importance < NotificationManager.IMPORTANCE_LOW) {
++                return null;
++            }
++        }
++        Builder b = new Builder(ctx, sbn, IslandController.KIND_GENERIC, highlighted, compactOnly);
++        if (TextUtils.isEmpty(b.title) && TextUtils.isEmpty(b.body)) return null;
++        b.text = b.title;
++        appIconInto(ctx, sbn, previous, b);
++        return b.build();
+     }
+ 
+     private static LiveActivity timer(Context ctx, StatusBarNotification sbn, Bundle ex,
+             long base, boolean wallClock, boolean countDown, boolean running,
+-            LiveActivity previous) {
++            LiveActivity previous, boolean highlighted, boolean compactOnly) {
+         long frozen = 0;
+         if (!running) {
+             // A stopped Chronometer keeps the value it had when the notification was shown.
+@@ -208,7 +376,7 @@ final class LiveActivity {
+                             - Math.max(0L, System.currentTimeMillis() - sbn.getPostTime());
+             frozen = countDown ? base - nowAtPost : nowAtPost - base;
+         }
+-        Builder b = new Builder(ctx, sbn, IslandController.KIND_TIMER)
++        Builder b = new Builder(ctx, sbn, IslandController.KIND_TIMER, highlighted, compactOnly)
+                 .time(base, wallClock, countDown, running, frozen);
+         CharSequence title = ex.getCharSequence(Notification.EXTRA_TITLE);
+         b.text = TextUtils.isEmpty(title) ? null : title;
+@@ -217,9 +385,9 @@ final class LiveActivity {
+     }
+ 
+     private static LiveActivity navigation(Context ctx, StatusBarNotification sbn, Bundle ex,
+-            LiveActivity previous) {
++            LiveActivity previous, boolean highlighted, boolean compactOnly) {
+         Notification n = sbn.getNotification();
+-        Builder b = new Builder(ctx, sbn, IslandController.KIND_NAV);
++        Builder b = new Builder(ctx, sbn, IslandController.KIND_NAV, highlighted, compactOnly);
+         CharSequence text = ex.getCharSequence(Notification.EXTRA_TITLE);
+         if (TextUtils.isEmpty(text)) text = ex.getCharSequence(Notification.EXTRA_TEXT);
+         if (TextUtils.isEmpty(text)) text = b.label;
+@@ -239,9 +407,10 @@ final class LiveActivity {
+     }
+ 
+     private static LiveActivity call(Context ctx, StatusBarNotification sbn, Bundle ex,
+-            long when, boolean chrono, LiveActivity previous) {
++            long when, boolean chrono, LiveActivity previous, boolean highlighted,
++            boolean compactOnly) {
+         Notification n = sbn.getNotification();
+-        Builder b = new Builder(ctx, sbn, IslandController.KIND_CALL);
++        Builder b = new Builder(ctx, sbn, IslandController.KIND_CALL, highlighted, compactOnly);
+         CharSequence name = null;
+         Person person = ex.getParcelable(Notification.EXTRA_CALL_PERSON, Person.class);
+         if (person != null) name = person.getName();
+@@ -303,6 +472,29 @@ final class LiveActivity {
+         b.iconTinted = true;
+     }
+ 
++    /**
++     * Capsule priority: a higher value is shown first (calls, a ringing alarm, highlighted
++     * notifications, recording, timers, navigation, Live Updates / progress, then plain
++     * ongoing notifications). Media sits between the last two (IslandController).
++     */
++    int priority() {
++        switch (kind) {
++            case IslandController.KIND_CALL:
++                return 100;
++            case IslandController.KIND_ALARM:
++                return 90;
++            case IslandController.KIND_REC:
++                return 70;
++            case IslandController.KIND_TIMER:
++                return highlighted ? 80 : 60;
++            case IslandController.KIND_NAV:
++                return highlighted ? 80 : 50;
++            default:
++                if (highlighted) return 80;
++                return (promoted || hasProgress) ? 40 : 20;
++        }
++    }
++
+     boolean hasTime() {
+         return mHasTime;
+     }
+@@ -315,6 +507,12 @@ final class LiveActivity {
+         return mCountDown;
+     }
+ 
++    /** Progress 0..1, or -1 when there is no determinate progress. */
++    float progressFraction() {
++        if (!hasProgress || indeterminate || progressMax <= 0) return -1f;
++        return Math.max(0f, Math.min(1f, progress / (float) progressMax));
++    }
++
+     /** The value a Chronometer would show right now, in ms. */
+     long displayMs() {
+         if (!mRunning) return mFrozenMs;
+diff --git a/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java b/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java
+index 0b129d7..437a071 100644
+--- a/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java
++++ b/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java
+@@ -7,20 +7,43 @@ package com.loxy.services;
+ import android.app.NotificationManager;
+ import android.content.ComponentName;
+ import android.content.Context;
++import android.content.Intent;
++import android.os.UserHandle;
+ import android.service.notification.NotificationListenerService;
+ import android.service.notification.StatusBarNotification;
+ import android.util.ArrayMap;
++import android.util.ArraySet;
+ import android.util.Log;
+ 
++import java.util.ArrayList;
++import java.util.List;
++
+ /**
+- * Watches ongoing notifications for the live capsule: screen recording, timers / stopwatches
+- * (and other ongoing chronometers) and navigation. Parsed entries are kept in a process-wide
+- * map that {@link IslandController} reads. Callbacks arrive on the main thread, like the
+- * capsule itself, so no locking is needed.
++ * Watches every notification for the live capsule and the Good Lock rules:
++ *  - live activities of any app (LiveActivity): Live Updates, ongoing / foreground service
++ *    notifications, progress, chronometers, calls, navigation, recording, alarms;
++ *  - loxy_island_apps per app: show, compact only, or hide from the capsule;
++ *  - NotiStar keyword filters (loxy_notif_filters): "hide" removes the notification for the
++ *    user (cancel, or a long snooze for ongoing ones) and logs it; "highlight" always shows it
++ *    in the capsule and asks SystemUI's edge lighting to flash;
++ *  - the Nice Catch activity log (ActivityLog) of posted and removed notifications.
++ * Parsed entries are kept in a process-wide map that {@link IslandController} reads.
++ * Callbacks arrive on the main thread, like the capsule itself, so no locking is needed.
+  */
+ public final class LiveActivityListener extends NotificationListenerService {
+     private static final String TAG = "LoxyLiveActivities";
+ 
++    /**
++     * Sent to SystemUI (package com.android.systemui, receivers need STATUS_BAR_SERVICE) when a
++     * "highlight" filter matches a new notification. Extras: "pkg" (String), "color" (int ARGB,
++     * 0 = app default), "key" (String). SystemUI's LoxyEdgeLightController may flash for it.
++     */
++    static final String ACTION_EDGE_HIGHLIGHT = "com.loxy.services.action.EDGE_LIGHT_HIGHLIGHT";
++    private static final String SYSTEMUI = "com.android.systemui";
++    private static final String STATUS_BAR_SERVICE = "android.permission.STATUS_BAR_SERVICE";
++    /** "hide" for notifications that cannot be dismissed: snoozed for a day, then re-filtered. */
++    private static final long HIDE_SNOOZE_MS = 24L * 60 * 60 * 1000;
++
+     interface Callback {
+         void onLiveActivitiesChanged();
+     }
+@@ -28,25 +51,32 @@ public final class LiveActivityListener extends NotificationListenerService {
+     private static final ArrayMap<String, LiveActivity> sActive = new ArrayMap<>();
+     private static Callback sCallback;
+ 
++    /** Keys this listener removed through a "hide" filter (their removal is logged already). */
++    private final ArraySet<String> mHidden = new ArraySet<>();
++    /** Keys whose highlight already flashed the edges. */
++    private final ArraySet<String> mFlashed = new ArraySet<>();
++    private IslandRules mRules;
++    private final Runnable mRulesChanged = this::reapplyAll;
++    private boolean mConnected;
++
+     static void setCallback(Callback callback) {
+         sCallback = callback;
+     }
+ 
+-    /**
+-     * The live activity the capsule should show apart from calls: recording > timer >
+-     * navigation (the kind values are ordered that way), the newest one on ties.
+-     */
+-    static LiveActivity top() {
+-        LiveActivity best = null;
+-        for (int i = 0; i < sActive.size(); i++) {
+-            LiveActivity a = sActive.valueAt(i);
+-            if (a.kind == IslandController.KIND_CALL) continue;
+-            if (best == null || a.kind > best.kind
+-                    || (a.kind == best.kind && a.postTime > best.postTime)) {
+-                best = a;
+-            }
+-        }
+-        return best;
++    /** Every live activity, highest priority first (newest first on ties). */
++    static List<LiveActivity> activities() {
++        List<LiveActivity> list = new ArrayList<>(sActive.size());
++        for (int i = 0; i < sActive.size(); i++) list.add(sActive.valueAt(i));
++        list.sort((a, b) -> {
++            int p = Integer.compare(b.priority(), a.priority());
++            return p != 0 ? p : Long.compare(b.postTime, a.postTime);
++        });
++        return list;
++    }
++
++    /** The live activity with this notification key, or null. */
++    static LiveActivity get(String key) {
++        return key == null ? null : sActive.get(key);
+     }
+ 
+     /** The newest call notification (Notification.CallStyle or category "call"), or null. */
+@@ -80,55 +110,136 @@ public final class LiveActivityListener extends NotificationListenerService {
+ 
+     @Override
+     public void onListenerConnected() {
+-        sActive.clear();
++        mConnected = true;
++        mRules = IslandRules.get(this);
++        mRules.addListener(mRulesChanged);
++        reapplyAll();
++    }
++
++    @Override
++    public void onListenerDisconnected() {
++        mConnected = false;
++        if (mRules != null) mRules.removeListener(mRulesChanged);
++        mHidden.clear();
++        mFlashed.clear();
++        if (!sActive.isEmpty()) {
++            sActive.clear();
++            changed();
++        }
++    }
++
++    @Override
++    public void onDestroy() {
++        if (mRules != null) mRules.removeListener(mRulesChanged);
++        super.onDestroy();
++    }
++
++    @Override
++    public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) {
++        if (sbn == null) return;
++        if (!mHidden.contains(sbn.getKey())) ActivityLog.get(this).posted(sbn);
++        if (apply(sbn, rankingMap)) changed();
++    }
++
++    @Override
++    public void onNotificationRemoved(StatusBarNotification sbn, RankingMap rankingMap,
++            int reason) {
++        if (sbn == null) return;
++        String key = sbn.getKey();
++        if (!mHidden.remove(key)) ActivityLog.get(this).removed(sbn, reason);
++        mFlashed.remove(key);
++        if (sActive.remove(key) != null) changed();
++    }
++
++    /** Island modes or filters changed: re-evaluate everything that is posted. */
++    private void reapplyAll() {
++        if (!mConnected) return;
+         StatusBarNotification[] all = null;
++        RankingMap ranking = null;
+         try {
+             all = getActiveNotifications();
++            ranking = getCurrentRanking();
+         } catch (RuntimeException e) {
+             Log.w(TAG, "Unable to read active notifications", e);
+         }
++        ArrayMap<String, LiveActivity> old = new ArrayMap<>(sActive);
++        sActive.clear();
+         if (all != null) {
+             for (StatusBarNotification sbn : all) {
+-                LiveActivity a = parse(sbn, null);
+-                if (a != null) sActive.put(sbn.getKey(), a);
++                if (sbn == null) continue;
++                LiveActivity prev = old.get(sbn.getKey());
++                if (prev != null) sActive.put(sbn.getKey(), prev); // icon reuse in apply()
++                apply(sbn, ranking);
+             }
+         }
+         changed();
+     }
+ 
+-    @Override
+-    public void onListenerDisconnected() {
+-        if (!sActive.isEmpty()) {
+-            sActive.clear();
+-            changed();
+-        }
+-    }
+-
+-    @Override
+-    public void onNotificationPosted(StatusBarNotification sbn) {
+-        if (sbn == null) return;
++    /** Applies the rules to {@code sbn} and updates the live activity map; true if it changed. */
++    private boolean apply(StatusBarNotification sbn, RankingMap rankingMap) {
+         String key = sbn.getKey();
++        String pkg = sbn.getPackageName();
++        IslandRules rules = mRules != null ? mRules : IslandRules.get(this);
++        IslandRules.Filter filter = getPackageName().equals(pkg) ? null : rules.match(sbn);
++        if (filter != null && filter.hides()) {
++            hide(sbn, filter);
++            return sActive.remove(key) != null;
++        }
++        String mode = rules.mode(pkg);
++        if (IslandRules.MODE_HIDE.equals(mode)) return sActive.remove(key) != null;
++        boolean highlighted = filter != null && filter.highlights();
+         LiveActivity old = sActive.get(key);
+-        LiveActivity a = parse(sbn, old);
+-        if (a == null) {
+-            if (sActive.remove(key) != null) changed();
+-            return;
++        LiveActivity a;
++        try {
++            a = LiveActivity.from(this, sbn, old, importance(rankingMap, key), highlighted,
++                    IslandRules.MODE_COMPACT.equals(mode));
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to parse " + key, e);
++            a = null;
+         }
++        if (a == null) return sActive.remove(key) != null;
+         sActive.put(key, a);
+-        changed();
++        if (highlighted && mFlashed.add(key)) flashEdges(a);
++        return true;
+     }
+ 
+-    @Override
+-    public void onNotificationRemoved(StatusBarNotification sbn) {
+-        if (sbn != null && sActive.remove(sbn.getKey()) != null) changed();
++    private static int importance(RankingMap map, String key) {
++        if (map == null) return LiveActivity.IMPORTANCE_UNKNOWN;
++        Ranking r = new Ranking();
++        return map.getRanking(key, r) ? r.getImportance() : LiveActivity.IMPORTANCE_UNKNOWN;
++    }
++
++    /** NotiStar "hide": dismiss for the user; ongoing ones are snoozed (re-filtered on return). */
++    private void hide(StatusBarNotification sbn, IslandRules.Filter filter) {
++        String key = sbn.getKey();
++        if (!mHidden.add(key)) return; // already on its way out
++        try {
++            if (sbn.isClearable()) {
++                cancelNotification(key);
++            } else {
++                snoozeNotification(key, HIDE_SNOOZE_MS);
++            }
++            ActivityLog.get(this).filtered(sbn, filter.keyword);
++            Log.i(TAG, "Filter \"" + filter.keyword + "\" hid a notification of "
++                    + sbn.getPackageName());
++        } catch (RuntimeException e) {
++            mHidden.remove(key);
++            Log.w(TAG, "Unable to hide " + key, e);
++        }
+     }
+ 
+-    private LiveActivity parse(StatusBarNotification sbn, LiveActivity old) {
++    /** NotiStar "highlight": SystemUI's edge lighting flashes in the app colour. */
++    private void flashEdges(LiveActivity a) {
+         try {
+-            return LiveActivity.from(this, sbn, old);
++            Intent i = new Intent(ACTION_EDGE_HIGHLIGHT)
++                    .setPackage(SYSTEMUI)
++                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
++                    .putExtra("pkg", a.pkg)
++                    .putExtra("key", a.key)
++                    .putExtra("color", a.color);
++            sendBroadcastAsUser(i, UserHandle.SYSTEM, STATUS_BAR_SERVICE);
+         } catch (RuntimeException e) {
+-            Log.w(TAG, "Unable to parse " + sbn.getKey(), e);
+-            return null;
++            Log.w(TAG, "Unable to request edge lighting", e);
+         }
+     }
+ 
+-- 
+2.43.0
+

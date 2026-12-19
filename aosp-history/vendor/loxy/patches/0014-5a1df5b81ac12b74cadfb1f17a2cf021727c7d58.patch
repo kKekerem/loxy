@@ -1,0 +1,53 @@
+From 5a1df5b81ac12b74cadfb1f17a2cf021727c7d58 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Tue, 20 Oct 2026 21:51:15 +0300
+Subject: [PATCH] Loxy product: AOSP Calendar and Camera2, no Google
+ SetupWizard
+
+- LoxyCalendar/LoxyCamera were hand-added to common.mk; the stock AOSP
+  Calendar and Camera2 (handheld_product.mk) are the system apps again.
+- SetupWizard and its overlay leave the GSI image deps as well (parity
+  with vendor/gapps), so the emulator provisions itself with sdksetup.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ Android.bp       | 2 --
+ config/common.mk | 2 --
+ 2 files changed, 4 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index 77ccfc6..1190eb9 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -85,7 +85,6 @@ android_filesystem_defaults {
+         "//vendor/gapps/x86_64:GmsCore",
+         "//vendor/gapps/x86_64:Phonesky",
+         "//vendor/gapps/x86_64:libjni_latinimegoogle",
+-        "//vendor/gapps/x86_64:SetupWizard",
+         "//vendor/gapps/x86_64:Velvet",
+         "//vendor/gapps/common:AndroidAutoStub",
+         "//vendor/gapps/common:GoogleCalendarSyncAdapter",
+@@ -113,7 +112,6 @@ android_filesystem_defaults {
+         "//vendor/gapps/overlay:GmsOverlay",
+         "//vendor/gapps/overlay:GmsSettingsOverlay",
+         "//vendor/gapps/overlay:GmsSettingsProviderOverlay",
+-        "//vendor/gapps/overlay:GmsSetupWizardOverlay",
+     ],
+ }
+ 
+diff --git a/config/common.mk b/config/common.mk
+index 87c166c..226fb91 100644
+--- a/config/common.mk
++++ b/config/common.mk
+@@ -15,8 +15,6 @@ PRODUCT_PACKAGES += \
+     LoxyWallpapers \
+     privapp-permissions-com.loxy.wallpapers.xml \
+     LoxyWidgets \
+-    LoxyCamera \
+-    LoxyCalendar \
+     LoxyShapeSquircleOverlay \
+     LoxyShapeCircleOverlay \
+     LoxyShapeRoundedOverlay \
+-- 
+2.43.0
+

@@ -1,0 +1,34 @@
+From 3d679876a37a0f97aac2f1b929adfa5390b7a310 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 22:03:50 +0300
+Subject: [PATCH] Settings: "Adadan" notification style
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I525b7ad0f106b143e5a80d7bd936b85cc2edc754
+---
+ res/values/loxy_arrays.xml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index ebbea19..668eb91 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -505,6 +505,7 @@
+     </string-array>
+     <string-array name="loxy_notif_anim_entries" translatable="false">
+         <item>Çentikten kopma</item>
++        <item>Adadan (ada bildirime dönüşür)</item>
+         <item>Yaylı düşüş</item>
+         <item>Yandan kayma</item>
+         <item>Büyüyerek belirme</item>
+@@ -515,6 +516,7 @@
+     </string-array>
+     <string-array name="loxy_notif_anim_values" translatable="false">
+         <item>notch_detach</item>
++        <item>island</item>
+         <item>spring_drop</item>
+         <item>slide_side</item>
+         <item>pop</item>
+-- 
+2.43.0
+

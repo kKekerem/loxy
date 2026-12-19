@@ -1,0 +1,2 @@
+7b373f8fd51aeb303ae63c46be5902a12d8382ec Loxy OS <loxy@localhost> Tue Oct 20 21:33:44 2026 +0300 WIP: uncommitted Loxy work saved as is
+be4dad6f9d8a702cfe43aabb828a3f22ff068de7 Android Developer <developer@aosp.local> Wed Nov 11 01:42:37 2026 +0300 LoxyCamera (old): rename the module, superseded by vendor/loxy LoxyCamera

@@ -1,0 +1,40 @@
+From 06a2b5b5923631e2ddd1bc65735d39401d240bb2 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 23 Oct 2026 05:04:31 +0300
+Subject: [PATCH] Dialer: use the AndroidX component factory
+
+The support library 28 (still bundled for Glide 4.5) and AndroidX both declare an
+appComponentFactory; keep the AndroidX one.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Iaff95cb8a35da9af6e2f2d1f00e8b7ba4e375dd6
+---
+ AndroidManifest.xml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 7a56af5..0abad6e 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -14,6 +14,7 @@
+ -->
+ 
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
++  xmlns:tools="http://schemas.android.com/tools"
+   coreApp="true"
+   package="com.android.dialer"
+   android:versionCode="2900000"
+@@ -121,7 +122,9 @@
+     android:supportsRtl="true"
+     android:usesCleartextTraffic="false"
+     android:enableOnBackInvokedCallback="false"
+-    android:extractNativeLibs="true">
++    android:extractNativeLibs="true"
++    android:appComponentFactory="androidx.core.app.CoreComponentFactory"
++    tools:replace="android:appComponentFactory">
+   </application>
+ 
+ </manifest>
+-- 
+2.43.0
+

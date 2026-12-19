@@ -1,0 +1,71 @@
+From 02fc36f8b56ac11d7fec5e05fd0c524e5b6d8143 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 08:48:38 +0300
+Subject: [PATCH] =?UTF-8?q?LoxyClocks:=20cam=20saat=20daha=20dolgun=20ve?=
+ =?UTF-8?q?=20parlak=20(buzlu=20%40,=20a=C4=9F=C4=B1rl=C4=B1k=20650,=20opa?=
+ =?UTF-8?q?kl=C4=B1k=20%92)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt   | 6 ++++--
+ .../LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt    | 7 ++++---
+ 2 files changed, 8 insertions(+), 5 deletions(-)
+
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+index 53183fa..cd3839f 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+@@ -85,7 +85,7 @@ class LoxyClockView(
+ 
+     // Editor values
+     private var glass = true
+-    private var alphaPct = 70
++    private var alphaPct = 92
+     private var weight = 500
+     private var userColor = 0
+     private var sizePct = 100
+@@ -301,7 +301,7 @@ class LoxyClockView(
+     private fun reload() {
+         val cr = context.contentResolver
+         glass = LoxyKeys.getBool(cr, LoxyKeys.CLOCK_GLASS, true)
+-        alphaPct = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_ALPHA, 70).coerceIn(10, 100)
++        alphaPct = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_ALPHA, 92).coerceIn(10, 100)
+         weight = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_WEIGHT, defaultWeight())
+         userColor = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_COLOR, 0)
+         sizePct = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_SIZE, 100).coerceIn(50, 150)
+@@ -325,6 +325,8 @@ class LoxyClockView(
+         LoxyClockStyle.SERIF -> 400
+         LoxyClockStyle.SANS -> 700
+         LoxyClockStyle.CURSIVE -> 500
++        // Glass: full-bodied numerals, the glass needs area to show (11 Nov).
++        LoxyClockStyle.GLASS -> 650
+         else -> 500
+     }
+ 
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
+index 66afbc8..12430dc 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
+@@ -222,12 +222,13 @@ class LoxyGlassNumerals(private val view: View) {
+               // Refraction: the wallpaper bends towards the inside of the numeral at its edges.
+               float2 refr = -dir * slope * 14.0 * uDp;
+               float3 back = float3(uBack.eval(p + refr).rgb) * (1.0 - uDim);
+-              // Frosted glass with a hint of the clock colour.
+-              float3 glass = mix(back, float3(1.0), 0.12);
++              // Frosted glass with a hint of the clock colour. Bright enough to read as solid
++              // numerals over dark wallpapers too (user, 11 Nov: the clear glass looked empty).
++              float3 glass = mix(back, float3(1.0), 0.40);
+               glass = mix(glass, uTint.rgb, uTintAmt);
+               float rim = clamp(dot(dir, uLight), 0.0, 1.0) * slope;
+               float shade = clamp(dot(dir, -uLight), 0.0, 1.0) * slope;
+-              glass += rim * 0.65 + slope * 0.08;
++              glass += rim * 0.50 + slope * 0.06;
+               glass -= shade * 0.10;
+               glass = clamp(glass, 0.0, 1.0);
+               float a = cover * uAlpha;
+-- 
+2.43.0
+

@@ -1,0 +1,1405 @@
+From 4c54b47455e0a3890aff4db010cb9f44e8c76e3d Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 3 Dec 2026 21:34:22 +0300
+Subject: [PATCH] =?UTF-8?q?153:=20hareket=20sistemi,=20e=C4=9Fim=20=C4=B1?=
+ =?UTF-8?q?=C5=9F=C4=B1=C4=9F=C4=B1,=20sayfa=20(sheet)=20ve=20ba=C4=9Flam?=
+ =?UTF-8?q?=20men=C3=BCs=C3=BC=20elle?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LoxyMotion (iOS hissine ayarlı yay ön ayarları, lastik bant, fırlatma izdüşümü, durak seçimi, hız izleyici,
+2B yay, basma geri bildirimi), LoxyTilt (süreç başına tek yerçekimi dinleyicisi, yaylı ışık yönü),
+LoxySheetView (duraklar, iç içe kaydırma devri, lastik bant, kapatma eşiği, klavye/gezinme boşluğu),
+LoxyMenuView (kaynaktan büyüyen cam menü, sürükleyerek seçme, gruplar, onay işareti, yıkıcı satır).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../src/com/loxy/common/LoxyMenuView.java     | 447 +++++++++++++++
+ .../src/com/loxy/common/LoxyMotion.java       | 263 +++++++++
+ .../src/com/loxy/common/LoxySheetView.java    | 523 ++++++++++++++++++
+ .../src/com/loxy/common/LoxyTilt.java         | 118 ++++
+ 4 files changed, 1351 insertions(+)
+ create mode 100755 lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java
+ create mode 100755 lib/LoxyCommon/src/com/loxy/common/LoxyMotion.java
+ create mode 100755 lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java
+ create mode 100755 lib/LoxyCommon/src/com/loxy/common/LoxyTilt.java
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java b/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java
+new file mode 100755
+index 0000000..702b46e
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java
+@@ -0,0 +1,447 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.Typeface;
++import android.graphics.drawable.Drawable;
++import android.text.TextPaint;
++import android.text.TextUtils;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.accessibility.AccessibilityEvent;
++import android.widget.FrameLayout;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Context / pull-down menu drawn by hand (items 151 / 153): the glass card that grows out of the element that opened
++ * it (long press on an icon, the Home Screen "Düzenle" button, a toolbar button).
++ *
++ * <ul>
++ *   <li>Rows with title, optional subtitle, trailing glyph, a checkmark state, destructive (red) and disabled rows;
++ *       groups separated by a thick divider; an optional small header.</li>
++ *   <li>Opens from the anchor point: scale from about 0.25 and fade on {@link LoxyMotion#MENU}, so the card looks like
++ *       it is pulled out of the source; closes back into it.</li>
++ *   <li>Placement: below the anchor if it fits, else above; kept inside the screen with a 12 dp margin; aligned to the
++ *       anchor's leading or trailing edge, whichever leaves more room.</li>
++ *   <li>Drag to choose: the finger that opened the menu (or any touch) can slide over the rows; the row under the
++ *       finger lights up with a tick on every change and is chosen on release, like the reference system.</li>
++ *   <li>Taps outside close it. Accessibility: each row is announced; TalkBack can activate rows.</li>
++ * </ul>
++ */
++public class LoxyMenuView extends FrameLayout {
++
++    /** One row. */
++    public static final class Item {
++        public final int id;
++        public final CharSequence title;
++        public CharSequence subtitle;
++        public Drawable icon;
++        public boolean checked;
++        public boolean destructive;
++        public boolean enabled = true;
++        /** True: a group divider is drawn above this row. */
++        public boolean groupStart;
++
++        public Item(int id, CharSequence title) {
++            this.id = id;
++            this.title = title;
++        }
++
++        public Item icon(Drawable d) {
++            icon = d;
++            return this;
++        }
++
++        public Item subtitle(CharSequence s) {
++            subtitle = s;
++            return this;
++        }
++
++        public Item checked(boolean c) {
++            checked = c;
++            return this;
++        }
++
++        public Item destructive() {
++            destructive = true;
++            return this;
++        }
++
++        public Item disabled() {
++            enabled = false;
++            return this;
++        }
++
++        public Item newGroup() {
++            groupStart = true;
++            return this;
++        }
++    }
++
++    public interface OnItemListener {
++        void onItem(LoxyMenuView menu, Item item);
++    }
++
++    private static final int RED = 0xFFFF3B30;
++
++    private final float mDensity;
++    private final List<Item> mItems = new ArrayList<>();
++    private final Panel mPanel;
++    private final LoxySpringValue mOpen;
++    private OnItemListener mListener;
++    private CharSequence mHeader;
++    private final Rect mAnchor = new Rect();
++    private boolean mClosing;
++    private Runnable mAfterClose;
++
++    public LoxyMenuView(Context context) {
++        super(context);
++        mDensity = getResources().getDisplayMetrics().density;
++        mPanel = new Panel(context);
++        addView(mPanel, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
++        mOpen = new LoxySpringValue(0f, LoxyMotion.MENU, (v, vel, settled) -> {
++            applyOpen(v);
++            if (settled && mClosing) finishClose();
++        });
++        setClickable(true);
++    }
++
++    public LoxyMenuView setHeader(CharSequence header) {
++        mHeader = header;
++        mPanel.requestLayout();
++        return this;
++    }
++
++    public LoxyMenuView add(Item item) {
++        mItems.add(item);
++        mPanel.requestLayout();
++        return this;
++    }
++
++    public LoxyMenuView setOnItemListener(OnItemListener l) {
++        mListener = l;
++        return this;
++    }
++
++    /** Opens the menu in [root] from [anchor] (screen-space bounds are converted to the root). */
++    public void show(ViewGroup root, View anchor) {
++        int[] a = new int[2];
++        int[] r = new int[2];
++        anchor.getLocationInWindow(a);
++        root.getLocationInWindow(r);
++        mAnchor.set(a[0] - r[0], a[1] - r[1], a[0] - r[0] + anchor.getWidth(), a[1] - r[1] + anchor.getHeight());
++        showAt(root, mAnchor);
++    }
++
++    /** Opens the menu in [root] from a rectangle in the root's coordinates. */
++    public void showAt(ViewGroup root, Rect anchorInRoot) {
++        mAnchor.set(anchorInRoot);
++        if (getParent() == null) {
++            root.addView(this, new ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++        }
++        mClosing = false;
++        mOpen.snapTo(0f);
++        applyOpen(0f);
++        post(() -> {
++            place();
++            mOpen.setSpring(LoxyMotion.MENU);
++            mOpen.animateTo(1f);
++            mPanel.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED);
++        });
++    }
++
++    public void dismiss() {
++        dismiss(null);
++    }
++
++    private void dismiss(Runnable after) {
++        if (mClosing) return;
++        mClosing = true;
++        mAfterClose = after;
++        mOpen.setSpring(LoxyMotion.SNAPPY);
++        mOpen.animateTo(0f);
++    }
++
++    private void finishClose() {
++        ViewGroup p = (ViewGroup) getParent();
++        if (p != null) p.removeView(this);
++        Runnable r = mAfterClose;
++        mAfterClose = null;
++        if (r != null) r.run();
++    }
++
++    // ------------------------------------------------------------------ placement
++
++    private void place() {
++        float margin = 12f * mDensity;
++        float gap = 8f * mDensity;
++        int w = mPanel.getMeasuredWidth();
++        int h = mPanel.getMeasuredHeight();
++        float below = getHeight() - mAnchor.bottom - gap - margin;
++        boolean down = below >= h || mAnchor.top - gap - margin < h && below >= mAnchor.top;
++        float top = down ? mAnchor.bottom + gap : mAnchor.top - gap - h;
++        top = Math.max(margin, Math.min(getHeight() - margin - h, top));
++        boolean alignLeft = mAnchor.centerX() < getWidth() / 2f;
++        float left = alignLeft ? mAnchor.left : mAnchor.right - w;
++        left = Math.max(margin, Math.min(getWidth() - margin - w, left));
++        mPanel.setX(left);
++        mPanel.setY(top);
++        // grow from the point of the anchor nearest to the panel
++        float px = Math.max(0f, Math.min(w, mAnchor.centerX() - left));
++        float py = down ? 0f : h;
++        mPanel.setPivotX(px);
++        mPanel.setPivotY(py);
++    }
++
++    private void applyOpen(float v) {
++        float s = 0.25f + 0.75f * v;
++        mPanel.setScaleX(s);
++        mPanel.setScaleY(s);
++        mPanel.setAlpha(Math.max(0f, Math.min(1f, v * 1.6f)));
++    }
++
++    @Override
++    public boolean onTouchEvent(MotionEvent e) {
++        if (e.getActionMasked() == MotionEvent.ACTION_UP) dismiss();
++        return true;
++    }
++
++    /** Lets the touch that opened the menu (still down on the anchor) slide into it. */
++    public boolean forwardTouch(MotionEvent screenEvent) {
++        MotionEvent e = MotionEvent.obtain(screenEvent);
++        int[] p = new int[2];
++        mPanel.getLocationOnScreen(p);
++        e.setLocation(screenEvent.getRawX() - p[0], screenEvent.getRawY() - p[1]);
++        boolean r = mPanel.trackFinger(e);
++        e.recycle();
++        return r;
++    }
++
++    // ------------------------------------------------------------------ the card
++
++    private final class Panel extends View {
++        private final LoxyGlass.GlassDrawable mGlass;
++        private final LoxyGlass.Style mStyle;
++        private final TextPaint mTitle = new TextPaint(Paint.ANTI_ALIAS_FLAG);
++        private final TextPaint mSub = new TextPaint(Paint.ANTI_ALIAS_FLAG);
++        private final TextPaint mHead = new TextPaint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint mLine = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint mHi = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final RectF mRow = new RectF();
++        private float[] mTops = new float[0];
++        private float[] mHeights = new float[0];
++        private int mHot = -1;
++        private final LoxySpringValue mHotAlpha;
++
++        Panel(Context context) {
++            super(context);
++            mStyle = LoxyGlass.style(context, LoxyGlass.THICK);
++            mGlass = new LoxyGlass.GlassDrawable(mStyle, mDensity);
++            mGlass.setRounded(26f * mDensity, LoxySquircle.N_CARD, LoxySquircle.CORNER_ALL);
++            mGlass.setCallback(this);
++            setBackground(null);
++            float fs = getResources().getConfiguration().fontScale;
++            mTitle.setTextSize(17f * mDensity * fs);
++            mSub.setTextSize(13f * mDensity * fs);
++            mHead.setTextSize(13f * mDensity * fs);
++            mTitle.setTypeface(Typeface.create(Typeface.DEFAULT, 400, false));
++            mHotAlpha = new LoxySpringValue(0f, LoxyMotion.SNAPPY, (v, vel, s) -> invalidate());
++            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
++            setElevation(0f);
++        }
++
++        @Override
++        protected void onMeasure(int wSpec, int hSpec) {
++            int w = Math.round(250f * mDensity);
++            float y = 0f;
++            int n = mItems.size();
++            mTops = new float[n];
++            mHeights = new float[n];
++            if (!TextUtils.isEmpty(mHeader)) y += 34f * mDensity;
++            for (int i = 0; i < n; i++) {
++                Item it = mItems.get(i);
++                if (it.groupStart && i > 0) y += 8f * mDensity;
++                mTops[i] = y;
++                mHeights[i] = (TextUtils.isEmpty(it.subtitle) ? 44f : 58f) * mDensity;
++                y += mHeights[i];
++            }
++            setMeasuredDimension(w, Math.round(y));
++        }
++
++        @Override
++        protected void onDraw(Canvas c) {
++            float w = getWidth();
++            mGlass.setBounds(0, 0, getWidth(), getHeight());
++            mGlass.draw(c);
++            float pad = 16f * mDensity;
++            if (!TextUtils.isEmpty(mHeader)) {
++                mHead.setColor(mStyle.labelSecondary());
++                CharSequence h = TextUtils.ellipsize(mHeader, mHead, w - 2 * pad, TextUtils.TruncateAt.END);
++                c.drawText(h, 0, h.length(), pad, 22f * mDensity, mHead);
++            }
++            for (int i = 0; i < mItems.size(); i++) {
++                Item it = mItems.get(i);
++                float top = mTops[i];
++                float hgt = mHeights[i];
++                if (it.groupStart && i > 0) {
++                    mLine.setColor(mStyle.dark ? 0x40000000 : 0x14000000);
++                    c.drawRect(0f, top - 8f * mDensity, w, top, mLine);
++                } else if (i > 0) {
++                    mLine.setColor(mStyle.separator());
++                    c.drawRect(pad, top, w, top + Math.max(1f, 0.5f * mDensity), mLine);
++                }
++                if (i == mHot && it.enabled) {
++                    mHi.setColor(mStyle.dark ? 0x26FFFFFF : 0x1A000000);
++                    mHi.setAlpha(Math.round(mHi.getAlpha() * Math.min(1f, mHotAlpha.value())));
++                    mRow.set(0f, top, w, top + hgt);
++                    c.drawRect(mRow, mHi);
++                }
++                int color = it.destructive ? RED : mStyle.labelPrimary();
++                float alpha = it.enabled ? 1f : 0.35f;
++                float textLeft = pad + (anyChecked() ? 26f * mDensity : 0f);
++                if (it.checked) {
++                    drawCheck(c, pad + 8f * mDensity, top + hgt / 2f, color, alpha);
++                }
++                float maxText = w - textLeft - pad - (it.icon != null ? 34f * mDensity : 0f);
++                mTitle.setColor(color);
++                mTitle.setAlpha(Math.round(mTitle.getAlpha() * alpha));
++                CharSequence t = TextUtils.ellipsize(it.title, mTitle, maxText, TextUtils.TruncateAt.END);
++                Paint.FontMetrics fm = mTitle.getFontMetrics();
++                if (TextUtils.isEmpty(it.subtitle)) {
++                    c.drawText(t, 0, t.length(), textLeft, top + hgt / 2f - (fm.ascent + fm.descent) / 2f, mTitle);
++                } else {
++                    c.drawText(t, 0, t.length(), textLeft, top + 24f * mDensity, mTitle);
++                    mSub.setColor(mStyle.labelSecondary());
++                    mSub.setAlpha(Math.round(mSub.getAlpha() * alpha));
++                    CharSequence s = TextUtils.ellipsize(it.subtitle, mSub, maxText, TextUtils.TruncateAt.END);
++                    c.drawText(s, 0, s.length(), textLeft, top + 44f * mDensity, mSub);
++                }
++                if (it.icon != null) {
++                    int s = Math.round(20f * mDensity);
++                    int r = Math.round(w - pad);
++                    int cy = Math.round(top + hgt / 2f);
++                    it.icon.setBounds(r - s, cy - s / 2, r, cy + s / 2);
++                    it.icon.setTint(color);
++                    it.icon.setAlpha(Math.round(255 * alpha));
++                    it.icon.draw(c);
++                }
++            }
++        }
++
++        private boolean anyChecked() {
++            for (Item it : mItems) if (it.checked) return true;
++            return false;
++        }
++
++        private void drawCheck(Canvas c, float cx, float cy, int color, float alpha) {
++            mLine.setColor(color);
++            mLine.setAlpha(Math.round(255 * alpha));
++            mLine.setStyle(Paint.Style.STROKE);
++            mLine.setStrokeWidth(2f * mDensity);
++            mLine.setStrokeCap(Paint.Cap.ROUND);
++            mLine.setStrokeJoin(Paint.Join.ROUND);
++            float s = 5f * mDensity;
++            android.graphics.Path p = new android.graphics.Path();
++            p.moveTo(cx - s, cy);
++            p.lineTo(cx - s * 0.3f, cy + s * 0.75f);
++            p.lineTo(cx + s * 1.1f, cy - s * 0.9f);
++            c.drawPath(p, mLine);
++            mLine.setStyle(Paint.Style.FILL);
++        }
++
++        private int rowAt(float y) {
++            for (int i = 0; i < mTops.length; i++) {
++                if (y >= mTops[i] && y < mTops[i] + mHeights[i]) return i;
++            }
++            return -1;
++        }
++
++        boolean trackFinger(MotionEvent e) {
++            int row = (e.getX() >= 0 && e.getX() <= getWidth()) ? rowAt(e.getY()) : -1;
++            switch (e.getActionMasked()) {
++                case MotionEvent.ACTION_DOWN:
++                case MotionEvent.ACTION_MOVE:
++                    if (row != mHot) {
++                        mHot = row;
++                        if (row >= 0 && mItems.get(row).enabled) {
++                            LoxyHaptics.tick(this);
++                            mHotAlpha.snapTo(0.4f);
++                            mHotAlpha.animateTo(1f);
++                        }
++                        invalidate();
++                    }
++                    return true;
++                case MotionEvent.ACTION_UP:
++                    if (row >= 0) choose(row);
++                    else if (mHot != -1) {
++                        mHot = -1;
++                        invalidate();
++                    }
++                    return true;
++                case MotionEvent.ACTION_CANCEL:
++                    mHot = -1;
++                    invalidate();
++                    return true;
++                default:
++                    return true;
++            }
++        }
++
++        private void choose(int row) {
++            Item it = mItems.get(row);
++            if (!it.enabled) {
++                LoxyHaptics.reject(this);
++                return;
++            }
++            mHot = row;
++            invalidate();
++            dismiss(() -> {
++                if (mListener != null) mListener.onItem(LoxyMenuView.this, it);
++            });
++        }
++
++        @Override
++        public boolean onTouchEvent(MotionEvent e) {
++            return trackFinger(e);
++        }
++
++        @Override
++        protected boolean verifyDrawable(Drawable who) {
++            return who == mGlass || super.verifyDrawable(who);
++        }
++
++        @Override
++        public void onInitializeAccessibilityNodeInfo(android.view.accessibility.AccessibilityNodeInfo info) {
++            super.onInitializeAccessibilityNodeInfo(info);
++            info.setClassName("android.widget.ListView");
++            StringBuilder sb = new StringBuilder();
++            for (Item it : mItems) {
++                if (sb.length() > 0) sb.append(", ");
++                sb.append(it.title);
++            }
++            info.setContentDescription(sb);
++        }
++
++        @Override
++        protected void onDetachedFromWindow() {
++            mHotAlpha.stop();
++            super.onDetachedFromWindow();
++        }
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        mOpen.stop();
++        super.onDetachedFromWindow();
++    }
++}
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyMotion.java b/lib/LoxyCommon/src/com/loxy/common/LoxyMotion.java
+new file mode 100755
+index 0000000..cd266e8
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyMotion.java
+@@ -0,0 +1,263 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++import android.view.MotionEvent;
++import android.view.VelocityTracker;
++import android.view.View;
++
++/**
++ * Loxy motion system (item 153, foundation of every control): spring presets tuned to feel like the system this
++ * design follows, physics helpers for gestures (rubber banding, fling projection, detent choice), a velocity
++ * tracker wrapper and a small multi-dimensional spring for 2D motion. Everything is a spring or a physical
++ * projection; nothing here runs on a fixed duration (the constitution forbids duration animators).
++ *
++ * <p>Spring arrays are {stiffness, dampingRatio} for {@link LoxySpringValue} (unit mass). The presets are the
++ * response / damping pairs of the reference system converted to stiffness: k = (2 pi / response)^2.
++ */
++public final class LoxyMotion {
++
++    private LoxyMotion() { }
++
++    // ------------------------------------------------------------------ spring presets
++
++    /** response 0.55 s, damping 1.0: smooth, no overshoot (default for most UI). */
++    public static final float[] SMOOTH = spring(0.55f, 1.0f);
++    /** response 0.50 s, damping 0.70: a visible bounce (playful elements, island, sheets on release). */
++    public static final float[] BOUNCY = spring(0.50f, 0.70f);
++    /** response 0.35 s, damping 0.85: quick and tight (toggles, selection thumbs). */
++    public static final float[] SNAPPY = spring(0.35f, 0.85f);
++    /** response 0.15 s, damping 0.86: follows a finger with a hint of lag (interactive drags). */
++    public static final float[] INTERACTIVE = spring(0.15f, 0.86f);
++    /** response 0.25 s, damping 0.90: press-down feedback. */
++    public static final float[] PRESS_DOWN = spring(0.25f, 0.90f);
++    /** response 0.40 s, damping 0.60: press release (springs back with a little overshoot). */
++    public static final float[] PRESS_UP = spring(0.40f, 0.60f);
++    /** response 0.42 s, damping 0.82: sheets and panels settling into a detent. */
++    public static final float[] SHEET = spring(0.42f, 0.82f);
++    /** response 0.38 s, damping 0.78: menus growing out of their source. */
++    public static final float[] MENU = spring(0.38f, 0.78f);
++    /** response 0.60 s, damping 0.92: large surfaces (full-screen transitions). */
++    public static final float[] LARGE = spring(0.60f, 0.92f);
++
++    /** {stiffness, damping} from a response time in seconds and a damping ratio. */
++    public static float[] spring(float responseSeconds, float dampingRatio) {
++        float w = (float) (2.0 * Math.PI / Math.max(0.02f, responseSeconds));
++        return new float[] {w * w, dampingRatio};
++    }
++
++    /**
++     * Same preset scaled by the user's motion speed (Loxy UI > Hareket hızı, 100 = as designed, larger is
++     * faster): stiffness grows with the square of the speed factor so the response time scales linearly.
++     */
++    public static float[] scaled(float[] spring, int speedPercent) {
++        float k = Math.max(0.25f, Math.min(4f, speedPercent / 100f));
++        return new float[] {spring[0] * k * k, spring[1]};
++    }
++
++    // ------------------------------------------------------------------ gesture physics
++
++    /**
++     * Rubber band: maps an overshoot [offset] past a limit to the displayed offset. [dimension] is the size of the
++     * dragged element; the result never exceeds about half of it, approaching it ever more slowly.
++     * Classic formula: (1 - 1 / (offset * c / d + 1)) * d with c = 0.55.
++     */
++    public static float rubberBand(float offset, float dimension) {
++        if (dimension <= 0f) return 0f;
++        float c = 0.55f;
++        float sign = Math.signum(offset);
++        float x = Math.abs(offset);
++        return sign * (1f - 1f / (x * c / dimension + 1f)) * dimension;
++    }
++
++    /** Clamps [value] into [min, max] with a rubber band past both ends (dimension = size of the element). */
++    public static float rubberClamp(float value, float min, float max, float dimension) {
++        if (value < min) return min + rubberBand(value - min, dimension);
++        if (value > max) return max + rubberBand(value - max, dimension);
++        return value;
++    }
++
++    /**
++     * Where a fling with [velocity] (px/s) would come to rest under the given deceleration rate (per millisecond,
++     * 0.998 = normal scroll, 0.99 = fast stop). Used to pick detents and pages the way a scroll view decides.
++     */
++    public static float project(float velocity, float decelerationRate) {
++        float d = Math.max(0.9f, Math.min(0.9999f, decelerationRate));
++        return (velocity / 1000f) * d / (1f - d);
++    }
++
++    /** {@link #project} with the normal deceleration rate. */
++    public static float project(float velocity) {
++        return project(velocity, 0.998f);
++    }
++
++    /**
++     * Picks the index of the detent nearest to where the gesture would end: current position plus the projected
++     * fling. [detents] must be sorted ascending.
++     */
++    public static int nearestDetent(float position, float velocity, float[] detents) {
++        float target = position + project(velocity, 0.99f);
++        int best = 0;
++        float bestD = Float.MAX_VALUE;
++        for (int i = 0; i < detents.length; i++) {
++            float d = Math.abs(detents[i] - target);
++            if (d < bestD) {
++                bestD = d;
++                best = i;
++            }
++        }
++        return best;
++    }
++
++    /** Initial spring velocity (in "progress per second") when a gesture hands over to a spring. */
++    public static float relativeVelocity(float pxPerSecond, float from, float to) {
++        float span = to - from;
++        return Math.abs(span) < 1e-3f ? 0f : pxPerSecond / span;
++    }
++
++    /** Linear interpolation. */
++    public static float lerp(float a, float b, float t) {
++        return a + (b - a) * t;
++    }
++
++    /** Maps [v] from [a, b] to 0..1, clamped. */
++    public static float progress(float v, float a, float b) {
++        if (a == b) return v >= b ? 1f : 0f;
++        return Math.max(0f, Math.min(1f, (v - a) / (b - a)));
++    }
++
++    // ------------------------------------------------------------------ velocity
++
++    /** Thin wrapper over {@link VelocityTracker} that also remembers the start of the gesture. */
++    public static final class Tracker {
++        private VelocityTracker mTracker;
++        private float mStartX;
++        private float mStartY;
++
++        public void down(MotionEvent e) {
++            if (mTracker == null) mTracker = VelocityTracker.obtain();
++            else mTracker.clear();
++            mTracker.addMovement(e);
++            mStartX = e.getRawX();
++            mStartY = e.getRawY();
++        }
++
++        public void move(MotionEvent e) {
++            if (mTracker != null) mTracker.addMovement(e);
++        }
++
++        /** Velocity in px/s, [maxVelocity] clamps it (ViewConfiguration's maximum fling velocity). */
++        public float[] velocity(float maxVelocity) {
++            if (mTracker == null) return new float[] {0f, 0f};
++            mTracker.computeCurrentVelocity(1000, maxVelocity);
++            return new float[] {mTracker.getXVelocity(), mTracker.getYVelocity()};
++        }
++
++        public float dx(MotionEvent e) {
++            return e.getRawX() - mStartX;
++        }
++
++        public float dy(MotionEvent e) {
++            return e.getRawY() - mStartY;
++        }
++
++        public void recycle() {
++            if (mTracker != null) {
++                mTracker.recycle();
++                mTracker = null;
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------ 2D spring
++
++    /**
++     * Two springs sharing one preset for 2D motion (a dragged card flying back, a lens following a finger).
++     * Calls [listener] on every frame with both values.
++     */
++    public static final class Spring2D {
++        public interface Listener {
++            void onUpdate(float x, float y, boolean settled);
++        }
++
++        private final LoxySpringValue mX;
++        private final LoxySpringValue mY;
++        private final Listener mListener;
++        private boolean mXSettled = true;
++        private boolean mYSettled = true;
++
++        public Spring2D(float x, float y, float[] spring, Listener listener) {
++            mListener = listener;
++            mX = new LoxySpringValue(x, spring, (v, vel, settled) -> {
++                mXSettled = settled;
++                notifyListener();
++            });
++            mY = new LoxySpringValue(y, spring, (v, vel, settled) -> {
++                mYSettled = settled;
++                notifyListener();
++            });
++        }
++
++        private void notifyListener() {
++            if (mListener != null) mListener.onUpdate(mX.value(), mY.value(), mXSettled && mYSettled);
++        }
++
++        public void animateTo(float x, float y) {
++            mXSettled = false;
++            mYSettled = false;
++            mX.animateTo(x);
++            mY.animateTo(y);
++        }
++
++        /** Hands a gesture's velocity (px/s) to the springs, then animates to the target. */
++        public void flingTo(float x, float y, float vx, float vy) {
++            mX.kick(vx);
++            mY.kick(vy);
++            animateTo(x, y);
++        }
++
++        public void snapTo(float x, float y) {
++            mX.snapTo(x);
++            mY.snapTo(y);
++            mXSettled = true;
++            mYSettled = true;
++        }
++
++        public float x() {
++            return mX.value();
++        }
++
++        public float y() {
++            return mY.value();
++        }
++
++        public void stop() {
++            mX.stop();
++            mY.stop();
++        }
++    }
++
++    // ------------------------------------------------------------------ press feedback
++
++    /**
++     * Press feedback for any view: sinks it to [pressedScale] with {@link #PRESS_DOWN}, releases with
++     * {@link #PRESS_UP} (a small overshoot). Returns the spring so the caller can also read it for highlights.
++     */
++    public static LoxySpringValue pressScale(View view, float pressedScale) {
++        final float k = 1f - pressedScale;
++        LoxySpringValue s = new LoxySpringValue(0f, PRESS_DOWN, (v, vel, settled) -> {
++            float scale = 1f - k * v;
++            view.setScaleX(scale);
++            view.setScaleY(scale);
++        });
++        return s;
++    }
++
++    /** Presses / releases a {@link #pressScale} spring with the matching preset. */
++    public static void setPressed(LoxySpringValue pressSpring, boolean pressed) {
++        pressSpring.setSpring(pressed ? PRESS_DOWN : PRESS_UP);
++        pressSpring.animateTo(pressed ? 1f : 0f);
++    }
++}
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java b/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java
+new file mode 100755
+index 0000000..96899da
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java
+@@ -0,0 +1,523 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Insets;
++import android.graphics.Paint;
++import android.graphics.RectF;
++import android.os.Bundle;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewConfiguration;
++import android.view.ViewGroup;
++import android.view.WindowInsets;
++import android.view.accessibility.AccessibilityNodeInfo;
++import android.widget.FrameLayout;
++
++/**
++ * Bottom sheet drawn by hand (items 151 / 153; e.g. the Home Screen "Özelleştir" sheet, the Control Center
++ * detail panels, the lock screen gallery editor).
++ *
++ * <ul>
++ *   <li>Detents as fractions of the container height (default: medium 0.5 and large 0.92), or fit-to-content.</li>
++ *   <li>Interactive drag from anywhere on the sheet; scrollable content hands the gesture over when it is scrolled
++ *       to its top (nested scrolling parent), the same way the reference system does it.</li>
++ *   <li>Release picks the detent nearest to the projected end of the fling and settles on {@link LoxyMotion#SHEET}
++ *       with the gesture's velocity; above the top detent the sheet rubber-bands.</li>
++ *   <li>Pull below the lowest detent far or fast enough and it dismisses (unless {@link #setDismissible} false, then
++ *       it rubber-bands back and gives a firm tick).</li>
++ *   <li>Thick material with 38 dp superellipse top corners, a grabber, a dimming scrim that follows the position,
++ *       a soft shadow above the edge; follows the keyboard (IME insets) and the navigation bar inset.</li>
++ *   <li>Accessibility: pane title, a "dismiss" action, focus moves into the sheet when it opens.</li>
++ * </ul>
++ */
++public class LoxySheetView extends FrameLayout {
++
++    public interface Listener {
++        default void onDetentChanged(LoxySheetView sheet, int index) { }
++
++        /** 0 = hidden .. 1 = at the top detent; for hosts that recede their own content behind the sheet. */
++        default void onProgress(LoxySheetView sheet, float progress) { }
++
++        default void onDismissed(LoxySheetView sheet) { }
++    }
++
++    private static final float DISMISS_DISTANCE_FRACTION = 0.25f;
++    private static final float DISMISS_VELOCITY_DP = 1100f;
++
++    private final float mDensity;
++    private final int mTouchSlop;
++    private final float mMaxVelocity;
++    private final Paint mScrim = new Paint();
++    private final Paint mGrabber = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final RectF mRect = new RectF();
++    private final FrameLayout mSheet;
++    private final LoxyGlass.GlassDrawable mGlass;
++    private final LoxyMotion.Tracker mTracker = new LoxyMotion.Tracker();
++    private final LoxySpringValue mPos; // top of the sheet, px from the container top
++    private LoxyGlass.Style mStyle;
++    private Listener mListener;
++    private float[] mDetents = {0.5f, 0.92f};
++    private boolean mFitContent;
++    private boolean mDismissible = true;
++    private boolean mShowGrabber = true;
++    private int mDetent;
++    private boolean mDragging;
++    private boolean mNestedDragging;
++    private float mDownY;
++    private float mDownPos;
++    private boolean mDismissing;
++    private int mImeBottom;
++    private int mNavBottom;
++    private float mScrimMax = 0.32f;
++    private CharSequence mTitle;
++
++    public LoxySheetView(Context context) {
++        super(context);
++        mDensity = getResources().getDisplayMetrics().density;
++        ViewConfiguration vc = ViewConfiguration.get(context);
++        mTouchSlop = vc.getScaledTouchSlop();
++        mMaxVelocity = vc.getScaledMaximumFlingVelocity();
++        mStyle = LoxyGlass.forSurface(context, LoxyMaterial.SHEET);
++        mGlass = new LoxyGlass.GlassDrawable(mStyle, mDensity);
++        mGlass.setRounded(38f * mDensity, LoxySquircle.N_CARD, LoxySquircle.CORNER_TOP);
++        mSheet = new FrameLayout(context) {
++            @Override
++            protected void dispatchDraw(Canvas canvas) {
++                super.dispatchDraw(canvas);
++                if (mShowGrabber) drawGrabber(canvas, getWidth());
++            }
++        };
++        mSheet.setBackground(mGlass);
++        mSheet.setClipToOutline(true);
++        mSheet.setPadding(0, Math.round(20 * mDensity), 0, 0);
++        mSheet.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
++        addView(mSheet, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP));
++        mPos = new LoxySpringValue(Float.MAX_VALUE, LoxyMotion.SHEET, (v, vel, settled) -> {
++            applyPosition();
++            if (settled && mDismissing) finishDismiss();
++        });
++        setWillNotDraw(false);
++        setClickable(true);
++        setOnApplyWindowInsetsListener((v, insets) -> {
++            Insets ime = insets.getInsets(WindowInsets.Type.ime());
++            Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
++            mImeBottom = ime.bottom;
++            mNavBottom = nav.bottom;
++            mSheet.setPadding(0, mSheet.getPaddingTop(), 0, Math.max(mNavBottom, mImeBottom));
++            if (isLaidOut() && !mDragging) mPos.animateTo(detentTop(mDetent));
++            return insets;
++        });
++    }
++
++    // ------------------------------------------------------------------ API
++
++    /** Puts [content] in the sheet. */
++    public void setContent(View content) {
++        mSheet.removeAllViews();
++        mSheet.addView(content, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
++    }
++
++    public void setListener(Listener l) {
++        mListener = l;
++    }
++
++    /** Detents as fractions of the container height, ascending (e.g. 0.5f, 0.92f). */
++    public void setDetents(float... fractions) {
++        mDetents = fractions.clone();
++        java.util.Arrays.sort(mDetents);
++        mFitContent = false;
++        mDetent = Math.min(mDetent, mDetents.length - 1);
++    }
++
++    /** One detent that fits the content's measured height (capped at 92 %). */
++    public void setFitToContent() {
++        mFitContent = true;
++        mDetents = new float[] {1f};
++        mDetent = 0;
++    }
++
++    public void setDismissible(boolean dismissible) {
++        mDismissible = dismissible;
++    }
++
++    public void setGrabberVisible(boolean visible) {
++        mShowGrabber = visible;
++        mSheet.invalidate();
++    }
++
++    public void setScrimAlpha(float maxAlpha) {
++        mScrimMax = maxAlpha;
++        invalidate();
++    }
++
++    public void setMaterial(LoxyGlass.Style style) {
++        mStyle = style;
++        mGlass.setStyle(style);
++        mSheet.invalidate();
++    }
++
++    public void setTitle(CharSequence title) {
++        mTitle = title;
++        mSheet.setAccessibilityPaneTitle(title);
++    }
++
++    /** Adds the sheet to [root] (match parent) and springs it up to detent [index]. */
++    public void show(ViewGroup root, int index) {
++        if (getParent() == null) {
++            root.addView(this, new ViewGroup.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++        }
++        mDismissing = false;
++        mDetent = Math.max(0, Math.min(mDetents.length - 1, index));
++        post(() -> {
++            mPos.snapTo(getHeight());
++            mPos.setSpring(LoxyMotion.SHEET);
++            mPos.animateTo(detentTop(mDetent));
++            mSheet.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED);
++        });
++    }
++
++    public void dismiss() {
++        if (mDismissing) return;
++        mDismissing = true;
++        mPos.setSpring(LoxyMotion.SMOOTH);
++        mPos.animateTo(getHeight() + 24f * mDensity);
++    }
++
++    public void moveToDetent(int index) {
++        int i = Math.max(0, Math.min(mDetents.length - 1, index));
++        if (i != mDetent) {
++            mDetent = i;
++            if (mListener != null) mListener.onDetentChanged(this, i);
++        }
++        mPos.setSpring(LoxyMotion.SHEET);
++        mPos.animateTo(detentTop(i));
++    }
++
++    public int getDetent() {
++        return mDetent;
++    }
++
++    public View getSheet() {
++        return mSheet;
++    }
++
++    // ------------------------------------------------------------------ geometry
++
++    private float maxSheetHeight() {
++        return getHeight() * 0.92f;
++    }
++
++    private float detentTop(int index) {
++        float h = getHeight();
++        float sheetH;
++        if (mFitContent) {
++            sheetH = Math.min(maxSheetHeight(), mSheet.getMeasuredHeight());
++        } else {
++            sheetH = h * mDetents[index];
++        }
++        return Math.max(h - maxSheetHeight(), h - sheetH - mImeBottom * 0f);
++    }
++
++    private float topLimit() {
++        return detentTop(mDetents.length - 1);
++    }
++
++    private float bottomDetentTop() {
++        return detentTop(0);
++    }
++
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
++        int h = MeasureSpec.getSize(heightMeasureSpec);
++        int w = MeasureSpec.getSize(widthMeasureSpec);
++        int sheetH = mFitContent ? Math.round(Math.min(h * 0.92f, mSheet.getMeasuredHeight()))
++                : Math.round(h * 0.92f);
++        mSheet.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
++                mFitContent ? MeasureSpec.makeMeasureSpec(Math.round(h * 0.92f), MeasureSpec.AT_MOST)
++                        : MeasureSpec.makeMeasureSpec(sheetH, MeasureSpec.EXACTLY));
++    }
++
++    @Override
++    protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
++        super.onLayout(changed, left, top, right, bottom);
++        if (mPos.value() == Float.MAX_VALUE) mPos.snapTo(bottom - top);
++        applyPosition();
++    }
++
++    private void applyPosition() {
++        float y = mPos.value();
++        if (y == Float.MAX_VALUE) return;
++        mSheet.setTranslationY(y);
++        float p = progress();
++        if (mListener != null) mListener.onProgress(this, p);
++        invalidate();
++    }
++
++    /** 0 when hidden below the screen, 1 at the top detent. */
++    private float progress() {
++        float h = getHeight();
++        float top = topLimit();
++        return LoxyMotion.progress(h - mPos.value(), 0f, Math.max(1f, h - top));
++    }
++
++    // ------------------------------------------------------------------ drawing
++
++    @Override
++    protected void onDraw(Canvas canvas) {
++        float p = Math.min(1f, progress() / Math.max(0.01f, scrimFullAt()));
++        int a = Math.round(255f * mScrimMax * Math.max(0f, Math.min(1f, p)));
++        if (a > 0) {
++            mScrim.setColor(Color.argb(a, 0, 0, 0));
++            canvas.drawRect(0f, 0f, getWidth(), getHeight(), mScrim);
++        }
++    }
++
++    /** The scrim reaches full strength at the lowest detent. */
++    private float scrimFullAt() {
++        float h = getHeight();
++        return LoxyMotion.progress(h - bottomDetentTop(), 0f, Math.max(1f, h - topLimit()));
++    }
++
++    private void drawGrabber(Canvas c, int width) {
++        float w = 36f * mDensity;
++        float h = 5f * mDensity;
++        float top = 6f * mDensity;
++        mRect.set(width / 2f - w / 2f, top, width / 2f + w / 2f, top + h);
++        mGrabber.setColor(mStyle.dark ? 0x59FFFFFF : 0x33000000);
++        c.drawRoundRect(mRect, h / 2f, h / 2f, mGrabber);
++    }
++
++    // ------------------------------------------------------------------ touch
++
++    @Override
++    public boolean onInterceptTouchEvent(MotionEvent e) {
++        switch (e.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                mTracker.down(e);
++                mDownY = e.getRawY();
++                mDownPos = mPos.value();
++                mDragging = false;
++                return false;
++            case MotionEvent.ACTION_MOVE:
++                mTracker.move(e);
++                float dy = e.getRawY() - mDownY;
++                if (Math.abs(dy) > mTouchSlop && insideSheet(e) && !childCanScroll(dy)) {
++                    startDrag();
++                    return true;
++                }
++                return false;
++            default:
++                return false;
++        }
++    }
++
++    @Override
++    public boolean onTouchEvent(MotionEvent e) {
++        switch (e.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                mTracker.down(e);
++                mDownY = e.getRawY();
++                mDownPos = mPos.value();
++                if (!insideSheet(e)) {
++                    // tap on the scrim: dismiss on release
++                    return true;
++                }
++                return true;
++            case MotionEvent.ACTION_MOVE:
++                mTracker.move(e);
++                if (!mDragging && Math.abs(e.getRawY() - mDownY) > mTouchSlop) startDrag();
++                if (mDragging) dragTo(mDownPos + (e.getRawY() - mDownY));
++                return true;
++            case MotionEvent.ACTION_UP:
++                mTracker.move(e);
++                if (mDragging) {
++                    release(mTracker.velocity(mMaxVelocity)[1]);
++                } else if (!insideSheet(e)) {
++                    if (mDismissible) dismiss();
++                    else LoxyHaptics.reject(this);
++                }
++                mTracker.recycle();
++                return true;
++            case MotionEvent.ACTION_CANCEL:
++                if (mDragging) release(0f);
++                mTracker.recycle();
++                return true;
++            default:
++                return true;
++        }
++    }
++
++    private boolean insideSheet(MotionEvent e) {
++        return e.getY() >= mPos.value();
++    }
++
++    private boolean childCanScroll(float dy) {
++        View child = mSheet.getChildCount() > 0 ? mSheet.getChildAt(0) : null;
++        if (child == null) return false;
++        // Pulling down while the content is not at its top scrolls the content; pushing up while the sheet is not at
++        // its top moves the sheet first.
++        if (dy > 0) return canScrollUp(child);
++        return mPos.value() <= topLimit() + 0.5f && canScrollDown(child);
++    }
++
++    private static boolean canScrollUp(View v) {
++        if (v.canScrollVertically(-1)) return true;
++        if (v instanceof ViewGroup) {
++            ViewGroup g = (ViewGroup) v;
++            for (int i = 0; i < g.getChildCount(); i++) {
++                if (canScrollUp(g.getChildAt(i))) return true;
++            }
++        }
++        return false;
++    }
++
++    private static boolean canScrollDown(View v) {
++        if (v.canScrollVertically(1)) return true;
++        if (v instanceof ViewGroup) {
++            ViewGroup g = (ViewGroup) v;
++            for (int i = 0; i < g.getChildCount(); i++) {
++                if (canScrollDown(g.getChildAt(i))) return true;
++            }
++        }
++        return false;
++    }
++
++    private void startDrag() {
++        mDragging = true;
++        mPos.stop();
++        getParent().requestDisallowInterceptTouchEvent(true);
++    }
++
++    private void dragTo(float y) {
++        float top = topLimit();
++        float bottomLimit = mDismissible ? getHeight() : bottomDetentTop();
++        float shown = LoxyMotion.rubberClamp(y, top, bottomLimit, getHeight() - top);
++        mPos.snapTo(shown);
++        applyPosition();
++    }
++
++    private void release(float velocityY) {
++        mDragging = false;
++        float y = mPos.value();
++        float low = bottomDetentTop();
++        float pulled = y - low;
++        boolean fastDown = velocityY > DISMISS_VELOCITY_DP * mDensity;
++        if (pulled > 0f && (pulled > (getHeight() - low) * DISMISS_DISTANCE_FRACTION || fastDown)) {
++            if (mDismissible) {
++                mPos.kick(velocityY);
++                dismiss();
++                return;
++            }
++            LoxyHaptics.edge(this);
++        }
++        float[] tops = new float[mDetents.length];
++        for (int i = 0; i < tops.length; i++) tops[i] = detentTop(i);
++        // detent tops descend with the index; nearestDetent wants ascending positions
++        float[] asc = new float[tops.length];
++        for (int i = 0; i < tops.length; i++) asc[i] = tops[tops.length - 1 - i];
++        int ascIndex = LoxyMotion.nearestDetent(y, velocityY, asc);
++        int index = tops.length - 1 - ascIndex;
++        if (index != mDetent) {
++            mDetent = index;
++            LoxyHaptics.tick(this);
++            if (mListener != null) mListener.onDetentChanged(this, index);
++        }
++        mPos.setSpring(LoxyMotion.SHEET);
++        mPos.kick(velocityY);
++        mPos.animateTo(tops[index]);
++    }
++
++    private void finishDismiss() {
++        mDismissing = false;
++        ViewGroup parent = (ViewGroup) getParent();
++        if (parent != null) parent.removeView(this);
++        if (mListener != null) mListener.onDismissed(this);
++    }
++
++    // ------------------------------------------------------------------ nested scrolling
++
++    @Override
++    public boolean onStartNestedScroll(View child, View target, int axes) {
++        return (axes & SCROLL_AXIS_VERTICAL) != 0;
++    }
++
++    @Override
++    public void onNestedScrollAccepted(View child, View target, int axes) {
++        super.onNestedScrollAccepted(child, target, axes);
++        mNestedDragging = false;
++        mPos.stop();
++    }
++
++    @Override
++    public void onNestedPreScroll(View target, int dx, int dy, int[] consumed) {
++        // Scrolling up (dy > 0) while the sheet is below its top: the sheet takes it first.
++        if (dy > 0 && mPos.value() > topLimit() + 0.5f) {
++            float next = Math.max(topLimit(), mPos.value() - dy);
++            consumed[1] = Math.round(mPos.value() - next);
++            mPos.snapTo(next);
++            mNestedDragging = true;
++            applyPosition();
++        }
++    }
++
++    @Override
++    public void onNestedScroll(View target, int dxConsumed, int dyConsumed, int dxUnconsumed, int dyUnconsumed) {
++        // The content reached its top and the finger keeps pulling down: move the sheet.
++        if (dyUnconsumed < 0) {
++            dragTo(mPos.value() - dyUnconsumed);
++            mNestedDragging = true;
++        }
++    }
++
++    @Override
++    public boolean onNestedPreFling(View target, float velocityX, float velocityY) {
++        if (mNestedDragging) {
++            release(-velocityY);
++            mNestedDragging = false;
++            return true;
++        }
++        return false;
++    }
++
++    @Override
++    public void onStopNestedScroll(View child) {
++        super.onStopNestedScroll(child);
++        if (mNestedDragging) {
++            release(0f);
++            mNestedDragging = false;
++        }
++    }
++
++    // ------------------------------------------------------------------ accessibility
++
++    @Override
++    public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo info) {
++        super.onInitializeAccessibilityNodeInfo(info);
++        if (mDismissible) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS);
++        if (mTitle != null) info.setPaneTitle(mTitle);
++    }
++
++    @Override
++    public boolean performAccessibilityAction(int action, Bundle arguments) {
++        if (action == AccessibilityNodeInfo.ACTION_DISMISS && mDismissible) {
++            dismiss();
++            return true;
++        }
++        return super.performAccessibilityAction(action, arguments);
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        mPos.stop();
++        mTracker.recycle();
++        super.onDetachedFromWindow();
++    }
++}
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyTilt.java b/lib/LoxyCommon/src/com/loxy/common/LoxyTilt.java
+new file mode 100755
+index 0000000..7d68b49
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyTilt.java
+@@ -0,0 +1,118 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++import android.content.Context;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorEventListener;
++import android.hardware.SensorManager;
++import android.os.Handler;
++import android.os.Looper;
++
++import java.util.concurrent.CopyOnWriteArrayList;
++
++/**
++ * Shared light direction for glass (item 153). Liquid glass catches a light that moves when the phone tilts; every
++ * glass surface in a process asks this one source instead of registering its own sensor listener.
++ *
++ * <ul>
++ *   <li>One gravity sensor listener per process at the "UI" rate, only while somebody listens.</li>
++ *   <li>The raw tilt is smoothed with a spring per axis, so the highlight glides instead of jittering.</li>
++ *   <li>The output is the light direction in view space, each axis -1..1, (0, -1) = light from the top.</li>
++ *   <li>Respects the user's tilt strength ({@link LoxyKeys#ICON_TILT}, 0 = off: the light stays at the top).</li>
++ * </ul>
++ */
++public final class LoxyTilt implements SensorEventListener {
++
++    public interface Listener {
++        /** Light direction in view space; both -1..1. Called on the main thread. */
++        void onLight(float x, float y);
++    }
++
++    private static LoxyTilt sInstance;
++
++    public static synchronized LoxyTilt get(Context context) {
++        if (sInstance == null) sInstance = new LoxyTilt(context.getApplicationContext());
++        return sInstance;
++    }
++
++    private final SensorManager mSensors;
++    private final Sensor mGravity;
++    private final Context mContext;
++    private final CopyOnWriteArrayList<Listener> mListeners = new CopyOnWriteArrayList<>();
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final LoxySpringValue mX;
++    private final LoxySpringValue mY;
++    private boolean mRegistered;
++    private float mStrength = 1f;
++
++    private LoxyTilt(Context context) {
++        mContext = context;
++        mSensors = context.getSystemService(SensorManager.class);
++        mGravity = mSensors == null ? null : mSensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
++        float[] spring = LoxyMotion.spring(0.6f, 1.0f);
++        mX = new LoxySpringValue(0f, spring, (v, vel, s) -> dispatch());
++        mY = new LoxySpringValue(-1f, spring, (v, vel, s) -> dispatch());
++    }
++
++    public float lightX() {
++        return mX.value();
++    }
++
++    public float lightY() {
++        return mY.value();
++    }
++
++    public void addListener(Listener l) {
++        mListeners.addIfAbsent(l);
++        l.onLight(mX.value(), mY.value());
++        updateRegistration();
++    }
++
++    public void removeListener(Listener l) {
++        mListeners.remove(l);
++        updateRegistration();
++    }
++
++    private void updateRegistration() {
++        mStrength = LoxyKeys.getInt(mContext.getContentResolver(), LoxyKeys.ICON_TILT, 60) / 100f;
++        boolean want = !mListeners.isEmpty() && mGravity != null && mStrength > 0f;
++        if (want && !mRegistered) {
++            mSensors.registerListener(this, mGravity, SensorManager.SENSOR_DELAY_UI, mMain);
++            mRegistered = true;
++        } else if (!want && mRegistered) {
++            mSensors.unregisterListener(this);
++            mRegistered = false;
++            mX.animateTo(0f);
++            mY.animateTo(-1f);
++        }
++    }
++
++    @Override
++    public void onSensorChanged(SensorEvent e) {
++        // Gravity in device coordinates: x to the right, y up. Tilting the top away (y drops) moves the light down,
++        // tilting to the right moves it to the left: the light stays fixed in the room while the glass turns.
++        float gx = e.values[0] / SensorManager.GRAVITY_EARTH;
++        float gy = e.values[1] / SensorManager.GRAVITY_EARTH;
++        float lx = clamp(-gx * 1.6f) * mStrength;
++        float ly = -1f + clamp((1f - gy) * 0.9f) * mStrength;
++        mX.animateTo(lx);
++        mY.animateTo(Math.max(-1f, Math.min(0.6f, ly)));
++    }
++
++    @Override
++    public void onAccuracyChanged(Sensor sensor, int accuracy) { }
++
++    private void dispatch() {
++        float x = mX.value();
++        float y = mY.value();
++        for (Listener l : mListeners) l.onLight(x, y);
++    }
++
++    private static float clamp(float v) {
++        return Math.max(-1f, Math.min(1f, v));
++    }
++}
+-- 
+2.43.0
+

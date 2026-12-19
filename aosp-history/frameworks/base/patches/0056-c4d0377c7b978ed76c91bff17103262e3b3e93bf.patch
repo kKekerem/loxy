@@ -1,0 +1,85 @@
+From c4d0377c7b978ed76c91bff17103262e3b3e93bf Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 10:45:15 +0300
+Subject: [PATCH] =?UTF-8?q?Duvar=20ka=C4=9F=C4=B1d=C4=B1:=20panel=20ve=20u?=
+ =?UTF-8?q?ygulama=20ge=C3=A7i=C5=9Flerinde=20hava=20efekti=20ve=20e=C4=9F?=
+ =?UTF-8?q?im=20duraklar?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 75. ImageWallpaper SystemUI sürecinde çalışıyor ve
+SystemUI'nin tek RenderThread'ini paylaşıyor. Perfetto (12 Kasım, yeni SF süreleriyle):
+duvar kağıdı 20 sn'de 845 kare çiziyor; her karesi RenderThread'de tampon bekliyor
+(ortalama 16 ms) ve panelin karelerini geciktiriyordu. Duvar kağıdı uzaklaştırılmışken
+(onZoomChanged > 0: panel hareket ediyor ya da uygulama açılıp kapanıyor) hava ve eğim
+çizilmez, resim son karesinde durur; uzaklaştırma bitince sürer.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I3b6b96490c6e1bdc151bf84b1b071da517b748db
+---
+ .../systemui/wallpapers/ImageWallpaper.java   | 27 ++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java b/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java
+index d937643c1..ed4408f77 100644
+--- a/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java
++++ b/packages/SystemUI/src/com/android/systemui/wallpapers/ImageWallpaper.java
+@@ -246,6 +246,14 @@ public class ImageWallpaper extends WallpaperService {
+         private static final float LOXY_TILT_DEAD_BAND = 0.012f;
+         /** Weather without tilt movement: one frame every other vsync (~30 fps). */
+         private static final long LOXY_WEATHER_FRAME_DELAY_MS = 16L;
++        /**
++         * Wallpaper zoom-out above which the weather and tilt pause (the shade is moving or an
++         * app opens / closes). This engine runs in SystemUI and shares its RenderThread: each
++         * wallpaper frame waited for a buffer there and delayed the shade's frames (perfetto,
++         * 12 Nov). The picture holds its last frame meanwhile.
++         */
++        private static final float LOXY_ZOOM_PAUSE = 0.001f;
++        private float mLoxyZoom;
+         /** Tilt (rad) that moves the picture by its full range. */
+         private static final float LOXY_TILT_MAX_ANGLE = 0.30f;
+         /** Spring of the slide: Loxy baseline damping, a soft stiffness for a heavy picture. */
+@@ -287,7 +295,7 @@ public class ImageWallpaper extends WallpaperService {
+                 }
+                 mLoxyTiltTarget[0] = tx;
+                 mLoxyTiltTarget[1] = ty;
+-                if (mLoxyVisible && mLoxyFrame != null) {
++                if (mLoxyVisible && mLoxyFrame != null && mLoxyZoom <= LOXY_ZOOM_PAUSE) {
+                     android.view.Choreographer.getInstance().removeFrameCallback(mLoxyTick);
+                     android.view.Choreographer.getInstance().postFrameCallback(mLoxyTick);
+                 }
+@@ -473,6 +481,10 @@ public class ImageWallpaper extends WallpaperService {
+ 
+         private void loxyDoFrame(long now) {
+             if (!mLoxyVisible || mLoxyFrame == null || mLoxyWeather == null) return;
++            if (mLoxyZoom > LOXY_ZOOM_PAUSE) {
++                mLoxyLastFrame = 0;
++                return;
++            }
+             boolean weather = com.loxy.common.LoxyWeatherLayer.isActive(loxyEffect());
+             float dt = mLoxyLastFrame == 0 ? 1f / 60f
+                     : Math.min(1f / 30f, (now - mLoxyLastFrame) / 1e9f);
+@@ -568,6 +580,19 @@ public class ImageWallpaper extends WallpaperService {
+             loxyUpdateLoop();
+         }
+ 
++        @Override
++        public void onZoomChanged(float zoom) {
++            boolean wasPaused = mLoxyZoom > LOXY_ZOOM_PAUSE;
++            mLoxyZoom = zoom;
++            boolean paused = zoom > LOXY_ZOOM_PAUSE;
++            if (paused == wasPaused) return;
++            if (paused) {
++                android.view.Choreographer.getInstance().removeFrameCallback(mLoxyTick);
++            } else {
++                loxyUpdateLoop();
++            }
++        }
++
+         @Override
+         public boolean shouldWaitForEngineShown() {
+             return true;
+-- 
+2.43.0
+

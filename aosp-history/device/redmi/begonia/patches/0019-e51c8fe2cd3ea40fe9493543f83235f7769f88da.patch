@@ -1,0 +1,50 @@
+From e51c8fe2cd3ea40fe9493543f83235f7769f88da Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 10:39:02 +0300
+Subject: [PATCH] =?UTF-8?q?begonia:=20SurfaceFlinger=20s=C3=BCreleri=20And?=
+ =?UTF-8?q?roid=2017'ye=20g=C3=B6re=20(animasyonlarda=2030=20fps)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 75 (kullanıcı: "ANIMASYONLAR HALA VE HALA KASIYOR").
+early / earlyGl SF süresi 6,5 ms idi (MIUI R, HWC birleştirmesi için). Android 17'de tam
+ekran katmanlar GPU'da birleştiriliyor (~10 ms); SF her vsync'i kaçırıp ~30 kare/sn
+çalışıyor, uygulamalar dequeueBuffer'da ~28 ms bekliyordu. Pixel benzeri süreler, telefonda
+canlı ölçüldü (kilit ekranında panel): ortanca kare 32 -> 16 ms, 10 sn'de kare 664 -> 1156,
+SF'nin kaçırdığı kare %100 -> %20.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ vendor.prop | 15 ++++++++++-----
+ 1 file changed, 10 insertions(+), 5 deletions(-)
+
+diff --git a/vendor.prop b/vendor.prop
+index c29a0ac..d869ee9 100644
+--- a/vendor.prop
++++ b/vendor.prop
+@@ -151,11 +151,16 @@ ro.vendor.mtk_wappush_support=1
+ # Android 17 the apps waited ~20 ms per frame for a buffer (LOXY_YAPILACAKLAR_1111 #24).
+ debug.hwui.skia_atrace_enabled=false
+ debug.sf.enable_transaction_tracing=false
+-debug.sf.early.app.duration=8500000
+-debug.sf.early.sf.duration=6500000
+-debug.sf.earlyGl.app.duration=8500000
+-debug.sf.earlyGl.sf.duration=6500000
+-debug.sf.late.app.duration=9000000
++# Loxy (12 Nov): SurfaceFlinger got only 6.5 ms to compose during animations (early /
++# earlyGl), tuned for MIUI R's HWC composition. On Android 17 the full-screen layers are GPU
++# composited (~10 ms), so SF missed every vsync and ran at ~30 fps; apps waited ~28 ms in
++# dequeueBuffer. Pixel-like durations, measured live on the lock screen shade: median frame
++# 32 -> 16 ms, frames in 10 s 664 -> 1156, SF missed frames 100% -> 20%.
++debug.sf.early.app.duration=16600000
++debug.sf.early.sf.duration=16600000
++debug.sf.earlyGl.app.duration=21000000
++debug.sf.earlyGl.sf.duration=13500000
++debug.sf.late.app.duration=16600000
+ debug.sf.late.sf.duration=10500000
+ debug.sf.phase_offset_threshold_for_next_vsync_ns=6100000
+ debug.sf.predict_hwc_composition_strategy=0
+-- 
+2.43.0
+

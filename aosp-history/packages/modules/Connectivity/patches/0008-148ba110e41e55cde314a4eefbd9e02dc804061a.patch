@@ -1,0 +1,48 @@
+From 148ba110e41e55cde314a4eefbd9e02dc804061a Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 29 Oct 2026 23:54:50 +0300
+Subject: [PATCH] BpfMap: stop iterating LPM_TRIE maps on kernels before 4.16
+
+BPF_MAP_GET_NEXT_KEY returns ENOTSUPP (524) for LPM_TRIE maps before
+Linux 4.16, so SingleWriterBpfMap failed to cache local_net_access_map
+and system_server died on begonia's 4.14 kernel. Treat ENOTSUPP as the
+end of the iteration; lookups, updates and deletes still work.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ie81f138b71e1bca8451e7b37d8d0eede37225857
+---
+ .../com/android/net/module/util/BpfMap.java       | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/staticlibs/device/com/android/net/module/util/BpfMap.java b/staticlibs/device/com/android/net/module/util/BpfMap.java
+index 5488706..191d418 100644
+--- a/staticlibs/device/com/android/net/module/util/BpfMap.java
++++ b/staticlibs/device/com/android/net/module/util/BpfMap.java
+@@ -219,12 +219,21 @@ public class BpfMap<K extends Struct, V extends Struct> implements IBpfMap<K, V>
+         return nativeDeleteMapEntry(mMapFd.getFd(), key.writeToBytes());
+     }
+ 
++    // Loxy legacy kernel: BPF_MAP_GET_NEXT_KEY is not implemented for LPM_TRIE maps before
++    // Linux 4.16 (ENOTSUPP); begonia runs 4.14. Treat it as "no more keys" there.
++    private static final int ENOTSUPP = 524;
++
+     private K getNextKeyInternal(@Nullable K key) throws ErrnoException {
+         byte[] rawKey = new byte[mKeySize];
+ 
+-        if (!nativeGetNextMapKey(mMapFd.getFd(),
+-                                 key == null ? null : key.writeToBytes(),
+-                                 rawKey)) return null;
++        try {
++            if (!nativeGetNextMapKey(mMapFd.getFd(),
++                                     key == null ? null : key.writeToBytes(),
++                                     rawKey)) return null;
++        } catch (ErrnoException e) {
++            if (e.errno == ENOTSUPP) return null;
++            throw e;
++        }
+ 
+         return Struct.parse(mKeyClass, rawKey);
+     }
+-- 
+2.43.0
+

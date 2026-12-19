@@ -1,0 +1,44 @@
+From 46459ec001677f7ae2543eb19c78323b4483b0f0 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Wed, 21 Oct 2026 07:13:39 +0300
+Subject: [PATCH] WIP: Settings changes at the second session limit (21 Oct)
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I71e2a4e8873314810eca35e46a40ec732006cb38
+---
+ AndroidManifest.xml                                | 2 ++
+ src/com/android/settings/loxy/LoxyPreviewView.java | 4 ++--
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/AndroidManifest.xml b/AndroidManifest.xml
+index 899024b..424fe29 100644
+--- a/AndroidManifest.xml
++++ b/AndroidManifest.xml
+@@ -66,6 +66,8 @@
+     <uses-permission android:name="android.permission.WRITE_USER_DICTIONARY"/>
+     <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES"/>
+     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
++    <!-- Loxy: the Loxy UI previews draw the real current wallpaper. -->
++    <uses-permission android:name="android.permission.READ_WALLPAPER_INTERNAL"/>
+     <uses-permission android:name="android.permission.BATTERY_STATS"/>
+     <uses-permission android:name="com.android.launcher.permission.READ_SETTINGS" />
+     <uses-permission android:name="com.android.launcher.permission.WRITE_SETTINGS" />
+diff --git a/src/com/android/settings/loxy/LoxyPreviewView.java b/src/com/android/settings/loxy/LoxyPreviewView.java
+index 14f1c6a..c205fa0 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewView.java
++++ b/src/com/android/settings/loxy/LoxyPreviewView.java
+@@ -448,9 +448,9 @@ public class LoxyPreviewView extends View {
+                 drawHomePhone(c, w * 0.70f, h, false);
+                 break;
+             default: // loxy_ui_main
+-                drawLockPhone(c, w * 0.19f, h, false);
++                drawLockPhone(c, w * 0.17f, h, false);
+                 drawHomePhone(c, w * 0.50f, h, false);
+-                drawSettingsPhone(c, w * 0.81f, h);
++                drawSettingsPhone(c, w * 0.83f, h);
+         }
+         if (animatedPage() || mTest > 0.001f) postInvalidateOnAnimation();
+     }
+-- 
+2.43.0
+

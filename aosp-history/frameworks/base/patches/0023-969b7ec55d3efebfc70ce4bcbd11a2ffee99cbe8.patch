@@ -1,0 +1,92 @@
+From 969b7ec55d3efebfc70ce4bcbd11a2ffee99cbe8 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 23:06:39 +0300
+Subject: [PATCH] SystemUI: keyword "highlight" flashes the edges; glass
+ intensity refreshes materials
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- LoxyEdgeLightController hears LoxyServices' EDGE_LIGHT_HIGHLIGHT (sender must
+  hold STATUS_BAR_SERVICE): a "vurgula" keyword filter now flashes the edges.
+- loxy_glass_liquid is a material key, so shade / notification card / volume /
+  power materials re-resolve when "Cam yoğunluğu" changes.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I864989cd9a668325758d0a87fa6cdf0a140d6dcf
+---
+ .../com/android/systemui/loxy/LoxyPrefs.kt    |  2 ++
+ .../loxy/edgelight/LoxyEdgeLightController.kt | 28 +++++++++++++++++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/LoxyPrefs.kt b/packages/SystemUI/src/com/android/systemui/loxy/LoxyPrefs.kt
+index 19729fc98..a97995a15 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/LoxyPrefs.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/LoxyPrefs.kt
+@@ -67,6 +67,8 @@ object LoxyPrefs {
+             LoxyKeys.GLASS_BLUR_RADIUS,
+             LoxyKeys.GLASS_TINT_ALPHA,
+             LoxyKeys.TRANSLUCENT_ALPHA,
++            // "Cam yoğunluğu": LoxyMaterial.resolve scales glass blur and tint by it.
++            LoxyKeys.GLASS_LIQUID,
+         )
+ 
+     private val observer =
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/edgelight/LoxyEdgeLightController.kt b/packages/SystemUI/src/com/android/systemui/loxy/edgelight/LoxyEdgeLightController.kt
+index add6a7b58..9ec52ddcf 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/edgelight/LoxyEdgeLightController.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/edgelight/LoxyEdgeLightController.kt
+@@ -18,7 +18,10 @@ package com.android.systemui.loxy.edgelight
+ 
+ import android.app.Notification
+ import android.app.NotificationManager
++import android.content.BroadcastReceiver
+ import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
+ import android.graphics.PixelFormat
+@@ -77,8 +80,31 @@ constructor(
+             }
+         }
+ 
++    /**
++     * NotiStar "highlight" keyword filters (Settings > Bildirimler > Anahtar kelime filtreleri):
++     * LoxyServices' notification listener asks for a flash when a matching notification arrives.
++     * The filter is the user's explicit request, so it flashes even with edge lighting off.
++     */
++    private val highlightReceiver =
++        object : BroadcastReceiver() {
++            override fun onReceive(c: Context, intent: Intent) {
++                val pkg = intent.getStringExtra("pkg") ?: return
++                if (!isScreenOnOrDozing()) return
++                val color = intent.getIntExtra("color", 0)
++                resolveColor(pkg, color) { resolved -> show(resolved) }
++            }
++        }
++
+     fun start() {
+         notifPipeline.addCollectionListener(collectionListener)
++        // Only senders holding STATUS_BAR_SERVICE (LoxyServices, platform signed) are heard.
++        context.registerReceiver(
++            highlightReceiver,
++            IntentFilter(ACTION_EDGE_HIGHLIGHT),
++            android.Manifest.permission.STATUS_BAR_SERVICE,
++            mainHandler,
++            Context.RECEIVER_EXPORTED,
++        )
+     }
+ 
+     private fun onNotificationPosted(entry: NotificationEntry) {
+@@ -218,5 +244,7 @@ constructor(
+ 
+     companion object {
+         private const val TAG = "LoxyEdgeLight"
++        /** LoxyServices LiveActivityListener.ACTION_EDGE_HIGHLIGHT. */
++        private const val ACTION_EDGE_HIGHLIGHT = "com.loxy.services.action.EDGE_LIGHT_HIGHLIGHT"
+     }
+ }
+-- 
+2.43.0
+

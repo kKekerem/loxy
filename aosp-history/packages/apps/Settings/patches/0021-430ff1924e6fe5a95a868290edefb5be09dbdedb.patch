@@ -1,0 +1,35 @@
+From 430ff1924e6fe5a95a868290edefb5be09dbdedb Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 21:04:33 +0300
+Subject: [PATCH] Loxy UI: dock defaults follow the One UI home (no background,
+ no button)
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I1ccd070eb73fdb357b47c8d4234a9ab7296241b1
+---
+ res/xml/loxy_page_home.xml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/res/xml/loxy_page_home.xml b/res/xml/loxy_page_home.xml
+index 26ae75f..b71d008 100644
+--- a/res/xml/loxy_page_home.xml
++++ b/res/xml/loxy_page_home.xml
+@@ -69,13 +69,13 @@
+             android:title="@string/lxs_loxy_dock_style_t"
+             android:entries="@array/loxy_dock_style_entries"
+             android:entryValues="@array/loxy_dock_style_values"
+-            android:defaultValue="float"
++            android:defaultValue="none"
+             app:useSimpleSummaryProvider="true" />
+         <SwitchPreferenceCompat
+             android:key="loxy_drawer_button"
+             android:title="@string/lxs_loxy_drawer_button_t"
+             android:summary="@string/lxs_loxy_drawer_button_s"
+-            android:defaultValue="true" />
++            android:defaultValue="false" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+-- 
+2.43.0
+

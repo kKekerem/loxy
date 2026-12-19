@@ -1,0 +1,1044 @@
+From 692eddab4db2073a8d90dc460926f7971e722925 Mon Sep 17 00:00:00 2001
+From: Loxy OS <uzem@klu.edu.tr>
+Date: Thu, 15 Oct 2026 19:19:46 +0300
+Subject: [PATCH] Loxy: home pull-down search sheet
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I8ff516105851eb56d29776552b378407943ef54e
+---
+ quickstep/AndroidManifest.xml                 |   2 +
+ .../uioverrides/QuickstepLauncher.java        |   2 +
+ res/values-tr/loxy_strings.xml                |  18 +
+ res/values/loxy_strings.xml                   |  18 +
+ .../launcher3/AbstractFloatingView.java       |   7 +-
+ src/com/android/launcher3/loxy/LoxyPress.java |  54 ++
+ .../loxy/LoxySearchPullController.java        | 128 ++++
+ .../launcher3/loxy/LoxySearchSheet.java       | 705 ++++++++++++++++++
+ 8 files changed, 932 insertions(+), 2 deletions(-)
+ create mode 100644 res/values-tr/loxy_strings.xml
+ create mode 100644 res/values/loxy_strings.xml
+ create mode 100644 src/com/android/launcher3/loxy/LoxyPress.java
+ create mode 100644 src/com/android/launcher3/loxy/LoxySearchPullController.java
+ create mode 100644 src/com/android/launcher3/loxy/LoxySearchSheet.java
+
+diff --git a/quickstep/AndroidManifest.xml b/quickstep/AndroidManifest.xml
+index 789e0a5..f7f299f 100644
+--- a/quickstep/AndroidManifest.xml
++++ b/quickstep/AndroidManifest.xml
+@@ -25,6 +25,8 @@
+     <uses-permission android:name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+     <uses-permission android:name="android.permission.CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS"/>
+     <uses-permission android:name="android.permission.VIBRATE"/>
++    <!-- Loxy: contact results of the home pull-down search (asked at runtime). -->
++    <uses-permission android:name="android.permission.READ_CONTACTS"/>
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"/>
+     <uses-permission android:name="android.permission.START_TASKS_FROM_RECENTS"/>
+     <uses-permission android:name="android.permission.REMOVE_TASKS"/>
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 51d24c4..6e9f52b 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -761,6 +761,8 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+                 list.add(new PortraitStatesTouchController(this));
+                 break;
+         }
++        // Loxy: pulling down on the home screen opens the search sheet.
++        list.add(new com.android.launcher3.loxy.LoxySearchPullController(this));
+         list.add(new StatusBarTouchController(this, () -> this.isInState(LauncherState.NORMAL)));
+         list.add(new TaskViewLaunchTouchController<>(this,
+                 animController -> getStateManager().setCurrentUserControlledAnimation(
+diff --git a/res/values-tr/loxy_strings.xml b/res/values-tr/loxy_strings.xml
+new file mode 100644
+index 0000000..0b2cdc1
+--- /dev/null
++++ b/res/values-tr/loxy_strings.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 Loxy OS
++     SPDX-License-Identifier: Apache-2.0
++-->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="loxy_search_hint">Uygulama, ayar ve kişi ara</string>
++    <string name="loxy_search_apps">Uygulamalar</string>
++    <string name="loxy_search_settings">Ayarlar</string>
++    <string name="loxy_search_contacts">Kişiler</string>
++    <string name="loxy_search_contacts_permission">Kişilerde aramak için erişim izni ver</string>
++    <string name="loxy_search_no_results">Sonuç yok</string>
++    <string name="loxy_widget_mix">Karıştır</string>
++    <string name="loxy_widget_unmix">Ayır</string>
++    <string name="loxy_widget_mix_pick">Karıştırmak için başka bir widget'a dokunun</string>
++    <string name="loxy_widget_mix_cancel">İptal</string>
++    <string name="loxy_widget_stack_rotate">Otomatik döndür</string>
++</resources>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+new file mode 100644
+index 0000000..83cd4a4
+--- /dev/null
++++ b/res/values/loxy_strings.xml
+@@ -0,0 +1,18 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Copyright (C) 2026 Loxy OS
++     SPDX-License-Identifier: Apache-2.0
++-->
++<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
++    <string name="loxy_search_hint">Search apps, settings and contacts</string>
++    <string name="loxy_search_apps">Apps</string>
++    <string name="loxy_search_settings">Settings</string>
++    <string name="loxy_search_contacts">Contacts</string>
++    <string name="loxy_search_contacts_permission">Allow access to contacts to search them</string>
++    <string name="loxy_search_no_results">No results</string>
++    <string name="loxy_widget_mix">Mix</string>
++    <string name="loxy_widget_unmix">Unmix</string>
++    <string name="loxy_widget_mix_pick">Tap another widget to mix it in</string>
++    <string name="loxy_widget_mix_cancel">Cancel</string>
++    <string name="loxy_widget_stack_rotate">Auto rotate</string>
++</resources>
+diff --git a/src/com/android/launcher3/AbstractFloatingView.java b/src/com/android/launcher3/AbstractFloatingView.java
+index 4fd4095..9d627f6 100644
+--- a/src/com/android/launcher3/AbstractFloatingView.java
++++ b/src/com/android/launcher3/AbstractFloatingView.java
+@@ -79,6 +79,7 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+             TYPE_NUDGE,
+             TYPE_TASKBAR_OVERFLOW,
+             TYPE_DIALOG_LISTENER,
++            TYPE_LOXY_SEARCH,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     public @interface FloatingViewType {}
+@@ -110,6 +111,8 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+     public static final int TYPE_NUDGE = 1 << 24;
+     public static final int TYPE_TASKBAR_OVERFLOW = 1 << 25;
+     public static final int TYPE_DIALOG_LISTENER = 1 << 26;
++    // Loxy: home pull-down search sheet.
++    public static final int TYPE_LOXY_SEARCH = 1 << 27;
+ 
+     public static final int TYPE_ALL = TYPE_FOLDER | TYPE_ACTION_POPUP
+             | TYPE_WIDGETS_BOTTOM_SHEET | TYPE_WIDGET_RESIZE_FRAME
+@@ -119,7 +122,7 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+             | TYPE_TASKBAR_EDUCATION_DIALOG | TYPE_TASKBAR_ALL_APPS | TYPE_OPTIONS_POPUP_DIALOG
+             | TYPE_ADD_TO_HOME_CONFIRMATION | TYPE_TASKBAR_OVERLAY_PROXY
+             | TYPE_TASKBAR_PINNING_POPUP | TYPE_PIN_IME_POPUP | TYPE_ONE_GRID_MIGRATION_EDU
+-            | TYPE_NUDGE | TYPE_TASKBAR_OVERFLOW | TYPE_DIALOG_LISTENER;
++            | TYPE_NUDGE | TYPE_TASKBAR_OVERFLOW | TYPE_DIALOG_LISTENER | TYPE_LOXY_SEARCH;
+ 
+     // Type of popups which should be kept open during launcher rebind
+     public static final int TYPE_REBIND_SAFE = TYPE_WIDGETS_BOTTOM_SHEET
+@@ -137,7 +140,7 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+     // These view all have particular operation associated with swipe down interaction.
+     public static final int TYPE_STATUS_BAR_SWIPE_DOWN_DISALLOW = TYPE_WIDGETS_BOTTOM_SHEET |
+             TYPE_WIDGET_RESIZE_FRAME | TYPE_ON_BOARD_POPUP | TYPE_DISCOVERY_BOUNCE
+-            | TYPE_TASK_MENU | TYPE_DRAG_DROP_POPUP;
++            | TYPE_TASK_MENU | TYPE_DRAG_DROP_POPUP | TYPE_LOXY_SEARCH;
+ 
+     // Floating views that are exclusive to the taskbar overlay window.
+     public static final int TYPE_TASKBAR_OVERLAYS =
+diff --git a/src/com/android/launcher3/loxy/LoxyPress.java b/src/com/android/launcher3/loxy/LoxyPress.java
+new file mode 100644
+index 0000000..51b55fb
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyPress.java
+@@ -0,0 +1,54 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.annotation.SuppressLint;
++import android.view.MotionEvent;
++import android.view.View;
++
++import androidx.annotation.NonNull;
++
++import com.loxy.common.LoxySpringValue;
++
++/**
++ * LTD press feedback for any view: spring to 0.97 while pressed, spring back on release.
++ * The listener never consumes the event, clicks keep working.
++ */
++public final class LoxyPress implements View.OnTouchListener {
++
++    private final LoxySpringValue mSpring;
++
++    private LoxyPress(@NonNull View view) {
++        mSpring = new LoxySpringValue(1f, LoxyLauncherStyle.PRESS_SPRING,
++                (value, velocity, settled) -> {
++                    view.setScaleX(value);
++                    view.setScaleY(value);
++                });
++    }
++
++    /** Adds the press feedback to {@code view} (replaces its OnTouchListener). */
++    public static void attach(@NonNull View view) {
++        view.setOnTouchListener(new LoxyPress(view));
++    }
++
++    @SuppressLint("ClickableViewAccessibility")
++    @Override
++    public boolean onTouch(View v, MotionEvent event) {
++        switch (event.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                mSpring.setSpring(LoxyLauncherStyle.PRESS_SPRING);
++                mSpring.animateTo(LoxyLauncherStyle.PRESS_SCALE);
++                break;
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL:
++                mSpring.setSpring(LoxyLauncherStyle.RELEASE_SPRING);
++                mSpring.animateTo(1f);
++                break;
++            default:
++                break;
++        }
++        return false;
++    }
++}
+diff --git a/src/com/android/launcher3/loxy/LoxySearchPullController.java b/src/com/android/launcher3/loxy/LoxySearchPullController.java
+new file mode 100644
+index 0000000..bdefe41
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxySearchPullController.java
+@@ -0,0 +1,128 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.view.MotionEvent;
++import android.view.VelocityTracker;
++import android.view.ViewConfiguration;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.AbstractFloatingView;
++import com.android.launcher3.Launcher;
++import com.android.launcher3.LauncherState;
++import com.android.launcher3.util.TouchController;
++
++/**
++ * Loxy: pulling down anywhere on the home screen (below the status bar) opens the search sheet
++ * ({@link LoxySearchSheet}). Placed before the AOSP status bar controller, so on the home screen
++ * the pull opens search; the notification shade stays on the status bar itself.
++ */
++public class LoxySearchPullController implements TouchController {
++
++    private final Launcher mLauncher;
++    private final int mTouchSlop;
++
++    private boolean mCanIntercept;
++    private float mDownX;
++    private float mDownY;
++    @Nullable private LoxySearchSheet mSheet;
++    @Nullable private VelocityTracker mVelocity;
++
++    public LoxySearchPullController(@NonNull Launcher launcher) {
++        mLauncher = launcher;
++        mTouchSlop = ViewConfiguration.get(launcher).getScaledTouchSlop();
++    }
++
++    @Override
++    public boolean onControllerInterceptTouchEvent(MotionEvent ev) {
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                mCanIntercept = canIntercept(ev);
++                mDownX = ev.getX();
++                mDownY = ev.getY();
++                return false;
++            case MotionEvent.ACTION_MOVE: {
++                if (!mCanIntercept) {
++                    return false;
++                }
++                float dy = ev.getY() - mDownY;
++                float dx = ev.getX() - mDownX;
++                if (dy > mTouchSlop && dy > Math.abs(dx) * 1.5f) {
++                    try {
++                        mSheet = LoxySearchSheet.attach(mLauncher);
++                    } catch (RuntimeException e) {
++                        mCanIntercept = false;
++                        return false;
++                    }
++                    mDownY = ev.getY();
++                    obtainVelocity().addMovement(ev);
++                    return true;
++                }
++                if (Math.abs(dx) > mTouchSlop || dy < -mTouchSlop) {
++                    mCanIntercept = false;
++                }
++                return false;
++            }
++            default:
++                mCanIntercept = false;
++                return false;
++        }
++    }
++
++    @Override
++    public boolean onControllerTouchEvent(MotionEvent ev) {
++        LoxySearchSheet sheet = mSheet;
++        if (sheet == null) {
++            return false;
++        }
++        obtainVelocity().addMovement(ev);
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_MOVE:
++                sheet.setPullDistance(ev.getY() - mDownY);
++                return true;
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL: {
++                VelocityTracker vt = obtainVelocity();
++                vt.computeCurrentVelocity(1000);
++                float vy = ev.getActionMasked() == MotionEvent.ACTION_CANCEL
++                        ? -1f : vt.getYVelocity();
++                vt.recycle();
++                mVelocity = null;
++                mSheet = null;
++                mCanIntercept = false;
++                sheet.release(vy);
++                return true;
++            }
++            default:
++                return true;
++        }
++    }
++
++    private boolean canIntercept(MotionEvent ev) {
++        if (!mLauncher.isInState(LauncherState.NORMAL)) {
++            return false;
++        }
++        if (AbstractFloatingView.getTopOpenViewWithType(mLauncher,
++                AbstractFloatingView.TYPE_TOUCH_CONTROLLER_NO_INTERCEPT) != null) {
++            return false;
++        }
++        if (mLauncher.getWorkspace() != null && mLauncher.getWorkspace().isOverlayShown()) {
++            return false;
++        }
++        int top = mLauncher.getDeviceProfile().getInsets().top;
++        int bottom = mLauncher.getDragLayer().getHeight()
++                - mLauncher.getDeviceProfile().getInsets().bottom;
++        return ev.getY() > top && ev.getY() < bottom;
++    }
++
++    private VelocityTracker obtainVelocity() {
++        if (mVelocity == null) {
++            mVelocity = VelocityTracker.obtain();
++        }
++        return mVelocity;
++    }
++}
+diff --git a/src/com/android/launcher3/loxy/LoxySearchSheet.java b/src/com/android/launcher3/loxy/LoxySearchSheet.java
+new file mode 100644
+index 0000000..5ca27fc
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxySearchSheet.java
+@@ -0,0 +1,705 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import static com.android.launcher3.util.Executors.MAIN_EXECUTOR;
++import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
++
++import android.Manifest;
++import android.annotation.SuppressLint;
++import android.content.ActivityNotFoundException;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.database.Cursor;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.drawable.Drawable;
++import android.net.Uri;
++import android.provider.ContactsContract;
++import android.provider.Settings;
++import android.text.Editable;
++import android.text.TextUtils;
++import android.text.TextWatcher;
++import android.util.Log;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.LayoutInflater;
++import android.view.MotionEvent;
++import android.view.VelocityTracker;
++import android.view.View;
++import android.view.ViewConfiguration;
++import android.view.ViewGroup;
++import android.view.inputmethod.EditorInfo;
++import android.view.inputmethod.InputMethodManager;
++import android.widget.EditText;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.AbstractFloatingView;
++import com.android.launcher3.BubbleTextView;
++import com.android.launcher3.DeviceProfile;
++import com.android.launcher3.Insettable;
++import com.android.launcher3.Launcher;
++import com.android.launcher3.R;
++import com.android.launcher3.model.data.AppInfo;
++import com.android.launcher3.views.BaseDragLayer;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxyMaterial;
++import com.loxy.common.LoxySpringValue;
++import com.loxy.common.LoxySquircleDrawable;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++
++/**
++ * Loxy home search: pulled down from anywhere on the home screen, a glass sheet (material
++ * {@link LoxyMaterial#SHEET}) with a search field and results for apps, settings pages and
++ * contacts. Open / close follow the finger and then the LTD baseline spring.
++ */
++public class LoxySearchSheet extends AbstractFloatingView implements Insettable {
++
++    private static final String TAG = "LoxySearchSheet";
++    private static final int MAX_APPS = 8;
++    private static final int MAX_SETTINGS = 5;
++    private static final int MAX_CONTACTS = 6;
++    private static final int REQUEST_CONTACTS = 0x10C5;
++    private static final float SCRIM_MAX_ALPHA = 0.32f;
++
++    /** Settings pages offered as results; labels come (localised) from the Settings app. */
++    private static final String[] SETTINGS_ACTIONS = {
++            Settings.ACTION_WIFI_SETTINGS,
++            Settings.ACTION_BLUETOOTH_SETTINGS,
++            Settings.ACTION_WIRELESS_SETTINGS,
++            Settings.ACTION_DISPLAY_SETTINGS,
++            Settings.ACTION_SOUND_SETTINGS,
++            "android.intent.action.POWER_USAGE_SUMMARY",
++            Settings.ACTION_APPLICATION_SETTINGS,
++            Settings.ACTION_INTERNAL_STORAGE_SETTINGS,
++            Settings.ACTION_LOCATION_SOURCE_SETTINGS,
++            Settings.ACTION_SECURITY_SETTINGS,
++            Settings.ACTION_PRIVACY_SETTINGS,
++            Settings.ACTION_ACCESSIBILITY_SETTINGS,
++            Settings.ACTION_DATE_SETTINGS,
++            Settings.ACTION_LOCALE_SETTINGS,
++            Settings.ACTION_NIGHT_DISPLAY_SETTINGS,
++            Settings.ACTION_DATA_USAGE_SETTINGS,
++            Settings.ACTION_DEVICE_INFO_SETTINGS,
++            Settings.ACTION_SETTINGS,
++    };
++
++    private final Launcher mLauncher;
++    private final LoxyGlassPainter mPainter;
++    private final Paint mFallbackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Paint mScrimPaint = new Paint();
++    private final RectF mPanelRect = new RectF();
++    private final float mCornerRadius;
++    private final float mPullRange;
++    private final int mTouchSlop;
++
++    private final LinearLayout mPanel;
++    private final EditText mField;
++    private final LinearLayout mResults;
++    private final ScrollView mScroll;
++    private LoxySpringValue mProgress;
++    @Nullable private TextView mEmptyView;
++
++    private final Rect mInsets = new Rect();
++    private float mValue;
++    private boolean mClosing;
++    private boolean mRemoved;
++    @Nullable private Drawable mBlur;
++    private int mBlurRadius;
++    private int mQueryGeneration;
++
++    // Swipe up on the panel to close.
++    private float mDownY;
++    private boolean mDraggingClose;
++    @Nullable private VelocityTracker mVelocity;
++
++    @Nullable private List<SettingEntry> mSettingEntries;
++
++    private static final class SettingEntry {
++        final Intent intent;
++        final CharSequence label;
++        final Drawable icon;
++
++        SettingEntry(Intent intent, CharSequence label, Drawable icon) {
++            this.intent = intent;
++            this.label = label;
++            this.icon = icon;
++        }
++    }
++
++    public LoxySearchSheet(@NonNull Context context) {
++        super(context, null);
++        mLauncher = Launcher.getLauncher(context);
++        setOrientation(VERTICAL);
++        setWillNotDraw(false);
++        mCornerRadius = LoxyDesign.dp(context, LoxyDesign.RADIUS_XL);
++        mPullRange = LoxyDesign.dp(context, 240f);
++        mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
++
++        LoxyLauncherSettings settings = LoxyLauncherSettings.get(context);
++        LoxyLauncherSettings.Surface surface = settings.getMaterial(LoxyMaterial.SHEET);
++        mPainter = new LoxyGlassPainter(getResources().getDisplayMetrics().density);
++        mPainter.setSurface(surface, LoxyDesign.bg(context));
++        mBlurRadius = surface.isGlass() ? surface.blurRadiusPx : 0;
++        mFallbackPaint.setColor(LoxyDesign.bg(context));
++        mScrimPaint.setColor(Color.BLACK);
++
++        int pad = LoxyDesign.dpi(context, LoxyDesign.PAGE_MARGIN);
++        mPanel = new LinearLayout(context);
++        mPanel.setOrientation(VERTICAL);
++        mPanel.setPadding(pad, pad, pad, pad);
++        addView(mPanel, new LayoutParams(LayoutParams.MATCH_PARENT, 0));
++
++        mField = new EditText(context);
++        mField.setSingleLine(true);
++        mField.setHint(R.string.loxy_search_hint);
++        mField.setTextSize(TypedValue.COMPLEX_UNIT_SP, LoxyDesign.TYPE_ROW);
++        mField.setTextColor(LoxyDesign.textPrimary(context));
++        mField.setHintTextColor(LoxyDesign.textSecondary(context));
++        mField.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
++        int fieldHeight = LoxyDesign.dpi(context, LoxyDesign.SEARCH_HEIGHT);
++        mField.setBackground(new LoxySquircleDrawable(LoxyDesign.card(context),
++                fieldHeight / 2f));
++        mField.setPadding(pad, 0, pad, 0);
++        mField.setGravity(Gravity.CENTER_VERTICAL);
++        mPanel.addView(mField, new LinearLayout.LayoutParams(
++                LayoutParams.MATCH_PARENT, fieldHeight));
++
++        mScroll = new ScrollView(context);
++        mScroll.setVerticalScrollBarEnabled(false);
++        mResults = new LinearLayout(context);
++        mResults.setOrientation(VERTICAL);
++        mScroll.addView(mResults, new ScrollView.LayoutParams(
++                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
++        LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
++                LayoutParams.MATCH_PARENT, 0, 1f);
++        scrollLp.topMargin = LoxyDesign.dpi(context, LoxyDesign.GROUP_HEADER_GAP);
++        mPanel.addView(mScroll, scrollLp);
++
++        mField.addTextChangedListener(new TextWatcher() {
++            @Override
++            public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
++
++            @Override
++            public void onTextChanged(CharSequence s, int start, int before, int count) { }
++
++            @Override
++            public void afterTextChanged(Editable s) {
++                runQuery(s.toString());
++            }
++        });
++
++        mProgress = newSpring(0f);
++    }
++
++    private LoxySpringValue newSpring(float from) {
++        return new LoxySpringValue(from, LoxyLauncherStyle.RELEASE_SPRING,
++                (value, velocity, settled) -> {
++                    applyProgress(value);
++                    if (settled) {
++                        onSettled(value);
++                    }
++                });
++    }
++
++    /** Springs from the current value to {@code target} keeping {@code velocity} (units/s). */
++    private void springTo(float target, float velocity) {
++        mProgress.stop();
++        mProgress = newSpring(mValue);
++        mProgress.animateTo(target);
++        if (velocity != 0f) {
++            mProgress.kick(velocity);
++        }
++    }
++
++    // ------------------------------------------------------------------------------ opening
++
++    /** Adds a closed sheet to the drag layer, ready to follow a pull. */
++    @NonNull
++    public static LoxySearchSheet attach(@NonNull Launcher launcher) {
++        LoxySearchSheet sheet = new LoxySearchSheet(launcher);
++        BaseDragLayer<?> dragLayer = launcher.getDragLayer();
++        dragLayer.addView(sheet, new BaseDragLayer.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        sheet.mIsOpen = true;
++        sheet.applyProgress(0f);
++        return sheet;
++    }
++
++    /** Follows the finger: {@code distance} px pulled down from the gesture start. */
++    public void setPullDistance(float distance) {
++        float p = Math.max(0f, distance / mPullRange);
++        // Rubber band past the open position.
++        if (p > 1f) {
++            p = 1f + (p - 1f) * 0.15f;
++        }
++        mProgress.stop();
++        mValue = p;
++        applyProgress(p);
++    }
++
++    /** Ends the pull: opens or closes with the spring, keeping the finger velocity. */
++    public void release(float velocityY) {
++        float velocity = velocityY / mPullRange;
++        boolean open = velocity > 1.2f || (velocity > -1.2f && mValue > 0.35f);
++        mClosing = !open;
++        springTo(open ? 1f : 0f, velocity);
++    }
++
++    private void applyProgress(float value) {
++        mValue = value;
++        float h = mPanel.getHeight() > 0 ? mPanel.getHeight() : getHeight() * 0.8f;
++        mPanel.setTranslationY(-(1f - Math.min(1f, value)) * (h + mCornerRadius)
++                + Math.max(0f, value - 1f) * mPullRange);
++        mPanel.setAlpha(Math.min(1f, value * 3f));
++        invalidate();
++    }
++
++    private void onSettled(float value) {
++        if (value <= 0.001f) {
++            removeSelf();
++        } else if (value >= 0.999f && !mClosing) {
++            mField.requestFocus();
++            InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
++            if (imm != null) {
++                imm.showSoftInput(mField, InputMethodManager.SHOW_IMPLICIT);
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------------------ closing
++
++    @Override
++    protected void handleClose(boolean animate) {
++        mClosing = true;
++        hideKeyboard();
++        if (animate && isAttachedToWindow()) {
++            springTo(0f, 0f);
++        } else {
++            mProgress.stop();
++            removeSelf();
++        }
++    }
++
++    private void hideKeyboard() {
++        InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
++        if (imm != null) {
++            imm.hideSoftInputFromWindow(getWindowToken(), 0);
++        }
++    }
++
++    private void removeSelf() {
++        if (mRemoved) {
++            return;
++        }
++        mRemoved = true;
++        mIsOpen = false;
++        mProgress.stop();
++        if (mBlur != null) {
++            mBlur.setVisible(false, false);
++            mBlur = null;
++        }
++        if (getParent() instanceof ViewGroup parent) {
++            parent.removeView(this);
++        }
++    }
++
++    @Override
++    protected void onWindowVisibilityChanged(int visibility) {
++        super.onWindowVisibilityChanged(visibility);
++        // An app was launched from the results: the sheet is gone once home is back.
++        if (visibility != VISIBLE && mIsOpen) {
++            post(() -> close(false));
++        }
++    }
++
++    @Override
++    protected boolean isOfType(int type) {
++        return (type & TYPE_LOXY_SEARCH) != 0;
++    }
++
++    @Override
++    public void setInsets(Rect insets) {
++        mInsets.set(insets);
++        int pad = LoxyDesign.dpi(getContext(), LoxyDesign.PAGE_MARGIN);
++        mPanel.setPadding(pad + insets.left, pad + insets.top, pad + insets.right, pad);
++        requestLayout();
++    }
++
++    @Override
++    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++        LayoutParams lp = (LayoutParams) mPanel.getLayoutParams();
++        int height = Math.round(MeasureSpec.getSize(heightMeasureSpec) * 0.78f);
++        if (lp.height != height) {
++            lp.height = height;
++        }
++        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
++    }
++
++    // ------------------------------------------------------------------------------ drawing
++
++    @Override
++    protected void dispatchDraw(@NonNull Canvas canvas) {
++        float visible = Math.min(1f, Math.max(0f, mValue));
++        mScrimPaint.setAlpha(Math.round(255 * SCRIM_MAX_ALPHA * visible));
++        canvas.drawRect(0, 0, getWidth(), getHeight(), mScrimPaint);
++
++        float bottom = mPanel.getBottom() + mPanel.getTranslationY();
++        if (bottom > 0) {
++            // Extends above the screen so only the bottom corners are rounded.
++            mPanelRect.set(0, -mCornerRadius - mPullRange, getWidth(), bottom);
++            if (mBlurRadius > 0 && canvas.isHardwareAccelerated()) {
++                if (mBlur == null) {
++                    try {
++                        mBlur = mLauncher.getActivityComponent().getBlurBackgroundHelper()
++                                .createBackdropBlurDrawable(mBlurRadius, mCornerRadius);
++                    } catch (RuntimeException e) {
++                        mBlurRadius = 0;
++                    }
++                }
++                if (mBlur != null) {
++                    mBlur.setAlpha(Math.round(255 * Math.min(1f, mValue * 3f)));
++                    mBlur.setBounds(0, Math.round(mPanelRect.top), getWidth(),
++                            Math.round(bottom));
++                    mBlur.draw(canvas);
++                }
++            }
++            if (mPainter.isVisible()) {
++                mPainter.draw(canvas, mPanelRect, mCornerRadius, Math.min(1f, mValue * 3f));
++            } else {
++                mFallbackPaint.setAlpha(Math.round(255 * Math.min(1f, mValue * 3f)));
++                canvas.drawPath(mPainter.getPath(mPanelRect, mCornerRadius), mFallbackPaint);
++            }
++        }
++        super.dispatchDraw(canvas);
++    }
++
++    // ------------------------------------------------------------------------------ touch
++
++    @Override
++    public boolean onControllerInterceptTouchEvent(MotionEvent ev) {
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN: {
++                float panelBottom = mPanel.getBottom() + mPanel.getTranslationY();
++                if (ev.getY() > panelBottom) {
++                    // Tap on the scrim closes the sheet.
++                    close(true);
++                    return true;
++                }
++                mDownY = ev.getY();
++                mDraggingClose = false;
++                return false;
++            }
++            case MotionEvent.ACTION_MOVE: {
++                float dy = ev.getY() - mDownY;
++                if (-dy > mTouchSlop * 2 && !mScroll.canScrollVertically(-1)) {
++                    mDraggingClose = true;
++                    mProgress.stop();
++                    hideKeyboard();
++                    mDownY = ev.getY();
++                    obtainVelocity().addMovement(ev);
++                    return true;
++                }
++                return false;
++            }
++            default:
++                return false;
++        }
++    }
++
++    @Override
++    public boolean onControllerTouchEvent(MotionEvent ev) {
++        if (!mDraggingClose) {
++            return false;
++        }
++        obtainVelocity().addMovement(ev);
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_MOVE:
++                setPullDistance(mPullRange + (ev.getY() - mDownY));
++                return true;
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL: {
++                VelocityTracker vt = obtainVelocity();
++                vt.computeCurrentVelocity(1000);
++                mDraggingClose = false;
++                release(vt.getYVelocity());
++                vt.recycle();
++                mVelocity = null;
++                return true;
++            }
++            default:
++                return true;
++        }
++    }
++
++    private VelocityTracker obtainVelocity() {
++        if (mVelocity == null) {
++            mVelocity = VelocityTracker.obtain();
++        }
++        return mVelocity;
++    }
++
++    @SuppressLint("ClickableViewAccessibility")
++    @Override
++    public boolean onTouchEvent(MotionEvent ev) {
++        return true;
++    }
++
++    // ------------------------------------------------------------------------------ search
++
++    private void runQuery(String raw) {
++        final String query = raw == null ? "" : raw.trim();
++        final int generation = ++mQueryGeneration;
++        mResults.removeAllViews();
++        if (query.isEmpty()) {
++            return;
++        }
++        String q = query.toLowerCase(Locale.getDefault());
++        boolean any = addAppResults(q);
++        any |= addSettingResults(q);
++        if (getContext().checkSelfPermission(Manifest.permission.READ_CONTACTS)
++                != PackageManager.PERMISSION_GRANTED) {
++            addHeader(R.string.loxy_search_contacts);
++            addRow(null, getContext().getString(R.string.loxy_search_contacts_permission),
++                    v -> mLauncher.requestPermissions(
++                            new String[] {Manifest.permission.READ_CONTACTS}, REQUEST_CONTACTS));
++        } else {
++            final Context app = getContext().getApplicationContext();
++            UI_HELPER_EXECUTOR.execute(() -> {
++                List<String[]> contacts = queryContacts(app, query);
++                MAIN_EXECUTOR.execute(() -> {
++                    if (generation == mQueryGeneration && !mRemoved) {
++                        addContactResults(contacts);
++                    }
++                });
++            });
++        }
++        mEmptyView = null;
++        if (!any) {
++            mEmptyView = makeText(R.string.loxy_search_no_results, true);
++            mResults.addView(mEmptyView);
++        }
++    }
++
++    private boolean addAppResults(String q) {
++        AppInfo[] apps;
++        try {
++            apps = mLauncher.getAppsView().getAppsStore().getApps();
++        } catch (RuntimeException e) {
++            return false;
++        }
++        List<AppInfo> starts = new ArrayList<>();
++        List<AppInfo> contains = new ArrayList<>();
++        LoxyLauncherSettings settings = LoxyLauncherSettings.get(getContext());
++        for (AppInfo info : apps) {
++            if (info.title == null || info.componentName == null
++                    || settings.isHiddenPackage(info.componentName.getPackageName())) {
++                continue;
++            }
++            String title = info.title.toString().toLowerCase(Locale.getDefault());
++            if (title.startsWith(q)) {
++                starts.add(info);
++            } else if (title.contains(q)) {
++                contains.add(info);
++            }
++        }
++        starts.addAll(contains);
++        if (starts.isEmpty()) {
++            return false;
++        }
++        addHeader(R.string.loxy_search_apps);
++        DeviceProfile dp = mLauncher.getDeviceProfile();
++        int columns = Math.max(4, dp.getAllAppsProfile().getNumShownAllAppsColumns());
++        LinearLayout row = null;
++        int count = Math.min(MAX_APPS, starts.size());
++        for (int i = 0; i < count; i++) {
++            if (i % columns == 0) {
++                row = new LinearLayout(getContext());
++                row.setOrientation(HORIZONTAL);
++                mResults.addView(row, new LinearLayout.LayoutParams(
++                        LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
++            }
++            BubbleTextView icon = (BubbleTextView) LayoutInflater.from(getContext())
++                    .inflate(R.layout.all_apps_icon, row, false);
++            icon.applyFromApplicationInfo(starts.get(i));
++            icon.setOnClickListener(mLauncher.getItemOnClickListener());
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
++                    dp.getAllAppsProfile().getCellHeightPx(), 1f);
++            row.addView(icon, lp);
++        }
++        // Keep the grid aligned when the last row is not full.
++        if (row != null) {
++            for (int i = count % columns; i != 0 && i < columns; i++) {
++                row.addView(new View(getContext()), new LinearLayout.LayoutParams(0, 1, 1f));
++            }
++        }
++        return true;
++    }
++
++    private boolean addSettingResults(String q) {
++        if (mSettingEntries == null) {
++            mSettingEntries = loadSettingEntries();
++        }
++        int added = 0;
++        for (SettingEntry e : mSettingEntries) {
++            if (added >= MAX_SETTINGS) {
++                break;
++            }
++            if (e.label.toString().toLowerCase(Locale.getDefault()).contains(q)) {
++                if (added == 0) {
++                    addHeader(R.string.loxy_search_settings);
++                }
++                addRow(e.icon, e.label, v -> startSafely(e.intent));
++                added++;
++            }
++        }
++        return added > 0;
++    }
++
++    private List<SettingEntry> loadSettingEntries() {
++        List<SettingEntry> out = new ArrayList<>();
++        Set<String> seen = new HashSet<>();
++        PackageManager pm = getContext().getPackageManager();
++        for (String action : SETTINGS_ACTIONS) {
++            try {
++                Intent intent = new Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++                ResolveInfo ri = pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY);
++                if (ri == null || ri.activityInfo == null) {
++                    continue;
++                }
++                CharSequence label = ri.loadLabel(pm);
++                if (TextUtils.isEmpty(label) || !seen.add(label.toString())) {
++                    continue;
++                }
++                out.add(new SettingEntry(intent, label, ri.loadIcon(pm)));
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Settings entry unavailable: " + action, e);
++            }
++        }
++        return out;
++    }
++
++    /** Returns {lookupUri, name} pairs. Runs on a background thread. */
++    private static List<String[]> queryContacts(Context context, String query) {
++        List<String[]> out = new ArrayList<>();
++        Uri uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI,
++                Uri.encode(query));
++        String[] projection = {
++                ContactsContract.Contacts._ID,
++                ContactsContract.Contacts.LOOKUP_KEY,
++                ContactsContract.Contacts.DISPLAY_NAME_PRIMARY,
++        };
++        try (Cursor c = context.getContentResolver().query(uri, projection, null, null,
++                ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)) {
++            while (c != null && c.moveToNext() && out.size() < MAX_CONTACTS) {
++                Uri lookup = ContactsContract.Contacts.getLookupUri(c.getLong(0), c.getString(1));
++                String name = c.getString(2);
++                if (lookup != null && name != null) {
++                    out.add(new String[] {lookup.toString(), name});
++                }
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Contact search failed", e);
++        }
++        return out;
++    }
++
++    private void addContactResults(List<String[]> contacts) {
++        if (contacts.isEmpty()) {
++            return;
++        }
++        // Results exist now: drop the "no results" line if it was shown.
++        if (mEmptyView != null) {
++            mResults.removeView(mEmptyView);
++            mEmptyView = null;
++        }
++        addHeader(R.string.loxy_search_contacts);
++        for (String[] c : contacts) {
++            Uri lookup = Uri.parse(c[0]);
++            addRow(null, c[1], v -> startSafely(new Intent(Intent.ACTION_VIEW, lookup)
++                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)));
++        }
++    }
++
++    private void startSafely(Intent intent) {
++        try {
++            getContext().startActivity(intent);
++            close(true);
++        } catch (ActivityNotFoundException | SecurityException e) {
++            Log.w(TAG, "Unable to open " + intent, e);
++        }
++    }
++
++    // ------------------------------------------------------------------------------ rows
++
++    private TextView makeText(int textRes, boolean secondary) {
++        TextView tv = new TextView(getContext());
++        tv.setText(textRes);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP,
++                secondary ? LoxyDesign.TYPE_ROW_SUMMARY : LoxyDesign.TYPE_ROW);
++        tv.setTextColor(secondary ? LoxyDesign.textSecondary(getContext())
++                : LoxyDesign.textPrimary(getContext()));
++        int pad = LoxyDesign.dpi(getContext(), LoxyDesign.CARD_PADDING);
++        tv.setPadding(pad, pad, pad, pad);
++        return tv;
++    }
++
++    private void addHeader(int textRes) {
++        TextView tv = new TextView(getContext());
++        tv.setText(textRes);
++        tv.setAllCaps(false);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, LoxyDesign.TYPE_GROUP_HEADER);
++        tv.setTypeface(LoxyLauncherStyle.drawerHeaderTypeface());
++        tv.setTextColor(LoxyDesign.textSecondary(getContext()));
++        int h = LoxyDesign.dpi(getContext(), LoxyDesign.CARD_PADDING);
++        tv.setPadding(h, LoxyDesign.dpi(getContext(), LoxyDesign.GROUP_GAP), h,
++                LoxyDesign.dpi(getContext(), LoxyDesign.GROUP_HEADER_GAP));
++        tv.setAccessibilityHeading(true);
++        mResults.addView(tv);
++    }
++
++    private void addRow(@Nullable Drawable icon, CharSequence text, OnClickListener click) {
++        Context ctx = getContext();
++        TextView row = new TextView(ctx);
++        row.setText(text);
++        row.setSingleLine(true);
++        row.setEllipsize(TextUtils.TruncateAt.END);
++        row.setTextSize(TypedValue.COMPLEX_UNIT_SP, LoxyDesign.TYPE_ROW);
++        row.setTextColor(LoxyDesign.textPrimary(ctx));
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        int pad = LoxyDesign.dpi(ctx, LoxyDesign.CARD_PADDING);
++        row.setPadding(pad, 0, pad, 0);
++        if (icon != null) {
++            int size = LoxyDesign.dpi(ctx, LoxyDesign.ICON_SIZE + 6f);
++            Drawable d = icon.mutate();
++            d.setBounds(0, 0, size, size);
++            row.setCompoundDrawablesRelative(d, null, null, null);
++            row.setCompoundDrawablePadding(LoxyDesign.dpi(ctx, LoxyDesign.ICON_GAP));
++        }
++        row.setBackground(new LoxySquircleDrawable(LoxyDesign.card(ctx),
++                LoxyDesign.dp(ctx, LoxyDesign.RADIUS_M)));
++        row.setOnClickListener(click);
++        LoxyPress.attach(row);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT,
++                LoxyDesign.dpi(ctx, LoxyDesign.ROW_ONE_LINE));
++        lp.bottomMargin = LoxyDesign.dpi(ctx, 4f);
++        mResults.addView(row, lp);
++    }
++}
+-- 
+2.43.0
+

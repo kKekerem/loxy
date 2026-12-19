@@ -1,0 +1,103 @@
+From 91b4925d24d786b200de442c4945aec60975066b Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 3 Dec 2026 17:22:20 +0300
+Subject: [PATCH] =?UTF-8?q?144-145:=20=C5=9Farj=20=C3=A7entikten=20(ada),?=
+ =?UTF-8?q?=20AOSP/Loxy=20tam=20ekran=20=C5=9Farj=20efekti=20ve=20kilit=20?=
+ =?UTF-8?q?ekran=C4=B1=20=C5=9Farj=20yaz=C4=B1s=C4=B1=20varsay=C4=B1lan=20?=
+ =?UTF-8?q?kapal=C4=B1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+loxy_charge_anim yeni değer notch (varsayılan): SystemUI dalga, kenar parıltısı, kaplama, AOD pili ve
+AOSP Şarj oluyor yazısı çizmez; ada şarj uyarısına yeşil seviye çubuğu eklendi. Diğer efektler seçilebilir.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I0a1331bc46ffaae3b4f921bfdcd9e842b09b1ea9
+---
+ .../charging/WiredChargingRippleController.kt      | 10 ++++++----
+ .../systemui/loxy/lockscreen/LoxyCanvasLayer.kt    |  5 ++++-
+ .../statusbar/KeyguardIndicationController.java    | 14 +++++++++++---
+ 3 files changed, 21 insertions(+), 8 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt b/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
+index 482910a75..510d5c177 100644
+--- a/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
++++ b/packages/SystemUI/src/com/android/systemui/charging/WiredChargingRippleController.kt
+@@ -176,9 +176,10 @@ constructor(
+     private fun updateLoxyGlow(plugged: Boolean) {
+         val mode =
+             android.provider.Settings.Secure.getString(context.contentResolver, "loxy_charge_anim")
+-                ?: "energy"
++                ?: "notch"
+         val wireless = batteryController.isPluggedInWireless || batteryController.isChargingSourceDock
+-        if (plugged && mode != "off" && !wireless) {
++        // Loxy 144: "notch" = the island shows charging from the notch, nothing full screen here
++        if (plugged && mode != "off" && mode != "notch" && !wireless) {
+             val view =
+                 loxyGlow
+                     ?: LoxyChargeGlowView(context, normalizedPortPosX).also {
+@@ -269,8 +270,9 @@ constructor(
+     fun startRipple() {
+         val loxyMode =
+             android.provider.Settings.Secure.getString(context.contentResolver, "loxy_charge_anim")
+-                ?: "energy"
+-        if (loxyMode == "off") return
++                ?: "notch"
++        // Loxy 144-145: no ripple or overlay in "notch" mode (the island shows charging from the notch)
++        if (loxyMode == "off" || loxyMode == "notch") return
+         if (loxyMode != "crystal") {
+             startLoxyEffect(loxyMode)
+             uiEventLogger.log(WiredChargingRippleEvent.CHARGING_RIPPLE_PLAYED)
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt b/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt
+index 158b04739..78fe6acce 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyCanvasLayer.kt
+@@ -317,8 +317,11 @@ class LoxyCanvasView(context: Context) : View(context) {
+ 
+     // ------------------------------------------------------------------ AOD charging
+ 
++    // Loxy 144: no AOD battery in "notch" mode either (unset = "notch"): the island shows it
+     private fun chargeAnimOn(): Boolean =
+-        Settings.Secure.getString(context.contentResolver, CHARGE_ANIM_KEY) != "off"
++        (Settings.Secure.getString(context.contentResolver, CHARGE_ANIM_KEY) ?: "notch").let {
++            it != "off" && it != "notch"
++        }
+ 
+     private fun updateChargeLoop() {
+         val show = isAttachedToWindow && aod && state.plugged && layout != null && chargeAnimOn()
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+index d8844b9df..9c331e237 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/KeyguardIndicationController.java
+@@ -658,7 +658,9 @@ public class KeyguardIndicationController {
+     }
+ 
+     private void updateLockScreenBatteryMsg(boolean animate) {
+-        if (mPowerPluggedIn || mEnableBatteryDefender) {
++        // Loxy 144: in "notch" mode the island shows charging; AOSP's own charging text stays hidden
++        if ((mPowerPluggedIn || mEnableBatteryDefender) && !(mPowerPluggedIn && !mEnableBatteryDefender
++                && "notch".equals(loxyChargeMode()))) {
+             String powerIndication = computePowerIndication();
+             if (DEBUG_CHARGING_SPEED) {
+                 powerIndication += ",  " + (mChargingWattage / 1000) + " mW";
+@@ -1233,8 +1235,14 @@ public class KeyguardIndicationController {
+ 
+     /** Loxy: the AOD charging battery is drawn (LoxyCanvasLayer) unless the effect is off. */
+     private boolean loxyAodChargeShown() {
+-        return !"off".equals(android.provider.Settings.Secure.getString(
+-                mContext.getContentResolver(), "loxy_charge_anim"));
++        return !"off".equals(loxyChargeMode());
++    }
++
++    /** Loxy: Settings > Loxy UI > Motion > Charging ("notch" when unset, item 144). */
++    private String loxyChargeMode() {
++        String m = android.provider.Settings.Secure.getString(mContext.getContentResolver(),
++                "loxy_charge_anim");
++        return m == null ? "notch" : m;
+     }
+ 
+     /**
+-- 
+2.43.0
+

@@ -1,0 +1,3656 @@
+diff --git a/Android.bp b/Android.bp
+index ee439c0..8588471 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -67,6 +67,7 @@ android_filesystem_defaults {
+         "loxy_depth_pair06_matrix_dark",
+         "loxy_depth_pair06_matrix_light",
+         "loxy_deeplab_v3.tflite",
++        "loxy_derinlik.lxm",
+         "loxy_face_detector.tflite",
+         "loxy_mobilefacenet.tflite",
+         "loxy_wall_extra_fluid_crystal_dark",
+@@ -409,6 +410,28 @@ prebuilt_media {
+     product_specific: true,
+ }
+ 
++// U²-Netp (Apache-2.0, from rembg's u2netp.onnx) in Loxy's LXM1 format (items 143 / 187, 16 Dec): the subject of
++// ANY lock photo for the clock's depth effect (LoxyServices DepthMaskController + LoxyCommon LoxyDerinlikAgi, the
++// same network Stüdyo runs). DeepLab below stays as the fallback.
++prebuilt_etc {
++    name: "loxy_derinlik.lxm",
++    src: "prebuilt/models/loxy_derinlik.lxm",
++    sub_dir: "loxy",
++    filename: "loxy_derinlik.lxm",
++    product_specific: true,
++}
++
++// Home screen backup (item 272, 16 Dec): the Launcher3 the phone ran on 16 Dec (its 18 Nov build). LoxyServices
++// HomeVersionController installs it as an update of com.android.launcher3 when the user picks it in Settings.
++// Signed like build 33 (item 241: loxy_imzala.py apk ... releasekey — Launcher3 uses the default key).
++prebuilt_etc {
++    name: "loxy_ana_ekran_yedek",
++    src: "prebuilt/ana_ekran/Launcher3_yedek_20261216.yedek",
++    sub_dir: "loxy/ana_ekran",
++    filename: "Launcher3_yedek_20261216.yedek",
++    product_specific: true,
++}
++
+ // MediaPipe DeepLab-v3 (Apache-2.0): subject layer of the user's lock photo (LoxyServices).
+ prebuilt_etc {
+     name: "loxy_deeplab_v3.tflite",
+diff --git a/config/common.mk b/config/common.mk
+index c3b063a..0eaa8ec 100644
+--- a/config/common.mk
++++ b/config/common.mk
+@@ -20,10 +20,16 @@ PRODUCT_PACKAGES += \
+     LoxyWidgets \
+     LoxyShapeSquircleOverlay \
+     LoxyShapeCircleOverlay \
+-    LoxyShapeRoundedOverlay \
+     LoxyShapeTeardropOverlay \
+     LoxyShapeHexagonOverlay \
+     LoxyShapePebbleOverlay \
++    LoxyShapeSoftOverlay \
++    LoxyShapeBlobOverlay \
++    LoxyShapeCookie7Overlay \
++    LoxyShapeCookie9Overlay \
++    LoxyShapeCloverOverlay \
++    LoxyShapeFlowerOverlay \
++    LoxyShapeSunnyOverlay \
+     LoxyFontFlexOverlay \
+     LoxyFontCondensedOverlay \
+     LoxyFontSourceOverlay \
+@@ -62,6 +68,8 @@ PRODUCT_PACKAGES += \
+     loxy_depth_pair06_matrix_dark \
+     loxy_depth_pair06_matrix_light \
+     loxy_deeplab_v3.tflite \
++    loxy_derinlik.lxm \
++    loxy_ana_ekran_yedek \
+     loxy_face_detector.tflite \
+     loxy_mobilefacenet.tflite \
+     loxy_wall_extra_fluid_crystal_dark \
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyButtonView.java b/lib/LoxyCommon/src/com/loxy/common/LoxyButtonView.java
+index 8a613ab..5bea9fc 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyButtonView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyButtonView.java
+@@ -31,6 +31,18 @@ import android.view.accessibility.AccessibilityNodeInfo;
+  */
+ public class LoxyButtonView extends View {
+ 
++    /** 215e-6l: glass buttons are the system glass of the "dugme" place when it is on (filled/tinted/plain never). */
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        updateSystemGlass();
++    }
++
++    private void updateSystemGlass() {
++        LoxyGlass.systemGlass(this, mGlass, mKind == GLASS || mKind == DESTRUCTIVE ? "dugme" : null);
++    }
++
++
+     public static final int FILLED = 0;
+     public static final int TINTED = 1;
+     public static final int GLASS = 2;
+@@ -65,7 +77,22 @@ public class LoxyButtonView extends View {
+         mGlass.setCapsule();
+         mGlass.setCallback(this);
+         mPress = new LoxySpringValue(0f, LoxySprings.PRESS, (v, vel, settled) -> {
+-            float s = 1f - 0.04f * Math.max(0f, Math.min(1f, v));
++            // Press feel per kind (item 157): glass bulges outwards and glows like a drop of liquid under the finger,
++            // solid buttons sink a little, plain text buttons only dim (no scale).
++            float p = Math.max(0f, Math.min(1.2f, v));
++            float s;
++            switch (mKind) {
++                case GLASS:
++                case DESTRUCTIVE:
++                    s = 1f + 0.06f * p;
++                    break;
++                case PLAIN:
++                    s = 1f;
++                    break;
++                default:
++                    s = 1f - 0.035f * p;
++                    break;
++            }
+             setScaleX(s);
+             setScaleY(s);
+             invalidate();
+@@ -79,6 +106,7 @@ public class LoxyButtonView extends View {
+ 
+     public void setKind(int kind) {
+         mKind = kind;
++        if (isAttachedToWindow()) updateSystemGlass();
+         invalidate();
+     }
+ 
+@@ -141,12 +169,12 @@ public class LoxyButtonView extends View {
+             case FILLED:
+                 mFill.setColor(LoxyGlass.shade(mAccent, 0.10f * press));
+                 mFill.setAlpha(Math.round(255 * alpha));
+-                c.drawRoundRect(mRect, radius, radius, mFill);
+-                label = Color.WHITE;
++                LoxySquircle.draw(c, mRect, radius, mFill);
++                label = LoxyColors.onColor(mAccent);
+                 break;
+             case TINTED:
+                 mFill.setColor(LoxyGlass.withAlphaScale(mAccent, 0.16f + 0.08f * press));
+-                c.drawRoundRect(mRect, radius, radius, mFill);
++                LoxySquircle.draw(c, mRect, radius, mFill);
+                 label = mAccent;
+                 break;
+             case GLASS:
+@@ -159,11 +187,9 @@ public class LoxyButtonView extends View {
+                 break;
+             case PLAIN:
+             default:
+-                if (press > 0.01f) {
+-                    mFill.setColor(LoxyGlass.withAlphaScale(mStyle.controlWell(), press));
+-                    c.drawRoundRect(mRect, radius, radius, mFill);
+-                }
++                // plain buttons: the label dims while held (the reference highlight), nothing else moves
+                 label = mAccent;
++                alpha *= 1f - 0.68f * press;
+                 break;
+         }
+         mText.setColor(label);
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyClockFace.java b/lib/LoxyCommon/src/com/loxy/common/LoxyClockFace.java
+index 6843229..a40fa91 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyClockFace.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyClockFace.java
+@@ -112,6 +112,26 @@ public final class LoxyClockFace {
+         /** The viewer's tilt -1..1 (the wallpaper slide): what is behind shifts in the glass. */
+         public float tiltX;
+         public float tiltY;
++        /**
++         * Item 259: who draws the glass face's numerals. {@link #GLASS_OWN}: this drawer (the editor's preview,
++         * whose wallpaper is in the same picture); {@link #GLASS_SYSTEM}: the host's system glass view (nothing is
++         * drawn here); {@link #GLASS_OFF}: the lock clock's system glass is off: plain numerals, nothing like glass.
++         */
++        public int glassMode = GLASS_OWN;
++    }
++
++    public static final int GLASS_OWN = 0;
++    public static final int GLASS_SYSTEM = 1;
++    public static final int GLASS_OFF = 2;
++
++    /** Item 259: the numerals' outline as the last draw() laid it out (the host's system glass takes it). */
++    public Path numeralPath() {
++        return mPath;
++    }
++
++    /** What {@link #numeralPath()} holds (text, size, box, font): changes exactly when the path does. */
++    public String numeralKey() {
++        return mPathKey;
+     }
+ 
+     private final Paint mText = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+@@ -214,6 +234,12 @@ public final class LoxyClockFace {
+                 c.drawPath(mPath, mStroke);
+                 break;
+             default:
++                // item 259: on the lock screen the system glass draws the numerals (or, off, plain ones)
++                if (env.glassMode == GLASS_SYSTEM) break;
++                if (env.glassMode == GLASS_OFF) {
++                    drawSolid(c, s, env, d);
++                    break;
++                }
+                 drawGlass(c, s, env, d);
+                 break;
+         }
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyControlTileView.java b/lib/LoxyCommon/src/com/loxy/common/LoxyControlTileView.java
+index 84edab8..d1d45c7 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyControlTileView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyControlTileView.java
+@@ -34,6 +34,14 @@ import android.view.accessibility.AccessibilityNodeInfo;
+  */
+ public class LoxyControlTileView extends View {
+ 
++    /** 215e-6l: the Control Center pieces are the system glass of the "denetim_merkezi" place when it is on. */
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        LoxyGlass.systemGlass(this, mGlass, "denetim_merkezi");
++    }
++
++
+     public interface Listener {
+         void onTap(LoxyControlTileView tile);
+ 
+@@ -195,7 +203,7 @@ public class LoxyControlTileView extends View {
+             mFill.setAlpha(Math.round(255 * a));
+             mRect.set(0f, 0f, w, h);
+             if (mSize == SIZE_SMALL) c.drawCircle(w / 2f, h / 2f, r, mFill);
+-            else c.drawRoundRect(mRect, r, r, mFill);
++            else LoxySquircle.draw(c, mRect, r, mFill);
+         }
+         int glyphOff = mStyle.labelPrimary();
+         int glyphOn = mActiveColor == COLOR_WHITE || mActiveColor == COLOR_YELLOW ? 0xE6000000 : Color.WHITE;
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyDesign.java b/lib/LoxyCommon/src/com/loxy/common/LoxyDesign.java
+index e1bd9dc..f092255 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyDesign.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyDesign.java
+@@ -153,7 +153,14 @@ public final class LoxyDesign {
+      * The accent: the user's loxy_accent_color; "auto" takes the wallpaper (Monet) accent;
+      * nothing stored yet is the default blue ({@link #ACCENT_DEFAULT}).
+      */
++    /**
++     * App-level accent override (0 = none). Prototype hosts such as Loxy Galeri set it so every component is judged
++     * with the same accent the reference uses, independent of the phone's wallpaper accent.
++     */
++    public static volatile int sAccentOverride = 0;
++
+     public static int accent(Context c) {
++        if (sAccentOverride != 0) return sAccentOverride;
+         try {
+             String v = LoxyKeys.getString(c.getContentResolver(), LoxyKeys.ACCENT_COLOR, "");
+             int user = parseAccent(v);
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyFxSources.java b/lib/LoxyCommon/src/com/loxy/common/LoxyFxSources.java
+index 62a5930..d2b9225 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyFxSources.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyFxSources.java
+@@ -512,6 +512,17 @@ public final class LoxyFxSources {
+             + "            }\n"
+             + "            ";
+ 
++    public static final String SRC_AKIS =
++            HEAD
++            + "\n"
++            + "                half4 main(float2 p) {\n"
++            + "                  float2 o = float2(uRes.x * 0.5, uRes.y * 0.32);\n"
++            + "                  float s = 1.0 - 0.14 * uP;\n"
++            + "                  float2 q = o + (p - o + float2(0.0, uRes.y * 0.10 * uP)) / s;\n"
++            + "                  return uContent.eval(q) * half(1.0 - smoothstep(0.30, 0.95, uP));\n"
++            + "                }\n"
++            + "                ";
++
+     public static final String SRC_FADE =
+             HEAD
+             + "\n"
+@@ -644,6 +655,7 @@ public final class LoxyFxSources {
+     public static String unlockSource(String id) {
+         if (id == null) return null;
+         switch (id) {
++            case "akis": return SRC_AKIS;
+             case "fade": return SRC_FADE;
+             case "swirl": return SRC_SWIRL;
+             case "curtain": return SRC_CURTAIN;
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlass.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlass.java
+index 40ed267..b1ea0b1 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyGlass.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlass.java
+@@ -29,6 +29,8 @@ import android.graphics.RuntimeShader;
+ import android.graphics.Shader;
+ import android.graphics.drawable.Drawable;
+ import android.os.Build;
++import android.view.View;
++import android.view.ViewOutlineProvider;
+ import android.view.Window;
+ 
+ import java.util.Random;
+@@ -173,8 +175,8 @@ public final class LoxyGlass {
+             {0x99F7F7F9, 0x9E1C1C1E},   // regular
+             {0xBFF2F2F7, 0xC7161618},   // thick
+             {0xB8F9F9F9, 0xBF1E1E20},   // chrome
+-            {0x14FFFFFF, 0x24000000},   // clear (liquid)
+-            {0x3DFFFFFF, 0x4D121214},   // liquid regular
++            {0x1AFFFFFF, 0x2E000000},   // clear (liquid)
++            {0x8CF5F5F7, 0x8A2A2A2D},   // liquid regular: frosted grey, more tinted (reference 27)
+     };
+     private static final int[][] OPAQUE = {
+             {0xFFF2F2F7, 0xFF1C1C1E}, {0xFFF2F2F7, 0xFF1C1C1E}, {0xFFF9F9FB, 0xFF1C1C1E},
+@@ -216,25 +218,28 @@ public final class LoxyGlass {
+         int shadow;
+         float shadowDp;
+         float grain;
++        // Restraint (design review 3 Dec, reference images): the edge is a faint light line, there is almost no
++        // sheen, no grain, and the lens refraction only appears on the clear glass that sits under a finger
++        // (switch knob, slider thumb, pressed buttons). Glass is for the floating functional layer only.
+         if (liquid) {
+-            rimTop = dark ? 0x8CFFFFFF : 0xD9FFFFFF;
+-            rimBottom = dark ? 0x40FFFFFF : 0x66FFFFFF;
+-            hairline = dark ? 0x33000000 : 0x14000000;
+-            sheen = dark ? 0x2EFFFFFF : 0x59FFFFFF;
+-            shadow = dark ? 0x52000000 : 0x24000000;
+-            shadowDp = m == CLEAR ? 18f : 14f;
++            rimTop = dark ? 0x33FFFFFF : 0xB3FFFFFF;
++            rimBottom = dark ? 0x0FFFFFFF : 0x40FFFFFF;
++            hairline = dark ? 0x26000000 : 0x0F000000;
++            sheen = dark ? 0x0AFFFFFF : 0x1FFFFFFF;
++            shadow = dark ? 0x40000000 : 0x1F000000;
++            shadowDp = m == CLEAR ? 16f : 12f;
+             grain = 0f;
+         } else {
+-            rimTop = dark ? 0x26FFFFFF : 0x80FFFFFF;
+-            rimBottom = dark ? 0x0DFFFFFF : 0x1AFFFFFF;
+-            hairline = dark ? 0x1FFFFFFF : 0x14000000;
+-            sheen = dark ? 0x0FFFFFFF : 0x2EFFFFFF;
+-            shadow = m == CHROME ? 0 : (dark ? 0x47000000 : 0x1A000000);
+-            shadowDp = m == CHROME ? 0f : 24f;
+-            grain = dark ? 0.035f : 0.025f;
++            rimTop = dark ? 0x14FFFFFF : 0x66FFFFFF;
++            rimBottom = 0;
++            hairline = dark ? 0x14FFFFFF : 0x0F000000;
++            sheen = 0;
++            shadow = m == CHROME ? 0 : (dark ? 0x40000000 : 0x14000000);
++            shadowDp = m == CHROME ? 0f : 20f;
++            grain = 0f;
+         }
+         return new Style(m, dark, fillTop, fillBottom, blur, sat, lum, rimTop, rimBottom, hairline, sheen,
+-                grain, shadow, shadowDp, liquid && tier == 0 && lensSupported(), false);
++                grain, shadow, shadowDp, m == CLEAR && tier == 0 && lensSupported(), false);
+     }
+ 
+     /** Resolves a material from the system settings and the context's night mode. */
+@@ -261,6 +266,16 @@ public final class LoxyGlass {
+                 break;
+             default:
+                 material = materialForSurface(surface);
++                // the place's kind in the system material: clear stays clear, heavy blur is the thick material
++                String place = LoxyMaterial.placeOf(surface);
++                if (place != null && !place.isEmpty()) {
++                    int kind = LoxyMaterial.camKind(context.getContentResolver(), place);
++                    if (kind == 1) {
++                        material = CLEAR;
++                    } else if (kind == 3) {
++                        material = THICK;
++                    }
++                }
+                 break;
+         }
+         return style(context, material);
+@@ -354,7 +369,69 @@ public final class LoxyGlass {
+      * not drawn here: windows get it from {@link #applyWindowBlur}, SystemUI panels from its blur utils, and
+      * views drawing a backdrop copy from {@link #backdropEffect}.
+      */
++    private static java.lang.reflect.Method sSetPlace;
++    private static boolean sPlaceLooked;
++
++    private static synchronized java.lang.reflect.Method placeMethod() {
++        if (!sPlaceLooked) {
++            sPlaceLooked = true;
++            try {
++                sSetPlace = View.class.getMethod("setLoxyGlassPlace", String.class);
++            } catch (ReflectiveOperationException | RuntimeException e) {
++                sSetPlace = null;
++            }
++        }
++        return sSetPlace;
++    }
++
++    /**
++     * 215e-6l (16 Dec): THE system glass for a Loxy component (android.view.View#setLoxyGlassPlace — hidden, and
++     * LoxyCommon builds against the SDK, hence reflection). When [place] is glass in Loxy UI and the system has the
++     * flag, [host] gets the place and an outline of [glass]'s shape, and [glass] stops painting its hand-drawn
++     * material (binding rule 15 Dec: the real backdrop every frame, never a copy). Otherwise, or with [place] null,
++     * the hand-drawn material as before. Returns whether the system glass is on.
++     */
++    public static boolean systemGlass(View host, GlassDrawable glass, String place) {
++        boolean on = false;
++        java.lang.reflect.Method m = placeMethod();
++        if (m != null) {
++            try {
++                on = place != null && LoxyMaterial.camKind(host.getContext().getContentResolver(), place) > 0;
++                m.invoke(host, on ? place : null);
++            } catch (ReflectiveOperationException | RuntimeException e) {
++                on = false;
++            }
++        }
++        glass.setSystem(on);
++        if (on && !(host.getOutlineProvider() instanceof GlassOutline)) {
++            host.setOutlineProvider(new GlassOutline(glass));
++        }
++        host.invalidateOutline();
++        host.invalidate();
++        return on;
++    }
++
++    /** Outline of a [GlassDrawable]'s shape over its host's size. */
++    private static final class GlassOutline extends ViewOutlineProvider {
++        private final GlassDrawable mGlass;
++
++        GlassOutline(GlassDrawable glass) {
++            mGlass = glass;
++        }
++
++        @Override
++        public void getOutline(View v, Outline o) {
++            if (v.getWidth() <= 0 || v.getHeight() <= 0) {
++                o.setEmpty(); // not laid out yet: nothing to shape (a zero-size rebuild would throw)
++                return;
++            }
++            mGlass.setBounds(0, 0, v.getWidth(), v.getHeight());
++            mGlass.getOutline(o);
++        }
++    }
++
+     public static final class GlassDrawable extends Drawable {
++        private boolean mSystem;
+         private Style mStyle;
+         private final float mDensity;
+         private int mShape = SHAPE_ROUNDED;
+@@ -469,6 +546,14 @@ public final class LoxyGlass {
+ 
+         private void rebuild() {
+             Rect b = getBounds();
++            if (b.width() <= 0 || b.height() <= 0) {
++                // Not laid out yet (an outline can be asked for before the first layout): nothing to build, and
++                // gradients with a zero radius would throw. Stay dirty so the first real size builds everything.
++                mRect.set(b.left, b.top, b.left, b.top);
++                mPath.reset();
++                mInnerPath.reset();
++                return;
++            }
+             float inset = mDrawShadow && mStyle.shadow != 0 ? 0f : 0f;
+             mRect.set(b.left + inset, b.top + inset, b.right - inset, b.bottom - inset);
+             float r = getCornerRadius();
+@@ -548,9 +633,20 @@ public final class LoxyGlass {
+             mDirty = false;
+         }
+ 
++        /** The system glass is this shape now: paint nothing of the hand-drawn material (see systemGlass). */
++        public void setSystem(boolean on) {
++            if (mSystem == on) return;
++            mSystem = on;
++            invalidateSelf();
++        }
++
++        public boolean isSystem() {
++            return mSystem;
++        }
++
+         @Override
+         public void draw(Canvas canvas) {
+-            if (getBounds().isEmpty()) return;
++            if (mSystem || getBounds().isEmpty()) return;
+             if (mDirty) rebuild();
+             Style s = mStyle;
+             int save = mAlpha < 255 ? canvas.saveLayerAlpha(null, mAlpha) : canvas.save();
+@@ -583,6 +679,10 @@ public final class LoxyGlass {
+ 
+         @Override
+         public void getOutline(Outline outline) {
++            if (getBounds().isEmpty()) {
++                outline.setEmpty();
++                return;
++            }
+             if (mDirty) rebuild();
+             if (mShape == SHAPE_CIRCLE) {
+                 outline.setOval(Math.round(mRect.left), Math.round(mRect.top), Math.round(mRect.right),
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java
+index 18abf45..d82daa3 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java
+@@ -104,6 +104,14 @@ public class LoxyGlassPanel extends FrameLayout implements LoxyTilt.Listener {
+         return mGlass;
+     }
+ 
++    /** 215e-6l: the Loxy UI glass place this panel is the system glass of ("widget" by default; null = none). */
++    private String mGlassPlace = "widget";
++
++    public void setGlassPlace(String place) {
++        mGlassPlace = place;
++        if (isAttachedToWindow()) LoxyGlass.systemGlass(this, mGlass, place);
++    }
++
+     public void setCornerRadius(float px) {
+         mGlass.setRounded(px, LoxySquircle.N_CARD, LoxySquircle.CORNER_ALL);
+         invalidateOutline();
+@@ -147,7 +155,10 @@ public class LoxyGlassPanel extends FrameLayout implements LoxyTilt.Listener {
+     @Override
+     protected void dispatchDraw(Canvas canvas) {
+         // backdrop child first, then the material, then the content children
+-        if (mBackdrop.getVisibility() == VISIBLE) drawChild(canvas, mBackdrop, getDrawingTime());
++        // 215e-6l: on the system glass there is no copied backdrop (the glass sees the real one)
++        if (mBackdrop.getVisibility() == VISIBLE && !mGlass.isSystem()) {
++            drawChild(canvas, mBackdrop, getDrawingTime());
++        }
+         mGlass.draw(canvas);
+         for (int i = 0; i < getChildCount(); i++) {
+             View c = getChildAt(i);
+@@ -158,6 +169,7 @@ public class LoxyGlassPanel extends FrameLayout implements LoxyTilt.Listener {
+     @Override
+     protected void onAttachedToWindow() {
+         super.onAttachedToWindow();
++        LoxyGlass.systemGlass(this, mGlass, mGlassPlace);
+         getViewTreeObserver().addOnPreDrawListener(mTrack);
+         if (mTilt) LoxyTilt.get(getContext()).addListener(this);
+     }
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java
+index d5b1dcf..b0158a4 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java
+@@ -55,9 +55,14 @@ public final class LoxyGlassShader {
+     public static final String MODE_TRIO = "trio";
+     /** White glyph on a flat accent plate, like Pixel's themed icons (no glass coat). */
+     public static final String MODE_PIXEL = "pixel";
++    /**
++     * Item 140 (16 Dec): like iOS "Automatic": {@link #MODE_DEFAULT} in the light theme, {@link #MODE_DARK} in the
++     * dark theme. The renderers resolve it with the current theme (the theme is part of the icon cache key).
++     */
++    public static final String MODE_AUTO = "auto";
+     public static final String[] MODES = {
+             MODE_DEFAULT, MODE_DARK, MODE_CLEAR_LIGHT, MODE_CLEAR_DARK, MODE_TINTED, MODE_DUO,
+-            MODE_TRIO, MODE_PIXEL,
++            MODE_TRIO, MODE_PIXEL, MODE_AUTO,
+     };
+ 
+     public static final String SPECULAR_OFF = "off";
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java
+index 50bfb63..92a4e6d 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java
+@@ -54,6 +54,74 @@ public final class LoxyGlyphs extends Drawable {
+     public static final int PAGES = 31;
+     public static final int EYEDROPPER = 32;
+     public static final int AIRDROP = 33;
++    // second set (item 161): interface symbols, drawn in LoxyGlyphsExtra
++    public static final int CLOSE = 34;
++    public static final int BACK = 35;
++    public static final int CHEVRON_DOWN = 36;
++    public static final int CHEVRON_UP = 37;
++    public static final int UP_DOWN = 38;
++    public static final int MORE = 39;
++    public static final int SHARE = 40;
++    public static final int INFO = 41;
++    public static final int MINUS = 42;
++    public static final int TRASH = 43;
++    public static final int COMPOSE = 44;
++    public static final int FILTER = 45;
++    public static final int UNDO = 46;
++    public static final int REDO = 47;
++    public static final int STAR = 48;
++    public static final int STAR_FILL = 49;
++    public static final int HEART = 50;
++    public static final int FOLDER = 51;
++    public static final int CALENDAR = 52;
++    public static final int CLOCK = 53;
++    public static final int PERSON = 54;
++    public static final int MIC = 55;
++    public static final int ARROW_UP = 56;
++    public static final int LIST = 57;
++    public static final int PIN = 58;
++    public static final int BOOKMARK = 59;
++    public static final int COPY = 60;
++    public static final int LINK = 61;
++    public static final int LOCATION = 62;
++    public static final int HOME = 63;
++    public static final int PHOTO = 64;
++    public static final int DOWNLOAD = 65;
++    public static final int REFRESH = 66;
++    public static final int FLAG = 67;
++    public static final int ARCHIVE = 68;
++    public static final int MAIL = 69;
++    public static final int MESSAGE = 70;
++    public static final int PHONE = 71;
++    public static final int PAUSE = 72;
++    public static final int BELL_SLASH = 73;
++    public static final int EYE = 74;
++    public static final int EYE_SLASH = 75;
++    public static final int PENCIL = 76;
++    public static final int SCAN = 77;
++    public static final int GRID = 78;
++    public static final int ELLIPSIS_CIRCLE = 79;
++    public static final int FILTER_CIRCLE = 80;
++    public static final int CHECK_CIRCLE = 81;
++    public static final int XMARK_CIRCLE = 82;
++    public static final int PLUS_CIRCLE = 83;
++    public static final int MINUS_CIRCLE = 84;
++    public static final int WARNING = 85;
++    public static final int QUESTION = 86;
++    public static final int LIGHTBULB = 87;
++    public static final int MUSIC = 88;
++    public static final int GLOBE = 89;
++    public static final int KEYBOARD = 90;
++    public static final int SLIDERS = 91;
++    public static final int TAG = 92;
++    public static final int TEXT_FORMAT = 93;
++    public static final int SQUARE_DASHED = 94;
++    public static final int SIDEBAR = 95;
++    public static final int WAVEFORM = 96;
++    /** Speaker without waves (quiet end of a volume slider). */
++    public static final int SPEAKER_0 = 97;
++    /** Number of glyph ids. */
++    public static final int COUNT = 98;
+ 
+     private final int mType;
+     private final Paint mStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+@@ -62,6 +130,14 @@ public final class LoxyGlyphs extends Drawable {
+     private final RectF mOval = new RectF();
+     private int mColor = 0xFF000000;
+     private int mAlpha = 255;
++    private float mWeight = 1.9f;
++
++    /** Stroke weight on the 24-unit grid (1.9 regular; 2.4 semibold, as Control Center symbols). */
++    public LoxyGlyphs setWeight(float weight) {
++        mWeight = weight;
++        invalidateSelf();
++        return this;
++    }
+ 
+     public LoxyGlyphs(int type) {
+         mType = type;
+@@ -92,7 +168,7 @@ public final class LoxyGlyphs extends Drawable {
+         int rgb = mColor & 0x00FFFFFF;
+         mStroke.setColor(rgb | (a << 24));
+         mFill.setColor(rgb | (a << 24));
+-        mStroke.setStrokeWidth(1.9f);
++        mStroke.setStrokeWidth(mWeight);
+         drawGlyph(c);
+         c.restoreToCount(save);
+     }
+@@ -104,7 +180,7 @@ public final class LoxyGlyphs extends Drawable {
+ 
+     private void roundRect(Canvas c, float l, float t, float r, float b, float rad, Paint p) {
+         mOval.set(l, t, r, b);
+-        c.drawRoundRect(mOval, rad, rad, p);
++        LoxySquircle.draw(c, mOval, rad, p);
+     }
+ 
+     private void drawGlyph(Canvas c) {
+@@ -238,20 +314,29 @@ public final class LoxyGlyphs extends Drawable {
+                 break;
+             }
+             case SPEAKER:
+-            case SPEAKER_LOUD:
+-                p.moveTo(3.5f, 9.3f);
+-                p.lineTo(7f, 9.3f);
+-                p.lineTo(11.5f, 5f);
+-                p.lineTo(11.5f, 19f);
+-                p.lineTo(7f, 14.7f);
+-                p.lineTo(3.5f, 14.7f);
++            case SPEAKER_LOUD: {
++                // speaker: a small rounded box and a cone with softened corners (filled and stroked with round
++                // joins), then waves of growing radius with round caps, centred on the cone's mouth
++                boolean loud = mType == SPEAKER_LOUD;
++                float sx = loud ? -1.2f : 0.6f;
++                p.moveTo(2.6f + sx, 9.6f);
++                p.cubicTo(2.6f + sx, 9.0f, 3.0f + sx, 8.6f, 3.6f + sx, 8.6f);
++                p.lineTo(6.4f + sx, 8.6f);
++                p.lineTo(10.6f + sx, 5.0f);
++                p.cubicTo(11.2f + sx, 4.5f, 12.1f + sx, 4.9f, 12.1f + sx, 5.7f);
++                p.lineTo(12.1f + sx, 18.3f);
++                p.cubicTo(12.1f + sx, 19.1f, 11.2f + sx, 19.5f, 10.6f + sx, 19.0f);
++                p.lineTo(6.4f + sx, 15.4f);
++                p.lineTo(3.6f + sx, 15.4f);
++                p.cubicTo(3.0f + sx, 15.4f, 2.6f + sx, 15.0f, 2.6f + sx, 14.4f);
+                 p.close();
+                 c.drawPath(p, mFill);
+-                arc(c, 11.5f, 12f, 4.2f, -45f, 90f);
+-                if (mType == SPEAKER_LOUD) {
+-                    arc(c, 11.5f, 12f, 7.6f, -48f, 96f);
+-                }
++                float mx = 12.6f + sx;
++                arc(c, mx, 12f, 3.3f, -50f, 100f);
++                arc(c, mx, 12f, 6.4f, -50f, 100f);
++                if (loud) arc(c, mx, 12f, 9.5f, -50f, 100f);
+                 break;
++            }
+             case PLAY:
+                 p.moveTo(7f, 4.5f);
+                 p.lineTo(19f, 12f);
+@@ -399,7 +484,7 @@ public final class LoxyGlyphs extends Drawable {
+                 arc(c, 12f, 16f, 9f, 205f, 130f);
+                 break;
+             default:
+-                c.drawCircle(12f, 12f, 4f, mFill);
++                if (!LoxyGlyphsExtra.draw(mType, c, mStroke, mFill, p, mOval)) c.drawCircle(12f, 12f, 4f, mFill);
+                 break;
+         }
+     }
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+index 2050a6b..6eab71e 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+@@ -58,7 +58,9 @@ public final class LoxyKeys {
+     public static final String LOCK_WIDGETS = "loxy_lock_widgets";        // JSON, max 4 on 5x5
+ 
+     // ---------------------------------------------------------------- AOD
+-    public static final String AOD_STYLE = "loxy_aod_style"; // lock|dim_wallpaper|black|dots|led
++    /** Home screen version (item 272): "loxy" = the system image Launcher3, "yedek" = the 16 Dec backup. */
++    public static final String HOME_VERSION = "loxy_home_version";
++    public static final String AOD_STYLE = "loxy_aod_style"; // lock|dim_wallpaper|tam_ekran|black|orta|dots|led
+     /** Akıllı AOD: no AOD in hours the user never looks at it (LoxyServices SmartAodController). */
+     public static final String SMART_AOD = "loxy_smart_aod";               // 0/1 (1)
+     /** Screen on, phone put in a pocket: the screen goes off. */
+@@ -138,8 +140,12 @@ public final class LoxyKeys {
+     public static final String APPLY_MODE = "loxy_apply_mode";          // instant|button (default instant)
+     public static final String SETTINGS_ICON_TINT = "loxy_settings_icon_tint"; // category|gray|accent
+     // Component variants (20 Oct): styles of the stock Material components, see LoxyDesign.
+-    public static final String SWITCH_STYLE = "loxy_switch_style";       // m3|pill (default m3)
+-    public static final String SLIDER_STYLE = "loxy_slider_style";       // thick|m3|thin (default thick)
++    public static final String SWITCH_STYLE = "loxy_switch_style";       // standart|etiketli|cerceveli|aosp
++    public static final String SWITCH_COLOR = "loxy_switch_color";       // yesil|vurgu (default yesil)
++    public static final String SLIDER_STYLE = "loxy_slider_style";       // loxy|m3|thick|thin (default loxy; m3 = Android's slider everywhere)
++    public static final String CHECK_STYLE = "loxy_check_style";         // loxy|aosp: check boxes / radios (default loxy)
++    public static final String ALERT_STYLE = "loxy_alert_style";         // loxy|aosp: alert windows (default loxy)
++    public static final String MENU_STYLE = "loxy_menu_style";           // loxy|aosp: pop-up menus (default loxy)
+     // SystemUI (LoxySysuiKeys mirrors these)
+     public static final String QS_CONNECTIVITY = "loxy_qs_connectivity"; // 0/1 big 2x2 module (default 1)
+     public static final String QS_MEDIA_SIZE = "loxy_qs_media_size";     // large|medium|small (default large)
+@@ -227,6 +233,43 @@ public final class LoxyKeys {
+     // ---------------------------------------------------------------- 22 Oct: animations, wake, back tap, shortcuts
+     public static final String FACE_ANIM = "loxy_face_anim";          // face unlock animation variant id (>= 5 variants)
+     public static final String BUTTON_ANIM = "loxy_button_anim";      // hardware button press effect variant id, "off"
++    /**
++     * Item 52: where a hardware key sits on the right edge, as a fraction (0..1) of the display height in the natural
++     * orientation, for the key press effect; set in Loxy UI > Hareket > Tuş konumları. Key ids: power, vol_up,
++     * vol_down. Empty = the device default ({@link #KEY_POS_PROP}).
++     */
++    public static final String BUTTON_POS_PREFIX = "loxy_button_pos_";
++    /** Read-only device property with the key places, e.g. "vol_up:0.26,vol_down:0.355,power:0.475". */
++    public static final String KEY_POS_PROP = "ro.loxy.key_pos";
++
++    /**
++     * The key place of item 52: the user's calibrated value, else the device default from {@link #KEY_POS_PROP}
++     * (passed in, the property is read by the caller), else [fallback].
++     */
++    public static float keyPos(ContentResolver cr, String keyId, String deviceDefaults, float fallback) {
++        float user = parseFraction(getString(cr, BUTTON_POS_PREFIX + keyId, ""));
++        if (user >= 0f) return user;
++        if (deviceDefaults != null) {
++            for (String part : deviceDefaults.split(",")) {
++                int c = part.indexOf(':');
++                if (c > 0 && part.substring(0, c).trim().equals(keyId)) {
++                    float d = parseFraction(part.substring(c + 1));
++                    if (d >= 0f) return d;
++                }
++            }
++        }
++        return fallback;
++    }
++
++    private static float parseFraction(String s) {
++        if (s == null || s.trim().isEmpty()) return -1f;
++        try {
++            float v = Float.parseFloat(s.trim());
++            return v > 0f && v < 1f ? v : -1f;
++        } catch (NumberFormatException e) {
++            return -1f;
++        }
++    }
+     public static final String LIFT_TO_WAKE = "loxy_lift_to_wake";    // 0/1 (1)
+     public static final String LIFT_SENSITIVITY = "loxy_lift_sensitivity"; // 0..100 (50)
+     public static final String DOUBLE_TAP_WAKE = "loxy_double_tap_wake";   // 0/1 (1) where the hardware allows it
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java b/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java
+index 731cee1..1fab4f4 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyMaterial.java
+@@ -61,6 +61,11 @@ public final class LoxyMaterial {
+     }
+ 
+     public static int get(ContentResolver cr, String surface) {
++        // a glass object follows its place in the system material (one setting, one place)
++        String place = placeOf(surface);
++        if (place != null) {
++            return place.isEmpty() || camKind(cr, place) == 0 ? OPAQUE : GLASS;
++        }
+         return LoxyKeys.getInt(cr, LoxyKeys.MATERIAL_PREFIX + surface, defaultFor(surface));
+     }
+ 
+@@ -93,7 +98,109 @@ public final class LoxyMaterial {
+     /** loxy_glass_liquid value at which blur and tint are used exactly as set. */
+     private static final int LIQUID_AS_SET = 70;
+ 
++    // ------------------------------------------------------------------ the system glass (15 Dec, item 215e / 20)
++
++    /**
++     * One setting, one place: every glass object follows the system material
++     * (com.android.internal.loxy.LoxyMaterial, Settings -> Loxy UI -> Malzemeler -> "Cam nerede, hangi tur").
++     * The old per-piece rows are gone; a piece maps to the place Apple uses glass for and takes that place's kind
++     * (0 none, 1 clear, 2 light blur, 3 heavy blur), the kind's blur and its tint. Empty: never glass. Null: a window
++     * background (shade, app drawer), which keeps the "Panel arka planlari" values below.
++     */
++    public static String placeOf(String surface) {
++        switch (surface) {
++            case NOTIF_CARD: return "bildirim";
++            case DOCK: return "dock";
++            case FOLDER: return "klasor";
++            case WIDGET:
++            case LOCK_WIDGET: return "widget";
++            case VOLUME: return "ses_paneli";
++            case POWER: return "menu";
++            case BUTTON: return "dugme";
++            case SLIDER: return "tutamak";
++            case KEYBOARD: return "klavye";
++            case SEARCH: return "arama";
++            case DIALOG: return "uyari";
++            case SHEET: return "alt_sayfa";
++            case ISLAND: // Dynamic Island stays black (LOXY_SIVI_CAM_YERLERI B3)
++            case NAVBAR: // the bar is see-through, only its buttons are glass
++            case CARD:   // Settings pages are ours, not Apple's
++                return "";
++            default:
++                return null; // SHADE, DRAWER: window backgrounds
++        }
++    }
++
++    /** Settings key prefix of the system material (as the framework reads it). */
++    public static final String CAM_PREFIX = "loxy_cam_";
++    /** Kind keys, index = kind (must match com.android.internal.loxy.LoxyMaterial.KIND_KEYS). */
++    private static final String[] CAM_KIND_KEYS = {"", "seffaf", "hafif", "yogun"};
++    /** Factory blur (dp) and tint (%) per kind = the framework Params defaults (tools/cam_varsayilan_denetle.py). */
++    private static final float[] CAM_KIND_BLUR_DP = {0f, 0f, 1.125f, 10f};
++    private static final float[] CAM_KIND_TINT_PCT = {0f, 4f, 6f, 16f};
++
++    /** Default kind of a place = the framework PLACE_DEFAULTS (tools/cam_varsayilan_denetle.py). */
++    private static int camDefaultKind(String place) {
++        switch (place) {
++            case "kilit_saat": case "kilit_dugme": case "medya_kontrol": case "tutamak":
++                return 1;
++            case "bildirim": case "menu": case "popover": case "alt_sayfa": case "uyari": case "klavye":
++                return 3;
++            default:
++                return 2;
++        }
++    }
++
++    /** Every system-material key a piece's look depends on (observers listen to these too). */
++    public static final String[] CAM_KEYS = {
++            "loxy_cam_yer_bildirim", "loxy_cam_yer_dock", "loxy_cam_yer_klasor", "loxy_cam_yer_widget",
++            "loxy_cam_yer_ses_paneli", "loxy_cam_yer_menu", "loxy_cam_yer_dugme", "loxy_cam_yer_tutamak",
++            "loxy_cam_yer_klavye", "loxy_cam_yer_arama", "loxy_cam_yer_uyari", "loxy_cam_yer_alt_sayfa",
++            "loxy_cam_bulaniklik_seffaf", "loxy_cam_bulaniklik_hafif", "loxy_cam_bulaniklik_yogun",
++            "loxy_cam_ton_seffaf", "loxy_cam_ton_hafif", "loxy_cam_ton_yogun", "loxy_cam_bulaniklik", "loxy_cam_ton"};
++
++    private static float camRead(ContentResolver cr, String key, float def, float scale) {
++        try {
++            String v = android.provider.Settings.Secure.getString(cr, CAM_PREFIX + key);
++            if (v == null || v.trim().isEmpty()) return def;
++            return Float.parseFloat(v.trim()) / scale;
++        } catch (RuntimeException e) {
++            return def;
++        }
++    }
++
++    /** The kind (0..3) the user chose for [place]. */
++    public static int camKind(ContentResolver cr, String place) {
++        float k = camRead(cr, "yer_" + place, -1f, 1f);
++        int kind = k >= 0f ? (int) k : camDefaultKind(place);
++        return Math.max(0, Math.min(3, kind));
++    }
++
++    private static Spec resolvePlace(ContentResolver cr, String place, float density, int tier) {
++        int kind = place.isEmpty() ? 0 : camKind(cr, place);
++        if (kind == 0) return new Spec(OPAQUE, 255, 0, false);
++        // "bulaniklik" / "ton" are the older single knobs = the light kind
++        float blurDp = CAM_KIND_BLUR_DP[kind];
++        float tint = CAM_KIND_TINT_PCT[kind];
++        if (kind == 2) {
++            blurDp = camRead(cr, "bulaniklik", blurDp, 10f);
++            tint = camRead(cr, "ton", tint, 1f);
++        }
++        blurDp = camRead(cr, "bulaniklik_" + CAM_KIND_KEYS[kind], blurDp, 10f);
++        tint = camRead(cr, "ton_" + CAM_KIND_KEYS[kind], tint, 1f);
++        if (tier >= 2) blurDp = 0f; // slow GPU: the blur goes, the transparency stays
++        int px = blurDp > 0f ? Math.max(1, Math.round(blurDp * density)) : 0;
++        return new Spec(GLASS, pct(Math.round(tint)), px, tier < 2);
++    }
++
++    /** The least blur (dp) of a glass panel background: the blur slider's minimum (item 247). */
++    public static final int PANEL_MIN_BLUR_DP = 8;
++
+     public static Spec resolve(ContentResolver cr, String surface, float density) {
++        String place = placeOf(surface);
++        if (place != null) {
++            return resolvePlace(cr, place, density, LoxyKeys.getInt(cr, LoxyKeys.QUALITY_TIER, 0));
++        }
+         int m = get(cr, surface);
+         int tier = LoxyKeys.getInt(cr, LoxyKeys.QUALITY_TIER, 0);
+         int blurDp = LoxyKeys.getInt(cr, LoxyKeys.GLASS_BLUR_RADIUS, 28);
+@@ -104,7 +211,10 @@ public final class LoxyMaterial {
+             // surface, blur and tint together.
+             float k = Math.max(0f, Math.min(100, LoxyKeys.getInt(cr, LoxyKeys.GLASS_LIQUID,
+                     LIQUID_AS_SET))) / (float) LIQUID_AS_SET;
+-            blurDp = Math.max(1, Math.round(blurDp * k));
++            // Item 247 (16 Dec): "Panel arka plani yogunlugu" at 10 took the shade's blur to 2 dp (5 px on the
++            // phone) and its veil to 10 %: the app behind read clearly through the notifications. The density
++            // never takes the blur under the blur slider's own minimum (8 dp): a panel stays readable.
++            blurDp = Math.max(PANEL_MIN_BLUR_DP, Math.round(blurDp * k));
+             tint = Math.round(Math.min(100f, tint * k));
+             // Slow GPUs lose the blur, never the transparency: "Şeffaf" must not turn into an
+             // opaque surface behind the user's back.
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java b/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java
+index 702b46e..76aac5c 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyMenuView.java
+@@ -230,6 +230,14 @@ public class LoxyMenuView extends FrameLayout {
+     // ------------------------------------------------------------------ the card
+ 
+     private final class Panel extends View {
++
++        /** 215e-6l: the menu panel is the system glass of the "menu" place when it is on. */
++        @Override
++        protected void onAttachedToWindow() {
++            super.onAttachedToWindow();
++            LoxyGlass.systemGlass(this, mGlass, "menu");
++        }
++
+         private final LoxyGlass.GlassDrawable mGlass;
+         private final LoxyGlass.Style mStyle;
+         private final TextPaint mTitle = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySegmentedView.java b/lib/LoxyCommon/src/com/loxy/common/LoxySegmentedView.java
+index 471de37..7fb221a 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxySegmentedView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySegmentedView.java
+@@ -17,9 +17,14 @@ import android.view.ViewParent;
+ import android.view.accessibility.AccessibilityNodeInfo;
+ 
+ /**
+- * Segmented control (item 151; e.g. "Küçük | Büyük" on the Home Screen customise sheet). A capsule well with a
+- * glass thumb that springs to the chosen segment; the thumb can be dragged across, and grows slightly while held.
+- * Labels cross-fade between the label colour and the selected colour as the thumb passes over them.
++ * Segmented control (items 151 / 161.6; e.g. "Küçük | Büyük" on the Home Screen customise sheet), drawn like the
++ * reference: a flat grey capsule well (32 dp) and a flat selected pill (white with a soft shadow in light mode,
++ * #636366 in dark mode) that springs to the chosen segment. Labels are 13 sp, the selected one semibold. Only while
++ * the pill is held does it turn into clear glass (the material appears under the finger, nowhere else); it can be
++ * dragged across the segments.
++ *
++ * <p>Motion = the approved Stüdyo segment v7 (item 273, flat form): the pill travels on k 380, ζ 0.66 and swells
++ * (k 700, ζ 0.62) — grows 8.5 % — when held or when a tap moves it, settling back once it has arrived.
+  */
+ public class LoxySegmentedView extends View {
+ 
+@@ -32,6 +37,7 @@ public class LoxySegmentedView extends View {
+     private final LoxySpringValue mPress;
+     private final Paint mWell = new Paint(Paint.ANTI_ALIAS_FLAG);
+     private final Paint mText = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Paint mPill = new Paint(Paint.ANTI_ALIAS_FLAG);
+     private final RectF mRect = new RectF();
+     private final LoxyGlass.GlassDrawable mThumb;
+     private LoxyGlass.Style mStyle;
+@@ -50,16 +56,19 @@ public class LoxySegmentedView extends View {
+         super(context, attrs);
+         mDensity = getResources().getDisplayMetrics().density;
+         mStyle = LoxyGlass.style(context, LoxyGlass.LIQUID);
+-        LoxyGlass.Style thumb = LoxyGlass.style(mStyle.dark ? LoxyGlass.LIQUID : LoxyGlass.THICK, mStyle.dark,
+-                30, false, 0);
++        LoxyGlass.Style thumb = LoxyGlass.style(LoxyGlass.CLEAR, mStyle.dark, 30, false, 0);
+         mThumb = new LoxyGlass.GlassDrawable(thumb, mDensity);
+         mThumb.setCapsule();
+         mThumb.setCallback(this);
+-        mPos = new LoxySpringValue(0f, new float[] {650f, 0.80f}, (v, vel, settled) -> invalidate());
+-        mPress = new LoxySpringValue(0f, new float[] {900f, 0.80f}, (v, vel, settled) -> invalidate());
++        mPress = new LoxySpringValue(0f, new float[] {700f, 0.62f}, (v, vel, settled) -> invalidate());
++        mPos = new LoxySpringValue(0f, new float[] {380f, 0.66f}, (v, vel, settled) -> {
++            if (settled && !mDragging) mPress.animateTo(0f);
++            invalidate();
++        });
+         mText.setTextAlign(Paint.Align.CENTER);
+         mText.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
+-        mText.setTextSize(14f * mDensity * getResources().getConfiguration().fontScale);
++        mText.setTextSize(13f * mDensity * getResources().getConfiguration().fontScale);
++        mPill.setShadowLayer(3f * mDensity, 0f, 1f * mDensity, 0x1F000000);
+         setClickable(true);
+         setFocusable(true);
+     }
+@@ -100,8 +109,13 @@ public class LoxySegmentedView extends View {
+         int i = Math.max(0, Math.min(mLabels.length - 1, index));
+         boolean changed = i != mSelected;
+         mSelected = i;
+-        if (animate) mPos.animateTo(i);
+-        else mPos.snapTo(i);
++        if (animate) {
++            if (changed) mPress.animateTo(1f);
++            mPos.animateTo(i);
++        } else {
++            mPos.snapTo(i);
++            mPress.snapTo(0f);
++        }
+         if (changed) {
+             if (fromUser) LoxyHaptics.tick(this);
+             if (mListener != null) mListener.onSelect(this, i, fromUser);
+@@ -112,7 +126,7 @@ public class LoxySegmentedView extends View {
+     @Override
+     protected void onMeasure(int wSpec, int hSpec) {
+         int w = resolveSize(Math.round(Math.max(1, mLabels.length) * 96 * mDensity), wSpec);
+-        int h = resolveSize(Math.round(36 * mDensity), hSpec);
++        int h = resolveSize(Math.round(32 * mDensity), hSpec);
+         setMeasuredDimension(w, h);
+     }
+ 
+@@ -130,26 +144,41 @@ public class LoxySegmentedView extends View {
+         float b = getHeight() - getPaddingBottom();
+         float h = b - t;
+         mRect.set(l, t, r, b);
+-        mWell.setColor(mStyle.controlWell());
+-        c.drawRoundRect(mRect, h / 2f, h / 2f, mWell);
++        LoxyColors.Ramp ramp = LoxyColors.ramp(mStyle.dark);
++        mWell.setColor(ramp.fill);
++        LoxySquircle.draw(c, mRect, h / 2f, mWell);
+ 
+         float seg = segmentWidth();
+-        float inset = 2.5f * mDensity;
++        float inset = 2f * mDensity;
+         float press = Math.max(0f, Math.min(1f, mPress.value()));
+-        float grow = 2f * mDensity * press;
+         float x = l + seg * mPos.value();
+-        mThumb.setBounds(Math.round(x + inset - grow), Math.round(t + inset - grow),
+-                Math.round(x + seg - inset + grow), Math.round(b - inset + grow));
+-        mThumb.setPressed(press);
+-        mThumb.draw(c);
++        mRect.set(x + inset, t + inset, x + seg - inset, b - inset);
++        // swollen: 8.5 % larger, never outside the view
++        float gx = mRect.width() * 0.085f * press / 2f;
++        float gy = mRect.height() * 0.085f * press / 2f;
++        mRect.set(Math.max(l, mRect.left - gx), Math.max(t, mRect.top - gy), Math.min(r, mRect.right + gx),
++                Math.min(b, mRect.bottom + gy));
++        float pr = mRect.height() / 2f;
++        mPill.setColor(mStyle.dark ? 0xFF636366 : 0xFFFFFFFF);
++        mPill.setAlpha(Math.round(255 * (1f - 0.85f * press)));
++        LoxySquircle.draw(c, mRect, pr, mPill);
++        if (press > 0.01f) {
++            // held: the pill becomes clear glass, the labels stay readable through it
++            mThumb.setBounds(Math.round(mRect.left), Math.round(mRect.top), Math.round(mRect.right),
++                    Math.round(mRect.bottom));
++            mThumb.setAlpha(Math.round(255 * press));
++            mThumb.setPressed(press);
++            mThumb.draw(c);
++        }
+ 
+-        int normal = mStyle.labelSecondary();
+-        int selected = mStyle.labelPrimary();
++        int normal = ramp.labelPrimary;
++        int selected = ramp.labelPrimary;
+         Paint.FontMetrics fm = mText.getFontMetrics();
+         float baseline = (t + b) / 2f - (fm.ascent + fm.descent) / 2f;
+         for (int i = 0; i < n; i++) {
+             float near = Math.max(0f, 1f - Math.abs(mPos.value() - i));
+             mText.setColor(blend(normal, selected, near));
++            mText.setTypeface(Typeface.create(Typeface.DEFAULT, near > 0.5f ? 600 : 500, false));
+             float cx = l + seg * i + seg / 2f;
+             Drawable icon = mIcons != null && i < mIcons.length ? mIcons[i] : null;
+             if (icon != null && mLabels[i] == null) {
+@@ -180,13 +209,14 @@ public class LoxySegmentedView extends View {
+             case MotionEvent.ACTION_DOWN:
+                 mDownX = e.getX();
+                 mDragging = under == mSelected;
+-                if (mDragging) {
+-                    mPress.animateTo(1f);
++                if (mDragging) mPress.animateTo(1f);
++                return true;
++            case MotionEvent.ACTION_MOVE:
++                if (mDragging && Math.abs(e.getX() - mDownX) > 8f * mDensity) {
++                    // a sideways drag of the held pill: the list must not take it any more
+                     ViewParent p = getParent();
+                     if (p != null) p.requestDisallowInterceptTouchEvent(true);
+                 }
+-                return true;
+-            case MotionEvent.ACTION_MOVE:
+                 if (mDragging) {
+                     float pos = Math.max(0f, Math.min(mLabels.length - 1, (e.getX() - l) / seg - 0.5f));
+                     mPos.snapTo(pos);
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java b/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java
+index 96899da..38b75f9 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySheetView.java
+@@ -39,6 +39,14 @@ import android.widget.FrameLayout;
+  */
+ public class LoxySheetView extends FrameLayout {
+ 
++    /** 215e-6l: the sheet is the system glass of the "alt_sayfa" place when it is on. */
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        LoxyGlass.systemGlass(mSheet, mGlass, "alt_sayfa");
++    }
++
++
+     public interface Listener {
+         default void onDetentChanged(LoxySheetView sheet, int index) { }
+ 
+@@ -292,7 +300,7 @@ public class LoxySheetView extends FrameLayout {
+         float top = 6f * mDensity;
+         mRect.set(width / 2f - w / 2f, top, width / 2f + w / 2f, top + h);
+         mGrabber.setColor(mStyle.dark ? 0x59FFFFFF : 0x33000000);
+-        c.drawRoundRect(mRect, h / 2f, h / 2f, mGrabber);
++        LoxySquircle.draw(c, mRect, h / 2f, mGrabber);
+     }
+ 
+     // ------------------------------------------------------------------ touch
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySliderView.java b/lib/LoxyCommon/src/com/loxy/common/LoxySliderView.java
+index 38cd2c8..b35bf06 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxySliderView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySliderView.java
+@@ -124,6 +124,21 @@ public class LoxySliderView extends View {
+         invalidate();
+     }
+ 
++    private int[] mTrackColors;
++    private android.graphics.Shader mTrackShader;
++    private float mShaderLeft = Float.NaN;
++    private float mShaderRight = Float.NaN;
++
++    /**
++     * Gradient track instead of a well + fill (colour pickers: a hue rainbow, a saturation ramp). The thumb keeps its
++     * white capsule; null restores the normal track.
++     */
++    public void setTrackColors(int[] colors) {
++        mTrackColors = colors;
++        mTrackShader = null;
++        invalidate();
++    }
++
+     /** The material the slider sits on (its well colour and label colours follow it). */
+     public void setMaterial(LoxyGlass.Style style) {
+         mStyle = style;
+@@ -189,11 +204,35 @@ public class LoxySliderView extends View {
+         float tl = left - thumbRestW() / 2f + 2f * mDensity;
+         float tr = right + thumbRestW() / 2f - 2f * mDensity;
+         mTrack.set(tl, cy - th / 2f, tr, cy + th / 2f);
+-        mWell.setColor(mStyle.controlWell());
+-        c.drawRoundRect(mTrack, th / 2f, th / 2f, mWell);
+-        mFill.setColor(mAccent);
+-        mRect.set(tl, mTrack.top, Math.max(tl + th, x), mTrack.bottom);
+-        c.drawRoundRect(mRect, th / 2f, th / 2f, mFill);
++        if (mTrackColors != null && mTrackColors.length > 1) {
++            // colour picker track: a thicker gradient capsule, no separate fill
++            float gh = Math.max(th, 10f * mDensity);
++            mTrack.set(tl, cy - gh / 2f, tr, cy + gh / 2f);
++            if (mTrackShader == null || mShaderLeft != tl || mShaderRight != tr) {
++                mTrackShader = new android.graphics.LinearGradient(tl, 0f, tr, 0f, mTrackColors, null,
++                        android.graphics.Shader.TileMode.CLAMP);
++                mShaderLeft = tl;
++                mShaderRight = tr;
++            }
++            mWell.setShader(mTrackShader);
++            LoxySquircle.draw(c, mTrack, gh / 2f, mWell);
++            mWell.setShader(null);
++        } else {
++            mWell.setColor(LoxyColors.ramp(mStyle.dark).fill);
++            LoxySquircle.draw(c, mTrack, th / 2f, mWell);
++            mFill.setColor(mAccent);
++            mRect.set(tl, mTrack.top, Math.max(tl + th, x), mTrack.bottom);
++            LoxySquircle.draw(c, mRect, th / 2f, mFill);
++            if (mSteps > 0) {
++                // reference: small tick dots under the track, one per step
++                mWell.setColor(LoxyColors.ramp(mStyle.dark).labelTertiary);
++                float dy = cy + 3f * mDensity + 9f * mDensity;
++                for (int i = 0; i <= mSteps; i++) {
++                    float dx = left + (right - left) * i / (float) mSteps;
++                    c.drawCircle(dx, dy, 1.5f * mDensity, mWell);
++                }
++            }
++        }
+ 
+         // thumb: white capsule -> liquid lens while held
+         float tw = thumbRestW() + 16f * mDensity * press;
+@@ -203,7 +242,7 @@ public class LoxySliderView extends View {
+         if (solid > 0.01f) {
+             mThumb.setColor(Color.WHITE);
+             mThumb.setAlpha(Math.round(255 * solid));
+-            c.drawRoundRect(mRect, thh / 2f, thh / 2f, mThumb);
++            LoxySquircle.draw(c, mRect, thh / 2f, mThumb);
+         }
+         if (press > 0.01f) {
+             mLens.setBounds(Math.round(mRect.left), Math.round(mRect.top), Math.round(mRect.right),
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySquircle.java b/lib/LoxyCommon/src/com/loxy/common/LoxySquircle.java
+index 15e3186..6262ded 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxySquircle.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySquircle.java
+@@ -4,7 +4,9 @@
+  */
+ package com.loxy.common;
+ 
++import android.graphics.Canvas;
+ import android.graphics.Outline;
++import android.graphics.Paint;
+ import android.graphics.Path;
+ import android.graphics.RectF;
+ 
+@@ -13,15 +15,23 @@ import android.graphics.RectF;
+  * |x/a|^n + |y/b|^n = 1 (constitution Madde 17-19). Only the corner regions are
+  * superelliptic so long edges stay straight, matching the squircle token table.
+  * Supports per-corner masking for One UI grouped cards (top, middle, bottom, single).
++ *
++ * <p>10 Dec 2026 (Stüdyo notes 74, 76, 79: "kare yapma şu kartların kenarlarını … Apple'a bak kareye benziyor mu",
++ * "HİÇBİR YERDE KARE ŞEKİL OLMAYACAK"): continuous corners like Apple's. A superellipse quadrant squeezed into the
++ * radius box sits further out than a circle of that radius, so every corner looked smaller and sharper than asked
++ * (n = 3.8 in a 14 dp box reads like an 8 dp circle). Now the curve starts {@link #extent} along each edge, so its
++ * middle is exactly where a circle of the given radius would be (same depth at 45°) and the curvature grows
++ * smoothly from the straight edge. Where there is no room (a capsule's ends) the exponent eases to 2: the ends
++ * are true half circles.
+  */
+ public final class LoxySquircle {
+     private LoxySquircle() {}
+ 
+-    public static final float N_ICON = 4.0f;
++    public static final float N_ICON = 2.6f; // item 269 (16 Dec): near-circle, n 4 read as square
+     /** App icons (config_icon_mask): the roundest G2 shape allowed, Samsung-like. */
+-    public static final float N_APP_ICON = 3.6f;
+-    public static final float N_CARD = 3.8f;
+-    public static final float N_TILE = 3.6f;
++    public static final float N_APP_ICON = 2.6f; // item 269
++    public static final float N_CARD = 3.0f; // item 269: rounder
++    public static final float N_TILE = 3.0f; // item 269: rounder
+ 
+     public static final int CORNER_NONE = 0;
+     public static final int CORNER_TOP_LEFT = 1;
+@@ -32,7 +42,30 @@ public final class LoxySquircle {
+     public static final int CORNER_BOTTOM = CORNER_BOTTOM_LEFT | CORNER_BOTTOM_RIGHT;
+     public static final int CORNER_ALL = 15;
+ 
+-    private static final int STEPS = 12;
++    private static final int STEPS = 24;
++
++    private static final double SQRT2 = Math.sqrt(2.0);
++
++    /**
++     * How far along each edge the continuous corner of visual radius [rad] starts: the quadrant of exponent [n] is
++     * as deep at 45° as a circle of radius [rad] (about 1.7 × the radius for n = 3.6 … 4).
++     */
++    public static float extent(float rad, float n) {
++        double d = SQRT2 * (1.0 - Math.pow(2.0, -1.0 / Math.max(2.0, n)));
++        return (float) (rad * (SQRT2 - 1.0) / d);
++    }
++
++    /**
++     * The exponent that keeps the depth of a circle of radius [rad] when the corner may only span [c] (no room
++     * for the full {@link #extent}); 2 (a circular arc) when [c] equals [rad], [n] when there is room.
++     */
++    public static float exponent(float rad, float c, float n) {
++        if (c <= 0f || rad <= 0f) return 2f;
++        double v = (1.0 - Math.sqrt(0.5)) * rad / c;
++        if (v >= 0.999) return 2f;
++        double e = -Math.log(2.0) / Math.log(1.0 - v);
++        return (float) Math.max(2.0, Math.min(n, e));
++    }
+ 
+     /** Adds a superelliptic rounded rect to {@code path}. */
+     public static void addRect(Path path, RectF r, float radius, float n) {
+@@ -82,7 +115,8 @@ public final class LoxySquircle {
+             path.addRect(r, Path.Direction.CW);
+             return;
+         }
+-        float c = Math.min(rad * 1.28f, Math.min(r.width(), r.height()) / 2f);
++        float c = Math.min(extent(rad, n), Math.min(r.width(), r.height()) / 2f);
++        n = exponent(rad, c, n);
+ 
+         boolean tl = (cornersMask & CORNER_TOP_LEFT) != 0;
+         boolean tr = (cornersMask & CORNER_TOP_RIGHT) != 0;
+@@ -120,6 +154,28 @@ public final class LoxySquircle {
+         path.close();
+     }
+ 
++    /** Scratch path / rect per drawing thread (the UI thread almost always; offscreen renders too). */
++    private static final ThreadLocal<Object[]> CIZ = ThreadLocal.withInitial(() -> new Object[] {new Path(),
++            new RectF()});
++
++    /**
++     * {@code Canvas.drawRoundRect} with continuous (G2) corners: the constitution forbids circular-arc corners
++     * (Madde 19), and the user (10 Dec, notes 76/82): nothing in the interface may look square or plainly rounded.
++     * A capsule (radius = half the height) becomes Apple's continuous capsule.
++     */
++    public static void draw(Canvas c, RectF r, float radius, Paint p) {
++        Path yol = (Path) CIZ.get()[0];
++        yol.rewind();
++        addRect(yol, r, radius, N_CARD);
++        c.drawPath(yol, p);
++    }
++
++    public static void draw(Canvas c, float l, float t, float r, float b, float radius, Paint p) {
++        RectF k = (RectF) CIZ.get()[1];
++        k.set(l, t, r, b);
++        draw(c, k, radius, p);
++    }
++
+     public static Path rect(RectF r, float radius, float n) {
+         return rect(r, radius, n, CORNER_ALL);
+     }
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxySwitchView.java b/lib/LoxyCommon/src/com/loxy/common/LoxySwitchView.java
+index 738bbc6..0f87ef7 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxySwitchView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxySwitchView.java
+@@ -19,10 +19,10 @@ import android.view.accessibility.AccessibilityNodeInfo;
+ import android.widget.Checkable;
+ 
+ /**
+- * On/off switch drawn by hand (item 151): 51 x 31 dp capsule, a white knob with a soft contact shadow. Holding it
+- * stretches the knob towards the centre (a press you can feel before the flip); while it is held the knob turns
+- * into liquid glass. Tap flips it, dragging the knob decides by where it is released. The track colour crosses
+- * over on the same spring as the knob, so colour and motion never disagree.
++ * On/off switch drawn by hand (items 151 / 161.3) with the reference proportions: a 63 x 28 dp flat track (system
++ * green when on, a flat grey when off) and a horizontal white pill knob of 39 x 24 dp with a soft contact shadow.
++ * Holding it widens the knob and turns it into clear liquid glass (the only moment the switch shows glass); tap
++ * flips it, dragging decides by where it is released. Track colour and knob move on the same spring.
+  */
+ public class LoxySwitchView extends View implements Checkable {
+ 
+@@ -30,10 +30,11 @@ public class LoxySwitchView extends View implements Checkable {
+         void onCheckedChanged(LoxySwitchView view, boolean checked, boolean fromUser);
+     }
+ 
+-    private static final float W_DP = 51f;
+-    private static final float H_DP = 31f;
+-    private static final float KNOB_DP = 27f;
+-    private static final float STRETCH_DP = 7f;
++    private static final float W_DP = 63f;
++    private static final float H_DP = 28f;
++    private static final float KNOB_DP = 24f;
++    private static final float KNOB_W_DP = 39f;
++    private static final float STRETCH_DP = 8f;
+ 
+     private final float mDensity;
+     private final LoxySpringValue mPos;
+@@ -60,7 +61,7 @@ public class LoxySwitchView extends View implements Checkable {
+         mDensity = getResources().getDisplayMetrics().density;
+         mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+         mStyle = LoxyGlass.style(context, LoxyGlass.LIQUID);
+-        mOnColor = LoxyDesign.accent(context);
++        mOnColor = LoxyColors.pick(LoxyColors.GREEN, LoxyGlass.isDark(context));
+         mLens = new LoxyGlass.GlassDrawable(LoxyGlass.style(context, LoxyGlass.CLEAR), mDensity);
+         mLens.setCapsule();
+         mLens.setShadowEnabled(false);
+@@ -128,22 +129,26 @@ public class LoxySwitchView extends View implements Checkable {
+         float top = (getHeight() - h) / 2f;
+         float p = Math.max(0f, Math.min(1f, mPos.value()));
+         float press = Math.max(0f, Math.min(1.1f, mPress.value()));
+-        int off = mStyle.controlWell();
++        int off = mStyle.dark ? 0xFF39393D : 0xFFE9E9EB;
+         mTrack.setColor(blend(off, mOnColor, p));
+         if (!isEnabled()) mTrack.setAlpha(Math.round(Color.alpha(mTrack.getColor()) * 0.45f));
+         mRect.set(left, top, left + w, top + h);
+-        c.drawRoundRect(mRect, h / 2f, h / 2f, mTrack);
++        LoxySquircle.draw(c, mRect, h / 2f, mTrack);
+ 
+         float inset = (h - KNOB_DP * mDensity) / 2f;
+         float knob = KNOB_DP * mDensity;
++        float knobW = KNOB_W_DP * mDensity;
+         float stretch = STRETCH_DP * mDensity * Math.min(1f, press);
+-        float travel = w - 2f * inset - knob - stretch;
++        float travel = w - 2f * inset - knobW - stretch;
+         float kx = left + inset + travel * mPos.value();
+-        mRect.set(kx, top + inset, kx + knob + stretch, top + inset + knob);
+-        float solid = 1f - 0.75f * Math.min(1f, press);
++        // held: the pill grows a little taller than the track (the glass lifts off it)
++        float lift = 3f * mDensity * Math.min(1f, press);
++        mRect.set(kx - lift / 2f, top + inset - lift, kx + knobW + stretch + lift / 2f, top + inset + knob + lift);
++        float solid = 1f - 0.85f * Math.min(1f, press);
+         mKnob.setColor(Color.WHITE);
+         mKnob.setAlpha(Math.round(255 * solid * (isEnabled() ? 1f : 0.8f)));
+-        c.drawRoundRect(mRect, knob / 2f, knob / 2f, mKnob);
++        float kr = mRect.height() / 2f;
++        LoxySquircle.draw(c, mRect, kr, mKnob);
+         if (press > 0.01f) {
+             mLens.setBounds(Math.round(mRect.left), Math.round(mRect.top), Math.round(mRect.right),
+                     Math.round(mRect.bottom));
+@@ -180,7 +185,7 @@ public class LoxySwitchView extends View implements Checkable {
+                     if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+                 }
+                 if (mDragging) {
+-                    float travel = w - KNOB_DP * mDensity;
++                    float travel = w - KNOB_W_DP * mDensity;
+                     mPos.snapTo(Math.max(0f, Math.min(1f, mDownPos + dx / travel)));
+                     invalidate();
+                 }
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyVerticalSliderView.java b/lib/LoxyCommon/src/com/loxy/common/LoxyVerticalSliderView.java
+index 483a566..b9839d2 100755
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyVerticalSliderView.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyVerticalSliderView.java
+@@ -27,6 +27,14 @@ import android.view.accessibility.AccessibilityNodeInfo;
+  */
+ public class LoxyVerticalSliderView extends View {
+ 
++    /** 215e-6l: the Control Center pieces are the system glass of the "denetim_merkezi" place when it is on. */
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        LoxyGlass.systemGlass(this, mGlass, "denetim_merkezi");
++    }
++
++
+     public interface OnChangeListener {
+         void onValueChange(LoxyVerticalSliderView view, float value, boolean fromUser);
+ 
+diff --git a/overlay/shapes/Hexagon/AndroidManifest.xml b/overlay/shapes/Hexagon/AndroidManifest.xml
+index 7a2aebc..06aebb8 100755
+--- a/overlay/shapes/Hexagon/AndroidManifest.xml
++++ b/overlay/shapes/Hexagon/AndroidManifest.xml
+@@ -1,4 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Generated by D:\Loxy-HQ\tools\sekiller\gen_simge_sekilleri.py (item 246) -->
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     package="com.loxy.overlay.shape.hexagon">
+     <overlay android:targetPackage="android"
+diff --git a/overlay/shapes/Hexagon/res/values/config.xml b/overlay/shapes/Hexagon/res/values/config.xml
+index 4a17faf..dfd8498 100755
+--- a/overlay/shapes/Hexagon/res/values/config.xml
++++ b/overlay/shapes/Hexagon/res/values/config.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="config_icon_mask" translatable="false">"M 52.5,1.4 L 91.3,23.6 Q 96,26.4 96,31.8 L 96,68.2 Q 96,73.6 91.3,76.4 L 52.5,98.6 Q 50,100 47.5,98.6 L 8.7,76.4 Q 4,73.6 4,68.2 L 4,31.8 Q 4,26.4 8.7,23.6 L 47.5,1.4 Q 50,0 52.5,1.4 Z"</string>
++    <string name="config_icon_mask" translatable="false">"M 95.87,50 C 95.87,49 95.87,48 95.87,46.99 C 95.87,45.99 95.87,44.98 95.87,43.96 C 95.86,42.94 95.86,41.92 95.84,40.88 C 95.83,39.84 95.82,38.79 95.79,37.73 C 95.75,36.67 95.72,35.59 95.64,34.51 C 95.56,33.42 95.48,32.32 95.31,31.23 C 95.14,30.15 94.93,29.04 94.6,28.01 C 94.26,26.97 93.84,25.94 93.3,25 C 92.76,24.06 92.08,23.18 91.35,22.37 C 90.61,21.56 89.76,20.84 88.91,20.14 C 88.06,19.45 87.14,18.83 86.24,18.22 C 85.34,17.61 84.42,17.04 83.52,16.48 C 82.61,15.92 81.71,15.39 80.82,14.86 C 79.93,14.33 79.04,13.81 78.16,13.3 C 77.28,12.79 76.41,12.28 75.54,11.78 C 74.67,11.27 73.81,10.77 72.94,10.27 C 72.07,9.77 71.2,9.27 70.33,8.77 C 69.46,8.27 68.59,7.77 67.7,7.26 C 66.82,6.76 65.93,6.25 65.02,5.74 C 64.12,5.23 63.21,4.72 62.27,4.21 C 61.33,3.71 60.38,3.2 59.4,2.72 C 58.43,2.25 57.43,1.77 56.4,1.38 C 55.38,0.99 54.32,0.61 53.25,0.38 C 52.19,0.15 51.08,-0 50,0 C 48.92,0 47.81,0.15 46.75,0.38 C 45.68,0.61 44.62,0.99 43.6,1.38 C 42.57,1.77 41.57,2.25 40.6,2.72 C 39.62,3.2 38.67,3.71 37.73,4.21 C 36.79,4.72 35.88,5.23 34.98,5.74 C 34.07,6.25 33.18,6.76 32.3,7.26 C 31.41,7.77 30.54,8.27 29.67,8.77 C 28.8,9.27 27.93,9.77 27.06,10.27 C 26.19,10.77 25.33,11.27 24.46,11.78 C 23.59,12.28 22.72,12.79 21.84,13.3 C 20.96,13.81 20.07,14.33 19.18,14.86 C 18.29,15.39 17.39,15.92 16.48,16.48 C 15.58,17.04 14.66,17.61 13.76,18.22 C 12.86,18.83 11.94,19.45 11.09,20.14 C 10.24,20.84 9.39,21.56 8.65,22.37 C 7.92,23.18 7.24,24.06 6.7,25 C 6.16,25.94 5.74,26.97 5.4,28.01 C 5.07,29.04 4.86,30.15 4.69,31.23 C 4.52,32.32 4.44,33.42 4.36,34.51 C 4.28,35.59 4.25,36.67 4.21,37.73 C 4.18,38.79 4.17,39.84 4.16,40.88 C 4.14,41.92 4.14,42.94 4.13,43.96 C 4.13,44.98 4.13,45.99 4.13,46.99 C 4.13,48 4.13,49 4.13,50 C 4.13,51 4.13,52 4.13,53.01 C 4.13,54.01 4.13,55.02 4.13,56.04 C 4.14,57.06 4.14,58.08 4.16,59.12 C 4.17,60.16 4.18,61.21 4.21,62.27 C 4.25,63.33 4.28,64.41 4.36,65.49 C 4.44,66.58 4.52,67.68 4.69,68.77 C 4.86,69.85 5.07,70.96 5.4,71.99 C 5.74,73.03 6.16,74.06 6.7,75 C 7.24,75.94 7.92,76.82 8.65,77.63 C 9.39,78.44 10.24,79.16 11.09,79.86 C 11.94,80.55 12.86,81.17 13.76,81.78 C 14.66,82.39 15.58,82.96 16.48,83.52 C 17.39,84.08 18.29,84.61 19.18,85.14 C 20.07,85.67 20.96,86.19 21.84,86.7 C 22.72,87.21 23.59,87.72 24.46,88.22 C 25.33,88.73 26.19,89.23 27.06,89.73 C 27.93,90.23 28.8,90.73 29.67,91.23 C 30.54,91.73 31.41,92.23 32.3,92.74 C 33.18,93.24 34.07,93.75 34.98,94.26 C 35.88,94.77 36.79,95.28 37.73,95.79 C 38.67,96.29 39.62,96.8 40.6,97.28 C 41.57,97.75 42.57,98.23 43.6,98.62 C 44.62,99.01 45.68,99.39 46.75,99.62 C 47.81,99.85 48.92,100 50,100 C 51.08,100 52.19,99.85 53.25,99.62 C 54.32,99.39 55.38,99.01 56.4,98.62 C 57.43,98.23 58.43,97.75 59.4,97.28 C 60.38,96.8 61.33,96.29 62.27,95.79 C 63.21,95.28 64.12,94.77 65.02,94.26 C 65.93,93.75 66.82,93.24 67.7,92.74 C 68.59,92.23 69.46,91.73 70.33,91.23 C 71.2,90.73 72.07,90.23 72.94,89.73 C 73.81,89.23 74.67,88.73 75.54,88.22 C 76.41,87.72 77.28,87.21 78.16,86.7 C 79.04,86.19 79.93,85.67 80.82,85.14 C 81.71,84.61 82.61,84.08 83.52,83.52 C 84.42,82.96 85.34,82.39 86.24,81.78 C 87.14,81.17 88.06,80.55 88.91,79.86 C 89.76,79.16 90.61,78.44 91.35,77.63 C 92.08,76.82 92.76,75.94 93.3,75 C 93.84,74.06 94.26,73.03 94.6,71.99 C 94.93,70.96 95.14,69.85 95.31,68.77 C 95.48,67.68 95.56,66.58 95.64,65.49 C 95.72,64.41 95.75,63.33 95.79,62.27 C 95.82,61.21 95.83,60.16 95.84,59.12 C 95.86,58.08 95.86,57.06 95.87,56.04 C 95.87,55.02 95.87,54.01 95.87,53.01 C 95.87,52 95.87,51 95.87,50 Z"</string>
+     <bool name="config_useRoundIcon">false</bool>
+ </resources>
+diff --git a/overlay/shapes/Squircle/res/values/config.xml b/overlay/shapes/Squircle/res/values/config.xml
+index 707e506..9987795 100755
+--- a/overlay/shapes/Squircle/res/values/config.xml
++++ b/overlay/shapes/Squircle/res/values/config.xml
+@@ -3,6 +3,7 @@
+     <!-- Loxy OS: a true superellipse |x|^3.6 + |y|^3.6 = 1 (G2 continuous, constitution Madde 19:
+          3.6 <= n <= 4.0, the roundest allowed): Samsung's heavily rounded square, never a circle
+          (user decision 10 Nov). Generated by D:/Loxy-HQ/tools/gen_icon_mask.py 3.6. -->
+-    <string name="config_icon_mask" translatable="false">"M 100.00,50.00 L 99.97,59.37 L 99.87,63.76 L 99.70,67.22 L 99.46,70.17 L 99.16,72.78 L 98.79,75.15 L 98.35,77.32 L 97.85,79.32 L 97.27,81.19 L 96.63,82.92 L 95.91,84.55 L 95.13,86.07 L 94.27,87.50 L 93.34,88.83 L 92.33,90.08 L 91.24,91.24 L 90.08,92.33 L 88.83,93.34 L 87.50,94.27 L 86.07,95.13 L 84.55,95.91 L 82.92,96.63 L 81.19,97.27 L 79.32,97.85 L 77.32,98.35 L 75.15,98.79 L 72.78,99.16 L 70.17,99.46 L 67.22,99.70 L 63.76,99.87 L 59.37,99.97 L 50.00,100.00 L 40.63,99.97 L 36.24,99.87 L 32.78,99.70 L 29.83,99.46 L 27.22,99.16 L 24.85,98.79 L 22.68,98.35 L 20.68,97.85 L 18.81,97.27 L 17.08,96.63 L 15.45,95.91 L 13.93,95.13 L 12.50,94.27 L 11.17,93.34 L 9.92,92.33 L 8.76,91.24 L 7.67,90.08 L 6.66,88.83 L 5.73,87.50 L 4.87,86.07 L 4.09,84.55 L 3.37,82.92 L 2.73,81.19 L 2.15,79.32 L 1.65,77.32 L 1.21,75.15 L 0.84,72.78 L 0.54,70.17 L 0.30,67.22 L 0.13,63.76 L 0.03,59.37 L 0.00,50.00 L 0.03,40.63 L 0.13,36.24 L 0.30,32.78 L 0.54,29.83 L 0.84,27.22 L 1.21,24.85 L 1.65,22.68 L 2.15,20.68 L 2.73,18.81 L 3.37,17.08 L 4.09,15.45 L 4.87,13.93 L 5.73,12.50 L 6.66,11.17 L 7.67,9.92 L 8.76,8.76 L 9.92,7.67 L 11.17,6.66 L 12.50,5.73 L 13.93,4.87 L 15.45,4.09 L 17.08,3.37 L 18.81,2.73 L 20.68,2.15 L 22.68,1.65 L 24.85,1.21 L 27.22,0.84 L 29.83,0.54 L 32.78,0.30 L 36.24,0.13 L 40.63,0.03 L 50.00,0.00 L 59.37,0.03 L 63.76,0.13 L 67.22,0.30 L 70.17,0.54 L 72.78,0.84 L 75.15,1.21 L 77.32,1.65 L 79.32,2.15 L 81.19,2.73 L 82.92,3.37 L 84.55,4.09 L 86.07,4.87 L 87.50,5.73 L 88.83,6.66 L 90.08,7.67 L 91.24,8.76 L 92.33,9.92 L 93.34,11.17 L 94.27,12.50 L 95.13,13.93 L 95.91,15.45 L 96.63,17.08 L 97.27,18.81 L 97.85,20.68 L 98.35,22.68 L 98.79,24.85 L 99.16,27.22 L 99.46,29.83 L 99.70,32.78 L 99.87,36.24 L 99.97,40.63 Z"</string>
++    <!-- item 269 (16 Dec): near-circle super-ellipse n=2.6 (user: "daireye yakın"; n=3.6 read as square) -->
++    <string name="config_icon_mask" translatable="false">"M 100.00,50.00 L 99.99,52.89 L 99.95,54.92 L 99.90,56.72 L 99.81,58.38 L 99.71,59.94 L 99.58,61.42 L 99.43,62.85 L 99.26,64.22 L 99.06,65.55 L 98.84,66.84 L 98.60,68.09 L 98.34,69.31 L 98.05,70.50 L 97.74,71.65 L 97.40,72.78 L 97.05,73.88 L 96.67,74.96 L 96.26,76.01 L 95.84,77.03 L 95.39,78.04 L 94.92,79.02 L 94.43,79.97 L 93.92,80.90 L 93.38,81.81 L 92.82,82.70 L 92.24,83.57 L 91.64,84.41 L 91.02,85.23 L 90.37,86.03 L 89.70,86.81 L 89.01,87.57 L 88.30,88.30 L 87.57,89.01 L 86.81,89.70 L 86.03,90.37 L 85.23,91.02 L 84.41,91.64 L 83.57,92.24 L 82.70,92.82 L 81.81,93.38 L 80.90,93.92 L 79.97,94.43 L 79.02,94.92 L 78.04,95.39 L 77.03,95.84 L 76.01,96.26 L 74.96,96.67 L 73.88,97.05 L 72.78,97.40 L 71.65,97.74 L 70.50,98.05 L 69.31,98.34 L 68.09,98.60 L 66.84,98.84 L 65.55,99.06 L 64.22,99.26 L 62.85,99.43 L 61.42,99.58 L 59.94,99.71 L 58.38,99.81 L 56.72,99.90 L 54.92,99.95 L 52.89,99.99 L 50.00,100.00 L 47.11,99.99 L 45.08,99.95 L 43.28,99.90 L 41.62,99.81 L 40.06,99.71 L 38.58,99.58 L 37.15,99.43 L 35.78,99.26 L 34.45,99.06 L 33.16,98.84 L 31.91,98.60 L 30.69,98.34 L 29.50,98.05 L 28.35,97.74 L 27.22,97.40 L 26.12,97.05 L 25.04,96.67 L 23.99,96.26 L 22.97,95.84 L 21.96,95.39 L 20.98,94.92 L 20.03,94.43 L 19.10,93.92 L 18.19,93.38 L 17.30,92.82 L 16.43,92.24 L 15.59,91.64 L 14.77,91.02 L 13.97,90.37 L 13.19,89.70 L 12.43,89.01 L 11.70,88.30 L 10.99,87.57 L 10.30,86.81 L 9.63,86.03 L 8.98,85.23 L 8.36,84.41 L 7.76,83.57 L 7.18,82.70 L 6.62,81.81 L 6.08,80.90 L 5.57,79.97 L 5.08,79.02 L 4.61,78.04 L 4.16,77.03 L 3.74,76.01 L 3.33,74.96 L 2.95,73.88 L 2.60,72.78 L 2.26,71.65 L 1.95,70.50 L 1.66,69.31 L 1.40,68.09 L 1.16,66.84 L 0.94,65.55 L 0.74,64.22 L 0.57,62.85 L 0.42,61.42 L 0.29,59.94 L 0.19,58.38 L 0.10,56.72 L 0.05,54.92 L 0.01,52.89 L 0.00,50.00 L 0.01,47.11 L 0.05,45.08 L 0.10,43.28 L 0.19,41.62 L 0.29,40.06 L 0.42,38.58 L 0.57,37.15 L 0.74,35.78 L 0.94,34.45 L 1.16,33.16 L 1.40,31.91 L 1.66,30.69 L 1.95,29.50 L 2.26,28.35 L 2.60,27.22 L 2.95,26.12 L 3.33,25.04 L 3.74,23.99 L 4.16,22.97 L 4.61,21.96 L 5.08,20.98 L 5.57,20.03 L 6.08,19.10 L 6.62,18.19 L 7.18,17.30 L 7.76,16.43 L 8.36,15.59 L 8.98,14.77 L 9.63,13.97 L 10.30,13.19 L 10.99,12.43 L 11.70,11.70 L 12.43,10.99 L 13.19,10.30 L 13.97,9.63 L 14.77,8.98 L 15.59,8.36 L 16.43,7.76 L 17.30,7.18 L 18.19,6.62 L 19.10,6.08 L 20.03,5.57 L 20.98,5.08 L 21.96,4.61 L 22.97,4.16 L 23.99,3.74 L 25.04,3.33 L 26.12,2.95 L 27.22,2.60 L 28.35,2.26 L 29.50,1.95 L 30.69,1.66 L 31.91,1.40 L 33.16,1.16 L 34.45,0.94 L 35.78,0.74 L 37.15,0.57 L 38.58,0.42 L 40.06,0.29 L 41.62,0.19 L 43.28,0.10 L 45.08,0.05 L 47.11,0.01 L 50.00,0.00 L 52.89,0.01 L 54.92,0.05 L 56.72,0.10 L 58.38,0.19 L 59.94,0.29 L 61.42,0.42 L 62.85,0.57 L 64.22,0.74 L 65.55,0.94 L 66.84,1.16 L 68.09,1.40 L 69.31,1.66 L 70.50,1.95 L 71.65,2.26 L 72.78,2.60 L 73.88,2.95 L 74.96,3.33 L 76.01,3.74 L 77.03,4.16 L 78.04,4.61 L 79.02,5.08 L 79.97,5.57 L 80.90,6.08 L 81.81,6.62 L 82.70,7.18 L 83.57,7.76 L 84.41,8.36 L 85.23,8.98 L 86.03,9.63 L 86.81,10.30 L 87.57,10.99 L 88.30,11.70 L 89.01,12.43 L 89.70,13.19 L 90.37,13.97 L 91.02,14.77 L 91.64,15.59 L 92.24,16.43 L 92.82,17.30 L 93.38,18.19 L 93.92,19.10 L 94.43,20.03 L 94.92,20.98 L 95.39,21.96 L 95.84,22.97 L 96.26,23.99 L 96.67,25.04 L 97.05,26.12 L 97.40,27.22 L 97.74,28.35 L 98.05,29.50 L 98.34,30.69 L 98.60,31.91 L 98.84,33.16 L 99.06,34.45 L 99.26,35.78 L 99.43,37.15 L 99.58,38.58 L 99.71,40.06 L 99.81,41.62 L 99.90,43.28 L 99.95,45.08 L 99.99,47.11 Z"</string>
+     <bool name="config_useRoundIcon">false</bool>
+ </resources>
+diff --git a/overlay/shapes/Teardrop/AndroidManifest.xml b/overlay/shapes/Teardrop/AndroidManifest.xml
+index f5a713f..4da6f3f 100755
+--- a/overlay/shapes/Teardrop/AndroidManifest.xml
++++ b/overlay/shapes/Teardrop/AndroidManifest.xml
+@@ -1,4 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
++<!-- Generated by D:\Loxy-HQ\tools\sekiller\gen_simge_sekilleri.py (item 246) -->
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+     package="com.loxy.overlay.shape.teardrop">
+     <overlay android:targetPackage="android"
+diff --git a/overlay/shapes/Teardrop/res/values/config.xml b/overlay/shapes/Teardrop/res/values/config.xml
+index 2af7114..2815f58 100755
+--- a/overlay/shapes/Teardrop/res/values/config.xml
++++ b/overlay/shapes/Teardrop/res/values/config.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="config_icon_mask" translatable="false">"M 50,0 A 50,50 0 0 1 100,50 L 100,85 A 15,15 0 0 1 85,100 L 50,100 A 50,50 0 0 1 50,0 Z"</string>
++    <string name="config_icon_mask" translatable="false">"M 100,50 C 100,48.91 99.96,47.82 99.89,46.73 C 99.82,45.64 99.71,44.55 99.57,43.47 C 99.43,42.39 99.25,41.31 99.04,40.25 C 98.83,39.18 98.58,38.11 98.3,37.06 C 98.01,36.01 97.7,34.96 97.35,33.93 C 97,32.9 96.61,31.87 96.19,30.87 C 95.78,29.86 95.33,28.86 94.84,27.89 C 94.36,26.91 93.85,25.94 93.3,25 C 92.76,24.06 92.18,23.13 91.57,22.22 C 90.97,21.32 90.33,20.43 89.67,19.56 C 89,18.7 88.31,17.85 87.59,17.03 C 86.87,16.21 86.13,15.42 85.36,14.64 C 84.58,13.87 83.79,13.13 82.97,12.41 C 82.15,11.69 81.3,11 80.44,10.33 C 79.57,9.67 78.68,9.03 77.78,8.43 C 76.87,7.82 75.94,7.24 75,6.7 C 74.06,6.15 73.09,5.64 72.11,5.16 C 71.14,4.67 70.14,4.22 69.13,3.81 C 68.13,3.39 67.1,3 66.07,2.65 C 65.04,2.3 63.99,1.99 62.94,1.7 C 61.89,1.42 60.82,1.17 59.75,0.96 C 58.69,0.75 57.61,0.57 56.53,0.43 C 55.45,0.29 54.36,0.18 53.27,0.11 C 52.18,0.04 51.09,0 50,0 C 48.91,0 47.82,0.04 46.73,0.11 C 45.64,0.18 44.55,0.29 43.47,0.43 C 42.39,0.57 41.31,0.75 40.25,0.96 C 39.18,1.17 38.11,1.42 37.06,1.7 C 36.01,1.99 34.96,2.3 33.93,2.65 C 32.9,3 31.87,3.39 30.87,3.81 C 29.86,4.22 28.86,4.67 27.89,5.16 C 26.91,5.64 25.94,6.15 25,6.7 C 24.06,7.24 23.13,7.82 22.22,8.43 C 21.32,9.03 20.43,9.67 19.56,10.33 C 18.7,11 17.85,11.69 17.03,12.41 C 16.21,13.13 15.42,13.87 14.64,14.64 C 13.87,15.42 13.13,16.21 12.41,17.03 C 11.69,17.85 11,18.7 10.33,19.56 C 9.67,20.43 9.03,21.32 8.43,22.22 C 7.82,23.13 7.24,24.06 6.7,25 C 6.15,25.94 5.64,26.91 5.16,27.89 C 4.67,28.86 4.22,29.86 3.81,30.87 C 3.39,31.87 3,32.9 2.65,33.93 C 2.3,34.96 1.99,36.01 1.7,37.06 C 1.42,38.11 1.17,39.18 0.96,40.25 C 0.75,41.31 0.57,42.39 0.43,43.47 C 0.29,44.55 0.18,45.64 0.11,46.73 C 0.04,47.82 0,48.91 0,50 C 0,51.09 0.04,52.18 0.11,53.27 C 0.18,54.36 0.29,55.45 0.43,56.53 C 0.57,57.61 0.75,58.69 0.96,59.75 C 1.17,60.82 1.42,61.89 1.7,62.94 C 1.99,63.99 2.3,65.04 2.65,66.07 C 3,67.1 3.39,68.13 3.81,69.13 C 4.22,70.14 4.67,71.14 5.16,72.11 C 5.64,73.09 6.15,74.06 6.7,75 C 7.24,75.94 7.82,76.87 8.43,77.78 C 9.03,78.68 9.67,79.57 10.33,80.44 C 11,81.3 11.69,82.15 12.41,82.97 C 13.13,83.79 13.87,84.58 14.64,85.36 C 15.42,86.13 16.21,86.87 17.03,87.59 C 17.85,88.31 18.7,89 19.56,89.67 C 20.43,90.33 21.32,90.97 22.22,91.57 C 23.13,92.18 24.06,92.76 25,93.3 C 25.94,93.85 26.91,94.36 27.89,94.84 C 28.86,95.33 29.86,95.78 30.87,96.19 C 31.87,96.61 32.9,97 33.93,97.35 C 34.96,97.7 36.01,98.01 37.06,98.3 C 38.11,98.58 39.18,98.83 40.25,99.04 C 41.31,99.25 42.39,99.43 43.47,99.57 C 44.55,99.71 45.64,99.82 46.73,99.89 C 47.82,99.96 48.91,100 50,100 C 51.09,100 52.18,99.96 53.27,99.89 C 54.36,99.82 55.44,99.71 56.53,99.58 C 57.61,99.45 58.69,99.28 59.77,99.12 C 60.85,98.96 61.93,98.78 63.03,98.63 C 64.13,98.48 65.23,98.34 66.37,98.23 C 67.51,98.11 68.67,98.03 69.86,97.95 C 71.05,97.86 72.28,97.81 73.54,97.72 C 74.79,97.64 76.08,97.56 77.38,97.42 C 78.68,97.29 80.02,97.14 81.33,96.9 C 82.65,96.65 84,96.37 85.26,95.95 C 86.53,95.54 87.8,95.04 88.93,94.39 C 90.06,93.74 91.13,92.95 92.04,92.04 C 92.95,91.13 93.74,90.06 94.39,88.93 C 95.04,87.8 95.54,86.53 95.95,85.26 C 96.37,84 96.65,82.65 96.9,81.33 C 97.14,80.02 97.29,78.68 97.42,77.38 C 97.56,76.08 97.64,74.79 97.72,73.54 C 97.81,72.28 97.86,71.05 97.95,69.86 C 98.03,68.67 98.11,67.51 98.23,66.37 C 98.34,65.23 98.48,64.13 98.63,63.03 C 98.78,61.93 98.96,60.85 99.12,59.77 C 99.28,58.69 99.45,57.61 99.58,56.53 C 99.71,55.44 99.82,54.36 99.89,53.27 C 99.96,52.18 100,51.09 100,50 Z"</string>
+     <bool name="config_useRoundIcon">false</bool>
+ </resources>
+diff --git a/packages/LoxyCamera/src/com/loxy/camera/CameraScreen.kt b/packages/LoxyCamera/src/com/loxy/camera/CameraScreen.kt
+index 1a6bb8b..2c2b955 100644
+--- a/packages/LoxyCamera/src/com/loxy/camera/CameraScreen.kt
++++ b/packages/LoxyCamera/src/com/loxy/camera/CameraScreen.kt
+@@ -40,7 +40,6 @@ import androidx.compose.material.icons.rounded.FlashAuto
+ import androidx.compose.material.icons.rounded.FlashOff
+ import androidx.compose.material.icons.rounded.FlashOn
+ import androidx.compose.material.icons.rounded.FlipCameraAndroid
+-import androidx.compose.material3.Button
+ import androidx.compose.material3.FilledTonalIconButton
+ import androidx.compose.material3.FilterChip
+ import androidx.compose.material3.FilterChipDefaults
+@@ -90,6 +89,40 @@ import com.loxy.common.LoxySquircle
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.delay
+ import kotlinx.coroutines.withContext
++import androidx.compose.runtime.rememberUpdatedState
++import androidx.compose.ui.viewinterop.AndroidView
++
++/** Apple's camera yellow (the selected zoom / mode). */
++private val CameraYellow = Color(0xFFFFD60A)
++
++/**
++ * Item 257 (16 Dec): the system glass of the "medya_kontrol" place (clear glass by default) behind a control, as
++ * iOS 26's Camera puts its controls on Liquid Glass over the picture (LOXY_SIVI_CAM_YERLERI.md B1 #13). A capsule
++ * (a circle when square); the glass refracts the live viewfinder under it.
++ */
++@Composable
++private fun GlassBack(modifier: Modifier) {
++    androidx.compose.ui.viewinterop.AndroidView(
++        factory = { ctx ->
++            android.view.View(ctx).apply {
++                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
++                outlineProvider =
++                    object : android.view.ViewOutlineProvider() {
++                        override fun getOutline(v: android.view.View, o: android.graphics.Outline) {
++                            if (v.width < 1 || v.height < 1) {
++                                o.setRoundRect(0, 0, 1, 1, 0.5f)
++                                o.alpha = 0f
++                                return
++                            }
++                            o.setRoundRect(0, 0, v.width, v.height, minOf(v.width, v.height) / 2f)
++                        }
++                    }
++                setLoxyGlassPlace("medya_kontrol")
++            }
++        },
++        modifier = modifier,
++    )
++}
+ 
+ /** Springs of the screen: everything that moves overshoots a little and settles (Loxy). */
+ private val Bouncy = spring<Float>(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow)
+@@ -162,7 +195,17 @@ private fun PermissionScreen(onRequest: () -> Unit) {
+             color = Color.White.copy(alpha = 0.7f),
+         )
+         Spacer(Modifier.height(24.dp))
+-        Button(onClick = onRequest) { Text(stringResource(R.string.permission_button)) }
++        // THE system button (item 263): a capsule of liquid glass with the accent inside, the Stüdyo press
++        val label = stringResource(R.string.permission_button)
++        val request by rememberUpdatedState(onRequest)
++        AndroidView(
++            factory = { ctx ->
++                com.android.internal.loxy.LoxyButton(ctx)
++                    .setKind(com.android.internal.loxy.LoxyButton.KIND_PRIMARY)
++                    .apply { setOnClickListener { request() } }
++            },
++            update = { it.text = label },
++        )
+     }
+ }
+ 
+@@ -220,11 +263,14 @@ private fun TopBar(controller: CameraController, modifier: Modifier) {
+                 FlashSetting.AUTO -> Icons.Rounded.FlashAuto to R.string.flash_auto
+                 FlashSetting.ON -> Icons.Rounded.FlashOn to R.string.flash_on
+             }
+-        IconButton(
+-            onClick = { controller.cycleFlash() },
+-            enabled = controller.mode == CaptureMode.PHOTO,
+-        ) {
+-            Icon(icon, contentDescription = stringResource(label), tint = Color.White)
++        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
++            GlassBack(Modifier.matchParentSize())
++            IconButton(
++                onClick = { controller.cycleFlash() },
++                enabled = controller.mode == CaptureMode.PHOTO,
++            ) {
++                Icon(icon, contentDescription = stringResource(label), tint = Color.White)
++            }
+         }
+         if (controller.recording) RecordingTimer()
+     }
+@@ -264,18 +310,23 @@ private fun BottomControls(
+     ) {
+         ZoomChips(controller)
+         Spacer(Modifier.height(12.dp))
+-        SingleChoiceSegmentedButtonRow {
+-            CaptureMode.entries.forEachIndexed { i, m ->
+-                SegmentedButton(
+-                    selected = controller.mode == m,
+-                    onClick = { controller.switchMode(m) },
+-                    shape = SegmentedButtonDefaults.itemShape(i, CaptureMode.entries.size),
+-                    enabled = !controller.recording,
+-                ) {
++        // the mode switch: one glass capsule, the chosen mode in the camera yellow
++        Box(contentAlignment = Alignment.Center) {
++            GlassBack(Modifier.matchParentSize())
++            Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
++                CaptureMode.entries.forEach { m ->
++                    val sel = controller.mode == m
+                     Text(
+                         stringResource(
+                             if (m == CaptureMode.PHOTO) R.string.mode_photo else R.string.mode_video
+-                        )
++                        ),
++                        color = if (sel) CameraYellow else Color.White,
++                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium,
++                        fontSize = 14.sp,
++                        modifier =
++                            Modifier.clip(SquircleShape(0.5f, LoxySquircle.N_TILE))
++                                .clickable(enabled = !controller.recording) { controller.switchMode(m) }
++                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                     )
+                 }
+             }
+@@ -288,12 +339,15 @@ private fun BottomControls(
+         ) {
+             Thumbnail(controller.lastCapture, enabled = !secure, openMedia = openMedia)
+             Shutter(controller)
+-            FilledTonalIconButton(
+-                onClick = { controller.flip() },
+-                enabled = !controller.recording,
+-                modifier = Modifier.size(56.dp),
+-            ) {
+-                Icon(Icons.Rounded.FlipCameraAndroid, stringResource(R.string.flip))
++            Box(Modifier.size(56.dp), contentAlignment = Alignment.Center) {
++                GlassBack(Modifier.matchParentSize())
++                IconButton(
++                    onClick = { controller.flip() },
++                    enabled = !controller.recording,
++                    modifier = Modifier.size(56.dp),
++                ) {
++                    Icon(Icons.Rounded.FlipCameraAndroid, stringResource(R.string.flip), tint = Color.White)
++                }
+             }
+         }
+     }
+@@ -311,16 +365,23 @@ private fun ZoomChips(controller: CameraController) {
+     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+         for (s in stops) {
+             val selected = kotlin.math.abs(controller.zoom - s) < 0.05f
+-            FilterChip(
+-                selected = selected,
+-                onClick = { controller.zoomTo(s) },
+-                label = { Text(if (s < 1f) "%.1f×".format(s) else "%.0f×".format(s)) },
+-                colors =
+-                    FilterChipDefaults.filterChipColors(
+-                        containerColor = Color.Black.copy(alpha = 0.4f),
+-                        labelColor = Color.White,
+-                    ),
+-            )
++            // glass circles as iOS 26's zoom buttons; the chosen one is bigger and yellow
++            val grow by animateFloatAsState(if (selected) 1f else 0.84f, Bouncy, label = "zoom")
++            Box(
++                Modifier.size(42.dp)
++                    .scale(grow)
++                    .clip(SquircleShape(0.5f, LoxySquircle.N_ICON))
++                    .clickable { controller.zoomTo(s) },
++                contentAlignment = Alignment.Center,
++            ) {
++                GlassBack(Modifier.matchParentSize())
++                Text(
++                    if (s < 1f) "%.1f".format(s) else if (selected) "%.0f×".format(s) else "%.0f".format(s),
++                    color = if (selected) CameraYellow else Color.White,
++                    fontWeight = FontWeight.SemiBold,
++                    fontSize = 13.sp,
++                )
++            }
+         }
+     }
+ }
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+index b471e01..b0700f9 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyClockView.kt
+@@ -52,7 +52,7 @@ class LoxyClockView(
+     context: Context,
+     private val style: LoxyClockStyle,
+     private val large: Boolean,
+-) : View(context) {
++) : android.widget.FrameLayout(context) {
+ 
+     private val density = resources.displayMetrics.density
+     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
+@@ -72,11 +72,73 @@ class LoxyClockView(
+                 val l = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, 0)
+                 val sc = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                 batteryLevel = l * 100 / sc
+-                if (wasPlugged != plugged) requestLayout()
++                chargeCacheAt = 0L
++                if (wasPlugged != plugged) {
++                    requestLayout()
++                    if (plugged) startChargeTick() else stopCharge()
++                }
++                invalidate()
++            }
++        }
++
++    // Item 23: the live power (1 s) and the sparks flowing from the top into the charging line.
++    private val sparks = LoxyChargeSparks(density)
++    private var sparksOn = true
++    private var sparkTx = 0f
++    private var sparkTy = 0f
++    private var sparkTargetValid = false
++    private var sparkLastNs = 0L
++    private var sparkRunning = false
++    private var chargeCache: String? = null
++    private var chargeCacheAt = 0L
++    private val chargeTick =
++        object : Runnable {
++            override fun run() {
++                if (!large || !plugged || !isAttachedToWindow) return
++                chargeCacheAt = 0L
++                invalidate()
++                postDelayed(this, 1000L)
++            }
++        }
++    private val sparkFrame =
++        object : Choreographer.FrameCallback {
++            override fun doFrame(now: Long) {
++                if (!sparkRunning) return
++                if (!large || !plugged || !sparksOn || !isAttachedToWindow || !isShown ||
++                    !sparkTargetValid) {
++                    sparkRunning = false
++                    sparks.clear()
++                    invalidate()
++                    return
++                }
++                val dt = if (sparkLastNs == 0L) 1f / 60f else (now - sparkLastNs) / 1e9f
++                sparkLastNs = now
++                sparks.count = if (doze > 0.5f) 12 else 22
++                sparks.step(dt, width.toFloat(), sparkTx, sparkTy)
+                 invalidate()
++                Choreographer.getInstance().postFrameCallback(this)
+             }
+         }
+ 
++    private fun startChargeTick() {
++        removeCallbacks(chargeTick)
++        if (large && plugged && isAttachedToWindow) postDelayed(chargeTick, 1000L)
++    }
++
++    private fun startSparks() {
++        if (sparkRunning || !sparksOn || !large || !plugged || !isAttachedToWindow) return
++        sparkRunning = true
++        sparkLastNs = 0L
++        Choreographer.getInstance().postFrameCallback(sparkFrame)
++    }
++
++    private fun stopCharge() {
++        removeCallbacks(chargeTick)
++        Choreographer.getInstance().removeFrameCallback(sparkFrame)
++        sparkRunning = false
++        sparks.clear()
++    }
++
+     private var time = "12:00"
+     private var baseSize = if (large) 160f * density else 48f * density
+     private var themeColor = Color.WHITE
+@@ -168,8 +230,8 @@ class LoxyClockView(
+         updateGlassMotion()
+         // Only the classic glass numerals use the light; the document clock face does not
+         // (its tilt listener redrew the lock screen ~25 times a second for nothing, item 112).
+-        val want = isAttachedToWindow && large && style == LoxyClockStyle.GLASS && glass &&
+-            doze == 0f && windowVisibility == VISIBLE && faceElement() == null
++        // 259: the numerals are the system glass now, lit from the top left by the framework: no tilt light here
++        val want = false
+         if (want == tiltOn) return
+         val sm = context.getSystemService(SensorManager::class.java) ?: return
+         if (want) {
+@@ -332,7 +394,29 @@ class LoxyClockView(
+         glassLoc[0] = screenLoc[0]
+         glassLoc[1] = screenLoc[1]
+         val style = com.loxy.common.LoxyClockFace.Style.fromProps(e.props)
++        // Item 259: the glass face's numerals are the system glass ("kilit_saat"); off there: plain numerals
++        val glassFace = style.face == com.loxy.common.LoxyClockFace.GLASS && doze < 0.5f
++        faceEnv.glassMode =
++            when {
++                !glassFace -> com.loxy.common.LoxyClockFace.GLASS_OWN
++                // first frame: the outline is laid out now, the glass takes it right after
++                !glassPlaced || glassView.isLoxyGlass -> com.loxy.common.LoxyClockFace.GLASS_SYSTEM
++                else -> com.loxy.common.LoxyClockFace.GLASS_OFF
++            }
+         clockFace.draw(canvas, faceBox, System.currentTimeMillis(), style, faceEnv, e.align)
++        if (glassFace &&
++            // item 268: no fill — a tint only when the user chose a clock colour (as the small clock)
++            showGlass(clockFace.numeralPath(), clockFace.numeralKey(), 1f, 0f, alphaPct / 100f,
++                if (userColor != 0) style.color else 0)) {
++            // depth: the subject in front of the glass, unless the clock is set to stay in front
++            subjectOn = e.props.optBoolean("depth", true)
++            subjectAlpha = alphaPct / 100f
++            subjectStretch = 1f
++            subjectTop = 0f
++        } else if (glassFace && faceEnv.glassMode == com.loxy.common.LoxyClockFace.GLASS_SYSTEM) {
++            // the system glass turned out off on this first frame: draw the plain face next frame
++            postInvalidateOnAnimation()
++        }
+         // Seconds tick on the lock screen only; otherwise the host's minute tick redraws.
+         if (style.seconds && doze < 0.5f) {
+             postInvalidateDelayed(1000L - System.currentTimeMillis() % 1000L)
+@@ -353,8 +437,36 @@ class LoxyClockView(
+         sizePct = (e.w * 150 / com.loxy.common.LoxyCanvasLayout.COLS).coerceIn(50, 150)
+     }
+ 
+-    // Real glass numerals over the lock wallpaper, with the depth effect (LoxyGlassNumerals).
++    // The depth layer over the glass numerals (LoxyGlassNumerals): the wallpaper's subject in front.
+     private val numerals = LoxyGlassNumerals(this)
++
++    /**
++     * Item 259 (16 Dec): the numerals' glass is the SYSTEM glass of the "kilit_saat" place (Loxy UI > Malzemeler >
++     * Sıvı cam): a view over the clock whose outline is the numerals' path. The framework bends what is really behind
++     * it every frame (SurfaceFlinger, a free-shape mask), with the razor-thin edge strip lit from the top left. "Kapalı"
++     * there gives plain numerals; nothing imitates glass.
++     */
++    private val numeralPath = android.graphics.Path()
++    private val onePath = android.graphics.Path()
++    private var numeralKey: String? = null
++    private var glassPlaced = false
++    private var glassWanted = false
++    private val glassView =
++        View(context).apply {
++            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
++            outlineProvider =
++                object : android.view.ViewOutlineProvider() {
++                    override fun getOutline(v: View, o: android.graphics.Outline) {
++                        if (numeralPath.isEmpty) o.setEmpty() else o.setPath(numeralPath)
++                    }
++                }
++        }
++    // The subject drawn over the glass after the children (set while drawing this frame).
++    private var subjectOn = false
++    private var subjectAlpha = 1f
++    private var subjectStretch = 1f
++    private var subjectTop = 0f
++    private val textGlassPath = android.graphics.Path()
+     private val backdropChanged = Runnable {
+         updateStretch()
+         invalidate()
+@@ -381,6 +493,9 @@ class LoxyClockView(
+     }
+ 
+     init {
++        setWillNotDraw(false)
++        clipChildren = false
++        addView(glassView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+         reload()
+     }
+ 
+@@ -400,6 +515,7 @@ class LoxyClockView(
+                 Context.RECEIVER_NOT_EXPORTED,
+             )
+             viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
++            startChargeTick()
+         }
+         reload()
+         updateTilt()
+@@ -410,6 +526,7 @@ class LoxyClockView(
+         context.contentResolver.unregisterContentObserver(docObserver)
+         Choreographer.getInstance().removeFrameCallback(ledCallback)
+         removeCallbacks(placeRunnable)
++        stopCharge()
+         if (large) {
+             viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+             try {
+@@ -445,10 +562,30 @@ class LoxyClockView(
+         invalidate()
+     }
+ 
++    /** Until when (uptime) the full-screen AOD keeps its wallpaper look (item 267b). */
++    private var fullAodUntil = 0L
++    private val fullAodEnd = Runnable { requestLayout(); invalidate() }
++
++    /**
++     * The AOD look in force now: "tam_ekran" is the wallpaper look for its first seconds and the black one after,
++     * "orta" is the black look in the middle; the rest are what they say.
++     */
++    private fun aodLook(): String = when (aodStyle) {
++        AOD_FULL ->
++            if (android.os.SystemClock.uptimeMillis() < fullAodUntil) AOD_DIM_WALLPAPER else AOD_BLACK
++        AOD_CENTER -> AOD_BLACK
++        else -> aodStyle
++    }
++
+     fun setDozeFraction(f: Float) {
+         val wasLed = isLedActive()
+         val wasAwake = doze == 0f
+         val wasAod = doze > 0.5f
++        if (!wasAod && f > 0.5f && aodStyle == AOD_FULL) {
++            fullAodUntil = android.os.SystemClock.uptimeMillis() + FULL_AOD_MS
++            removeCallbacks(fullAodEnd)
++            postDelayed(fullAodEnd, FULL_AOD_MS + 16)
++        }
+         doze = f
+         // The AOD face may use another weight (thin clock): measure again.
+         if (wasAod != (f > 0.5f)) requestLayout()
+@@ -463,8 +600,8 @@ class LoxyClockView(
+         // Into the AOD the clock shrinks a little; waking up it grows back past its size.
+         if (large && wasAod != (f > 0.5f)) {
+             zoom.animateTo(if (f > 0.5f) AOD_SCALE else 1f)
+-            // Lock screen <-> AOD: the editor gives each its own place.
+-            if (docClockAod != null) schedulePlacement()
++            // Lock screen <-> AOD: the editor gives each its own place (and "orta" its middle).
++            if (docClockAod != null || aodStyle == AOD_CENTER) schedulePlacement()
+         }
+         updateTilt()
+         invalidate()
+@@ -487,6 +624,10 @@ class LoxyClockView(
+     private fun reload() {
+         val cr = context.contentResolver
+         glass = LoxyKeys.getBool(cr, LoxyKeys.CLOCK_GLASS, true)
++        // the charging animation setting (Loxy UI > Animasyonlar > Şarj): "off" means no sparks
++        // only the animations that flow from the top (energy, notch) bring sparks; the others are their own scene
++        sparksOn = LoxyKeys.getString(cr, LoxyKeys.CHARGE_ANIM, "energy").let { it == "energy" || it == "notch" }
++        if (!sparksOn) sparks.clear()
+         alphaPct = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_ALPHA, 92).coerceIn(10, 100)
+         weight = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_WEIGHT, defaultWeight())
+         userColor = LoxyKeys.getInt(cr, LoxyKeys.CLOCK_COLOR, 0)
+@@ -525,7 +666,7 @@ class LoxyClockView(
+     private fun drawnWeight(aod: Boolean): Int {
+         val r = weightRange(style)
+         // "Saf siyah + ince saat": the thinnest weight the font has.
+-        val w = if (aod && aodStyle == AOD_BLACK) r.first else weight
++        val w = if (aod && aodLook() == AOD_BLACK) r.first else weight
+         return w.coerceIn(r.first, r.last)
+     }
+ 
+@@ -595,6 +736,15 @@ class LoxyClockView(
+     }
+ 
+     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
++        measureClock(widthMeasureSpec, heightMeasureSpec)
++        // the numerals' glass (item 259) covers the clock exactly
++        glassView.measure(
++            MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY),
++            MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY),
++        )
++    }
++
++    private fun measureClock(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+         // The redesigned clock (LOXY_SAAT_TASARIMI.md): the view is the editor cell's box.
+         val faceEl = faceElement()
+         if (large && faceEl != null) {
+@@ -658,7 +808,8 @@ class LoxyClockView(
+      * of a running transition or of the preview's scaling do not count.
+      */
+     private fun place() {
+-        if (!large || height <= 0 || (doze > 0f && docClockAod == null)) return
++        val centred = doze > 0.5f && aodStyle == AOD_CENTER
++        if (!large || height <= 0 || (doze > 0f && docClockAod == null && !centred)) return
+         var natural = 0f
+         var v: View = this
+         while (true) {
+@@ -670,6 +821,12 @@ class LoxyClockView(
+         val screenH = v.height.toFloat()
+         if (screenH <= 0f) return
+         val h = height.toFloat()
++        if (centred) {
++            // item 267b "orta": only the clock, in the middle of the screen
++            glide(0f, (screenH - h) / 2f - natural)
++            updateStretch()
++            return
++        }
+         val doc = if (doze > 0.5f) docClockAod else docClock
+         if (doc != null) {
+             // The editor's cells: the canvas is the screen between the status bar and the
+@@ -684,14 +841,13 @@ class LoxyClockView(
+             val want = (top + (doc.row + doc.nudgeY) * cellH + (doc.h * cellH - height) / 2f)
+                 .coerceAtLeast(top)
+             val ty = want - natural
+-            if (abs(ty - translationY) > 0.5f) translationY = ty
+             // Horizontal: the clock region is centred on the screen. Its Compose interop
+             // holder's View.left is not where Compose draws it (13 Nov: left 90, drawn at 40),
+             // so summing lefts put the clock 50 px left; the editor's place is an offset from
+             // the screen centre instead (item 111).
+             val centre = (doc.col + doc.w / 2f + doc.nudgeX) * cellW
+             val tx = centre - v.width / 2f
+-            if (abs(tx - translationX) > 0.5f) translationX = tx
++            glide(tx, ty)
+             updateStretch()
+             return
+         }
+@@ -702,11 +858,41 @@ class LoxyClockView(
+                 POS_BOTTOM -> screenH * 0.78f - h
+                 else -> loxyCanvasTop() + 4 * density
+             }
+-        val t = target - natural
+-        if (abs(t - translationY) > 0.5f) translationY = t
++        glide(null, target - natural)
+         updateStretch()
+     }
+ 
++    /**
++     * Item 260 (ColorOS "One Take"): the clock glides between its lock screen and AOD places on a spring instead of
++     * jumping; the first placement (and a clock not on screen) goes straight there.
++     */
++    private var placedOnce = false
++    private var glideX = 0f
++    private var glideY = 0f
++    private val posX = LoxySpringValue(0f, PLACE_SPRING) { v, _, _ -> translationX = v }
++    private val posY = LoxySpringValue(0f, PLACE_SPRING) { v, _, _ -> translationY = v }
++
++    private fun glide(tx: Float?, ty: Float) {
++        if (!placedOnce || !isShown) {
++            placedOnce = true
++            if (tx != null) {
++                glideX = tx
++                posX.snapTo(tx)
++            }
++            glideY = ty
++            posY.snapTo(ty)
++            return
++        }
++        if (tx != null && abs(tx - glideX) > 0.5f) {
++            glideX = tx
++            posX.animateTo(tx)
++        }
++        if (abs(ty - glideY) > 0.5f) {
++            glideY = ty
++            posY.animateTo(ty)
++        }
++    }
++
+     private fun updateStretch() {
+         stretchTarget = computeStretch()
+         if (abs(stretchTarget - stretch.value()) > 0.005f) stretch.animateTo(stretchTarget)
+@@ -781,6 +967,23 @@ class LoxyClockView(
+     private fun textX(tw: Float): Float = if (position == POS_LEFT) sideMargin else (width - tw) / 2f
+ 
+     override fun onDraw(canvas: Canvas) {
++        glassWanted = false
++        subjectOn = false
++        drawClock(canvas)
++        // the numerals' glass only while they are glass (not the AOD's solid face, the dots, the LED matrix)
++        val v = if (glassWanted) View.VISIBLE else View.INVISIBLE
++        if (glassView.visibility != v) glassView.visibility = v
++    }
++
++    override fun dispatchDraw(canvas: Canvas) {
++        super.dispatchDraw(canvas)
++        // depth: the wallpaper's subject in front of the glass numerals
++        if (!subjectOn) return
++        val key = numeralKey ?: return
++        numerals.drawSubject(canvas, numeralPath, key, subjectAlpha, subjectStretch, subjectTop)
++    }
++
++    private fun drawClock(canvas: Canvas) {
+         val faceEl = faceElement()
+         if (large && faceEl != null) {
+             drawFace(canvas, faceEl)
+@@ -797,6 +1000,69 @@ class LoxyClockView(
+         }
+     }
+ 
++    /** Item 259: [showGlass] for the classic numerals ([ls] at baselines [xs], [ys] in [textPaint]). */
++    private fun showNumeralGlass(
++        ls: List<String>,
++        xs: FloatArray,
++        ys: FloatArray,
++        sy: Float,
++        stretchTop: Float,
++        alpha: Float,
++        color: Int,
++    ): Boolean {
++        val key =
++            buildString {
++                append(width).append('x').append(height).append('|').append(textPaint.textSize)
++                append('|').append(textPaint.typeface?.hashCode())
++                append('|').append(textPaint.fontVariationSettings)
++                for (i in ls.indices) append('|').append(ls[i]).append('@').append(xs[i]).append(',').append(ys[i])
++            }
++        if (key != numeralKey) {
++            textGlassPath.reset()
++            for (i in ls.indices) {
++                textPaint.getTextPath(ls[i], 0, ls[i].length, xs[i], ys[i], onePath)
++                textGlassPath.addPath(onePath)
++            }
++        }
++        return showGlass(textGlassPath, key, sy, stretchTop, alpha, if (userColor != 0) color else 0)
++    }
++
++    /**
++     * Item 259: the numerals' glass view takes their outline [path] (copied when [key] changed), the stretch of the
++     * adaptive time as its scale, the clock's alpha and a chosen colour ([tint], 0 = clear) inside the glass. True
++     * when the system glass shows the numerals (else the caller draws plain ones).
++     */
++    private fun showGlass(
++        path: android.graphics.Path,
++        key: String,
++        sy: Float,
++        stretchTop: Float,
++        alpha: Float,
++        tint: Int,
++    ): Boolean {
++        if (key != numeralKey) {
++            numeralKey = key
++            numeralPath.set(path)
++            if (glassPlaced) glassView.invalidateOutline()
++        }
++        if (numeralPath.isEmpty) return false
++        if (!glassPlaced) {
++            glassPlaced = true
++            glassView.setLoxyGlassPlace(GLASS_PLACE)
++        }
++        if (!glassView.isLoxyGlass) return false
++        glassView.pivotX = 0f
++        if (glassView.pivotY != stretchTop) glassView.pivotY = stretchTop
++        if (abs(glassView.scaleY - sy) > 0.0005f) glassView.scaleY = sy
++        if (abs(glassView.alpha - alpha) > 0.002f) glassView.alpha = alpha
++        // a chosen colour sits inside the glass (Apple's tinted glass); "Otomatik" keeps the clear glass
++        glassView.setLoxyGlassTint(
++            if (tint != 0) Color.argb(160, Color.red(tint), Color.green(tint), Color.blue(tint)) else 0
++        )
++        glassWanted = true
++        return true
++    }
++
+     /** Date line above the large clock (iOS / One UI), e.g. "Friday, 23 October". */
+     private fun dateText(): String {
+         val pattern =
+@@ -813,9 +1079,18 @@ class LoxyClockView(
+     /** Height the date line takes above the large clock (0 for the small clock). */
+     private fun dateBlock() = if (large) dateSize() * 1.7f else 0f
+ 
+-    /** "Şarj oluyor · %64 · 18 W · 35 dk'da dolu" while plugged in, else null. */
++    /** "%64 · 18 W · 35 dk'da dolu" while plugged in (no time on the AOD), else null. */
+     private fun chargeText(): String? {
+         if (!large || !plugged) return null
++        // read once a second (the sparks redraw every frame; the battery is not asked every frame)
++        val nowMs = android.os.SystemClock.uptimeMillis()
++        if (chargeCache != null && nowMs - chargeCacheAt < 1000L) return chargeCache
++        chargeCacheAt = nowMs
++        chargeCache = readChargeText()
++        return chargeCache
++    }
++
++    private fun readChargeText(): String {
+         val bm = context.getSystemService(android.os.BatteryManager::class.java)
+         val sticky =
+             context.registerReceiver(
+@@ -825,9 +1100,10 @@ class LoxyClockView(
+         val mv = sticky?.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, 0) ?: 0
+         val ua = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0
+         val watts = kotlin.math.abs(ua.toLong()) * mv / 1e9f
+-        val sb = StringBuilder("Şarj oluyor · %").append(batteryLevel)
++        // 244f: short, the numbers only ("%64 · 18 W"); the time to full only on the lock screen, never on the AOD
++        val sb = StringBuilder("%").append(batteryLevel)
+         if (watts >= 0.5f) sb.append(" · ").append(Math.round(watts)).append(" W")
+-        val toFull = bm?.computeChargeTimeRemaining() ?: -1L
++        val toFull = if (doze > 0.5f) -1L else (bm?.computeChargeTimeRemaining() ?: -1L)
+         if (toFull > 0 && batteryLevel < 100) {
+             val min = (toFull / 60000L).toInt().coerceAtLeast(1)
+             sb.append(" · ")
+@@ -845,14 +1121,34 @@ class LoxyClockView(
+     }
+ 
+     private fun drawCharge(canvas: Canvas, aod: Boolean, centerX: Float, baseline: Float) {
+-        val t = chargeText() ?: return
++        // item 267d: the "orta" AOD is the clock alone (no charging line, no sparks)
++        if (aod && aodStyle == AOD_CENTER) {
++            sparkTargetValid = false
++            return
++        }
++        val t = chargeText()
++        if (t == null) {
++            sparkTargetValid = false
++            return
++        }
+         chargePaint.typeface = Typeface.create(Typeface.create("sans-serif", Typeface.NORMAL), 500, false)
+         chargePaint.textSize = dateSize() * 0.92f
+         chargePaint.color = Color.argb(if (aod) 190 else 235, 120, 230, 150)
+-        canvas.drawText(t, lineX(chargePaint, t, centerX), baseline, chargePaint)
++        val x = lineX(chargePaint, t, centerX)
++        canvas.drawText(t, x, baseline, chargePaint)
++        // the sparks flow into the middle of the line
++        sparkTx = x + chargePaint.measureText(t) / 2f
++        sparkTy = baseline - chargePaint.textSize * 0.35f
++        sparkTargetValid = true
++        if (sparksOn) {
++            sparks.draw(canvas, Color.rgb(120, 230, 150), if (aod) 0.7f else 1f, sparkTx, sparkTy)
++            startSparks()
++        }
+     }
+ 
+     private fun drawDate(canvas: Canvas, aod: Boolean, centerX: Float, baseline: Float) {
++        // item 267d: the "orta" AOD is the clock alone
++        if (aod && aodStyle == AOD_CENTER) return
+         datePaint.typeface = Typeface.create(Typeface.create("sans-serif", Typeface.NORMAL), 500, false)
+         datePaint.textSize = dateSize()
+         datePaint.color = Color.argb(if (aod) 175 else 235, 255, 255, 255)
+@@ -901,7 +1197,7 @@ class LoxyClockView(
+         val alpha = (255 * alphaPct / 100f).toInt()
+         // Glass with depth on the lock screen, and on the AOD over the dimmed wallpaper too
+         // (iOS): the subject stays in front of the numerals there as well.
+-        val aodGlass = aod && aodStyle == AOD_DIM_WALLPAPER
++        val aodGlass = aod && aodLook() == AOD_DIM_WALLPAPER
+         if ((!aod || aodGlass) && style == LoxyClockStyle.GLASS && glass) {
+             val xs = FloatArray(ls.size)
+             val ys = FloatArray(ls.size)
+@@ -911,16 +1207,16 @@ class LoxyClockView(
+                 ys[i] = yy
+                 yy += lineH
+             }
+-            // Real glass (refracting the wallpaper) with depth. A chosen colour tints the glass
+-            // clearly; "Otomatik" keeps the faint wallpaper tone.
+-            val tintAmount = if (userColor != 0) 0.45f else 0.10f
++            // Item 259: the system glass bends what is really behind the numerals; the subject goes over it.
+             val glassAlpha = alpha / 255f * (if (aodGlass) AOD_GLASS_ALPHA else 1f)
+-            if (numerals.draw(canvas, ls, xs, ys, textPaint, glassAlpha, color, tintAmount,
+-                    sy, stretchTop, lightX.value(), lightY.value(), frost)) {
++            if (showNumeralGlass(ls, xs, ys, sy, stretchTop, glassAlpha, color)) {
++                subjectOn = true
++                subjectAlpha = glassAlpha
++                subjectStretch = sy
++                subjectTop = stretchTop
+                 return
+             }
+-            // The wallpaper is not readable (a live wallpaper, or still loading): the same
+-            // numerals as a glass-like gradient body until it is.
++            // the "kilit_saat" glass is off in Loxy UI: plain numerals (below), nothing imitating glass
+         }
+         val stretched = sy > 1.001f
+         if (stretched) {
+@@ -933,24 +1229,10 @@ class LoxyClockView(
+                 // AOD: the same clock, solid and dimmed, in the same place as on the lock screen,
+                 // so waking up only brightens it (iOS). No outlines: the variable font's
+                 // overlapping contours show through a stroke.
+-                val a = if (aodStyle == AOD_BLACK) 170 else 215
++                val a = if (aodLook() == AOD_BLACK) 170 else 215
+                 val c = aodColor()
+                 textPaint.color = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+                 canvas.drawText(l, x, y, textPaint)
+-            } else if (style == LoxyClockStyle.GLASS && glass) {
+-                glowPaint.color = Color.argb((alpha * 0.35f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+-                glowPaint.maskFilter = BlurMaskFilter(6 * density, BlurMaskFilter.Blur.NORMAL)
+-                glowPaint.textSize = textPaint.textSize
+-                glowPaint.typeface = textPaint.typeface
+-                glowPaint.fontVariationSettings = textPaint.fontVariationSettings
+-                canvas.drawText(l, x, y, glowPaint)
+-                val top = if (userColor != 0) color else Color.WHITE
+-                textPaint.shader = LinearGradient(0f, y + fm.ascent, 0f, y + fm.descent,
+-                    Color.argb(alpha, Color.red(top), Color.green(top), Color.blue(top)),
+-                    Color.argb((alpha * 0.35f).toInt(), 255, 255, 255),
+-                    Shader.TileMode.CLAMP)
+-                canvas.drawText(l, x, y, textPaint)
+-                textPaint.shader = null
+             } else {
+                 textPaint.color = Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color))
+                 if (style == LoxyClockStyle.CYBER) {
+@@ -984,7 +1266,7 @@ class LoxyClockView(
+         if (large) drawDate(canvas, aod, width / 2f, pad + dateSize())
+         val color = if (aod) aodColor() else baseColor()
+         dotPaint.color =
+-            if (aod) Color.argb(if (aodStyle == AOD_BLACK) 150 else 190, Color.red(color), Color.green(color), Color.blue(color))
++            if (aod) Color.argb(if (aodLook() == AOD_BLACK) 150 else 190, Color.red(color), Color.green(color), Color.blue(color))
+             else Color.argb((255 * alphaPct / 100f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+         for (ch in time) {
+             val glyph = DotFont.glyph(ch)
+@@ -1012,6 +1294,11 @@ class LoxyClockView(
+ 
+         const val AOD_LOCK = "lock"
+         const val AOD_DIM_WALLPAPER = "dim_wallpaper"
++        /** Item 267b: ColorOS 16's full-screen AOD: the wallpaper look for [FULL_AOD_MS], then the thin clock on black. */
++        const val AOD_FULL = "tam_ekran"
++        /** Item 267b: only the clock, in the middle of the screen, thin, on black. */
++        const val AOD_CENTER = "orta"
++        const val FULL_AOD_MS = 5000L
+         /** Clock size in the AOD and where it grows in from (see [zoom]). */
+         private const val AOD_SCALE = 0.9f
+         /** Light moves smaller than this (unit vector) are sensor noise (item 112). */
+@@ -1023,8 +1310,12 @@ class LoxyClockView(
+         /** The glass clock on the AOD: a little fainter than on the lock screen. */
+         private const val AOD_GLASS_ALPHA = 0.8f
+         private const val ENTER_SCALE = 0.86f
++        /** Item 259: the Loxy UI glass place of the lock clock's numerals (LoxyMaterial.PLACES). */
++        private const val GLASS_PLACE = "kilit_saat"
+         /** Grows past its size and settles (~10 % overshoot). */
+         private val ZOOM_SPRING = floatArrayOf(380f, 0.58f)
++        /** Item 260: the glide between the lock screen and AOD places (a soft settle, a touch of overshoot). */
++        private val PLACE_SPRING = floatArrayOf(420f, 0.82f)
+         private val STRETCH_SPRING = floatArrayOf(160f, 0.85f)
+         private val LIGHT_SPRING = floatArrayOf(90f, 1f)
+         /** Adaptive time: at most this many times the numerals' height. */
+@@ -1056,7 +1347,7 @@ class LoxyClockView(
+             LoxyKeys.CLOCK_SIZE, LoxyKeys.CLOCK_POSITION, LoxyKeys.AOD_STYLE, LoxyKeys.LED_MATRIX_SIZE,
+             LoxyKeys.CLOCK_HEIGHT, LoxyKeys.CLOCK_WIDTH, LoxyKeys.CLOCK_FROST,
+             LoxyKeys.LED_MATRIX_FPS, LoxyKeys.LED_MATRIX_FLICKER, LoxyKeys.LED_MATRIX_FRAMES,
+-            LoxyLedAnimation.KEY_HOLDS,
++            LoxyLedAnimation.KEY_HOLDS, LoxyKeys.CHARGE_ANIM,
+         )
+     }
+ }
+diff --git a/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt b/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
+index 85e7839..c75fd2e 100644
+--- a/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
++++ b/packages/LoxyClocks/src/com/loxy/clocks/LoxyGlassNumerals.kt
+@@ -17,11 +17,10 @@ import android.util.Log
+ import android.view.View
+ 
+ /**
+- * Real glass numerals for the GLASS clock (user decision 23 Oct). The numerals are a lens over
+- * the lock wallpaper: their outline is turned into a height field whose slope bends (refracts)
+- * a blurred copy of the wallpaper, with a frosted tint, a specular rim lit from the top left and
+- * a soft inner shade. Depth: where the wallpaper's subject layer says the picture is in front,
+- * the sharp wallpaper is drawn again over the numeral, so the clock passes behind the subject.
++ * Item 259 (16 Dec): the numerals of the GLASS clock are the SYSTEM glass now (a view whose outline is their path,
++ * place "kilit_saat"; the framework bends what is really behind them every frame, SurfaceFlinger with a free-shape
++ * mask). What stays here is the DEPTH layer: where the wallpaper's subject is in front of the clock, the subject
++ * (the sharp wallpaper cut by the subject mask) is drawn over the glass, only where the glass and its shadow are.
+  */
+ class LoxyGlassNumerals(private val view: View) {
+ 
+@@ -30,11 +29,11 @@ class LoxyGlassNumerals(private val view: View) {
+         try {
+             RuntimeShader(AGSL)
+         } catch (t: Throwable) {
+-            Log.w(TAG, "Glass shader unavailable", t)
++            Log.w(TAG, "Subject shader unavailable", t)
+             null
+         }
+     private val paint = Paint()
+-    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG)
++    private val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+     private var cover: Bitmap? = null
+     private var height: Bitmap? = null
+     private var maskKey: String? = null
+@@ -44,34 +43,27 @@ class LoxyGlassNumerals(private val view: View) {
+     private val rootInv = Matrix()
+ 
+     /**
+-     * Draws [lines] (baselines at [xs], [ys]) as glass. False when the shader or the wallpaper is
+-     * not available yet; the caller then draws its fallback.
++     * Draws the wallpaper's subject over the glass numerals ([path], view pixels, unstretched; [key] changes with
++     * it). Nothing when the wallpaper has no subject layer (or it is not readable): then the numerals are simply in
++     * front.
+      */
+-    fun draw(
++    fun drawSubject(
+         canvas: Canvas,
+-        lines: List<String>,
+-        xs: FloatArray,
+-        ys: FloatArray,
+-        textPaint: Paint,
++        path: android.graphics.Path,
++        key: String,
+         alpha: Float,
+-        tint: Int,
+-        tintAmount: Float,
+         stretch: Float = 1f,
+         stretchTop: Float = 0f,
+-        lightX: Float = DEFAULT_LIGHT_X,
+-        lightY: Float = DEFAULT_LIGHT_Y,
+-        frost: Float = DEFAULT_FROST,
+     ): Boolean {
+-        val s = shader ?: return miss("no shader")
+-        if (!canvas.isHardwareAccelerated) return miss("software canvas")
+-        val st = LoxyGlassBackdrop.get(view.context).state ?: return miss("no wallpaper backdrop")
+-        if (st.sharp.isRecycled || st.blur.isRecycled) return miss("backdrop recycled")
++        val s = shader ?: return false
++        if (!canvas.isHardwareAccelerated) return false
++        val st = LoxyGlassBackdrop.get(view.context).state ?: return false
++        val depth = st.depth ?: return false
++        if (st.sharp.isRecycled || depth.isRecycled) return false
+         val w = view.width
+         val h = view.height
+         if (w <= 0 || h <= 0) return false
+-        if (!ensureMasks(lines, xs, ys, textPaint, w, h, stretch, stretchTop)) {
+-            return miss("no numeral masks")
+-        }
++        if (!ensureMasks(path, key, w, h, stretch, stretchTop)) return false
+         // Screen -> view-local coordinates (includes translation, scale and every parent). The
+         // screen is the root of the window without its own transform: in SystemUI's remote
+         // preview the root is scaled down into the preview surface, the wallpaper is not.
+@@ -85,48 +77,18 @@ class LoxyGlassNumerals(private val view: View) {
+             if (rootM.invert(rootInv)) toGlobal.postConcat(rootInv)
+         }
+         if (!toGlobal.invert(toLocal)) return false
+-        s.setInputShader("uBack", picture(st.blur, st))
+         s.setInputShader("uSharp", picture(st.sharp, st))
+         s.setInputShader("uCover", local(cover!!))
+         s.setInputShader("uHeight", local(height!!))
+-        val depth = st.depth
+-        if (depth != null && !depth.isRecycled) {
+-            s.setInputShader("uDepth", picture(depth, st))
+-            s.setFloatUniform("uDepthOn", 1f)
+-        } else {
+-            s.setInputShader("uDepth", local(cover!!))
+-            s.setFloatUniform("uDepthOn", 0f)
+-        }
+-        s.setFloatUniform("uDp", density)
++        s.setInputShader("uDepth", picture(depth, st))
+         s.setFloatUniform("uAlpha", alpha.coerceIn(0f, 1f))
+         s.setFloatUniform("uDim", st.dim)
+-        s.setFloatUniform(
+-            "uTint",
+-            Color.red(tint) / 255f,
+-            Color.green(tint) / 255f,
+-            Color.blue(tint) / 255f,
+-            1f,
+-        )
+-        s.setFloatUniform("uTintAmt", tintAmount.coerceIn(0f, 1f))
+-        s.setFloatUniform("uLight", lightX, lightY)
+-        s.setFloatUniform("uFrost", frost.coerceIn(0f, 1f))
+         paint.shader = s
+         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+         paint.shader = null
+         return true
+     }
+ 
+-    private var lastMiss: String? = null
+-
+-    /** Logs once why the glass could not be drawn (the clock falls back to its plain look). */
+-    private fun miss(reason: String): Boolean {
+-        if (reason != lastMiss) {
+-            lastMiss = reason
+-            Log.w(TAG, "Glass numerals not drawn: $reason")
+-        }
+-        return false
+-    }
+-
+     fun release() {
+         cover?.recycle()
+         height?.recycle()
+@@ -135,46 +97,35 @@ class LoxyGlassNumerals(private val view: View) {
+         maskKey = null
+     }
+ 
+-    /** The numeral coverage (sharp) and height field (blurred) at view size. */
++    /** The numeral coverage (sharp) and its reach with the glass shadow (blurred) at view size. */
+     private fun ensureMasks(
+-        lines: List<String>,
+-        xs: FloatArray,
+-        ys: FloatArray,
+-        textPaint: Paint,
++        path: android.graphics.Path,
++        pathKey: String,
+         w: Int,
+         h: Int,
+         stretch: Float,
+         stretchTop: Float,
+     ): Boolean {
+-        // The vertical stretch (adaptive time) is baked into the masks, so the wallpaper is
+-        // still sampled at the right place; quantised so a settling spring rebuilds them rarely.
++        // The vertical stretch (adaptive time) is baked into the masks, as the glass view is scaled the same way;
++        // quantised so a settling spring rebuilds them rarely.
+         val st = Math.round(stretch * 200f) / 200f
+-        val key =
+-            buildString {
+-                append(w).append('x').append(h).append('|').append(textPaint.textSize)
+-                append('|').append(st).append('@').append(stretchTop)
+-                append('|').append(textPaint.typeface?.hashCode())
+-                append('|').append(textPaint.fontVariationSettings)
+-                for (i in lines.indices) append('|').append(lines[i]).append('@')
+-                    .append(xs[i]).append(',').append(ys[i])
+-            }
++        val key = "$w x $h|$st@$stretchTop|$pathKey"
+         if (key == maskKey && cover?.isRecycled == false && height?.isRecycled == false) return true
+         release()
+         return try {
+-            val c = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+-            val hb = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+-            maskPaint.set(textPaint)
++            val c = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
++            val hb = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+             maskPaint.shader = null
+             maskPaint.style = Paint.Style.FILL
+             maskPaint.color = Color.WHITE
+             maskPaint.maskFilter = null
+             val cc = Canvas(c)
+             cc.scale(1f, st, 0f, stretchTop)
+-            for (i in lines.indices) cc.drawText(lines[i], xs[i], ys[i], maskPaint)
++            cc.drawPath(path, maskPaint)
+             maskPaint.maskFilter = BlurMaskFilter(5f * density, BlurMaskFilter.Blur.NORMAL)
+             val hc = Canvas(hb)
+             hc.scale(1f, st, 0f, stretchTop)
+-            for (i in lines.indices) hc.drawText(lines[i], xs[i], ys[i], maskPaint)
++            hc.drawPath(path, maskPaint)
+             maskPaint.maskFilter = null
+             cover = c
+             height = hb
+@@ -205,73 +156,29 @@ class LoxyGlassNumerals(private val view: View) {
+     companion object {
+         private const val TAG = "LoxyGlassNumerals"
+ 
+-        /** Light from the top left when the phone is held upright. */
+-        /** Frosting of the glass body (Settings > Kilit ekranı > Cam buzluluğu, 0..1). */
++        /** Frosting of the old glass body (kept for the stored setting; the system glass kind decides now). */
+         const val DEFAULT_FROST = 0.18f
++        /** Light from the top left when the phone is held upright. */
+         const val DEFAULT_LIGHT_X = -0.55f
+         const val DEFAULT_LIGHT_Y = -0.835f
+ 
+         private const val AGSL =
+             """
+-            uniform shader uBack;    // blurred lock wallpaper
+             uniform shader uSharp;   // sharp lock wallpaper
+             uniform shader uCover;   // numerals, sharp (alpha)
+-            uniform shader uHeight;  // numerals, blurred (alpha) = height field
++            uniform shader uHeight;  // numerals, blurred (alpha): the reach of the glass shadow
+             uniform shader uDepth;   // subject layer (r: 1 = in front of the clock)
+-            uniform float uDp;
+             uniform float uAlpha;
+             uniform float uDim;
+-            uniform float uDepthOn;
+-            uniform float4 uTint;
+-            uniform float uTintAmt; // 0.10 automatic, more for a chosen colour
+-            uniform float2 uLight;  // towards the light (screen space, unit); follows the tilt
+-            uniform float uFrost;   // 0 clear .. 1 frosted (Settings)
+ 
+             half4 main(float2 p) {
+-              float cover = uCover.eval(p).a;
+-              float d = 0.0;
+-              if (uDepthOn > 0.5) d = clamp(uDepth.eval(p).r, 0.0, 1.0);
+-              if (cover < 0.003) {
+-                // A soft shadow under the glass, away from the light, so the numerals stand off
+-                // the picture; hidden where the subject is in front.
+-                float sh = uHeight.eval(p + uLight * 4.0 * uDp).a;
+-                float sa = sh * 0.20 * uAlpha * (1.0 - d);
+-                return half4(0.0, 0.0, 0.0, sa);
+-              }
+-              float e = 1.5 * uDp;
+-              float hx = uHeight.eval(p + float2(e, 0.0)).a - uHeight.eval(p - float2(e, 0.0)).a;
+-              float hy = uHeight.eval(p + float2(0.0, e)).a - uHeight.eval(p - float2(0.0, e)).a;
+-              float2 n = float2(hx, hy);
+-              float len = length(n);
+-              float slope = clamp(len * 4.0, 0.0, 1.0);
+-              float2 dir = n / max(len, 0.0001);
+-              // Lens: the wallpaper bends towards the inside at the edges, with a little
+-              // dispersion (red and blue split apart like real glass).
+-              float2 refr = -dir * slope * 22.0 * uDp;
+-              float r = uBack.eval(p + refr * 1.10).r;
+-              float g = uBack.eval(p + refr).g;
+-              float b = uBack.eval(p + refr * 0.90).b;
+-              float3 glass = float3(r, g, b) * (1.0 - uDim);
+-              // Body: frosted, a touch brighter than what is behind it (readable on any picture).
+-              glass = mix(glass, float3(1.0), 0.08 + uFrost * 0.55);
+-              glass = mix(glass, uTint.rgb, uTintAmt);
+-              // Light: a bright specular rim on the edge facing the light, a soft inner shadow
+-              // on the other side, a faint fresnel glow all along the edge.
+-              float facing = clamp(dot(dir, uLight), 0.0, 1.0);
+-              float away = clamp(dot(dir, -uLight), 0.0, 1.0);
+-              glass += pow(facing, 1.5) * slope * 0.85;
+-              glass += slope * 0.10;
+-              glass -= away * slope * 0.16;
+-              glass = clamp(glass, 0.0, 1.0);
+-              float a = cover * uAlpha;
+-              float3 col = glass;
+-              if (uDepthOn > 0.5) {
+-                // Depth: where the picture's subject is in front, show the wallpaper itself.
+-                float3 sharp = float3(uSharp.eval(p).rgb) * (1.0 - uDim);
+-                col = mix(col, sharp, d);
+-                a = mix(a, cover, d);
+-              }
+-              return half4(half3(col * a), half(a));
++              float c = clamp(max(uCover.eval(p).a, uHeight.eval(p).a * 2.0), 0.0, 1.0);
++              if (c < 0.003) return half4(0.0);
++              float d = clamp(uDepth.eval(p).r, 0.0, 1.0);
++              float a = c * d * uAlpha;
++              if (a < 0.002) return half4(0.0);
++              half3 col = half3(uSharp.eval(p).rgb) * half(1.0 - uDim);
++              return half4(col * half(a), half(a));
+             }
+             """
+     }
+diff --git a/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt b/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt
+index f6f8d84..669800a 100755
+--- a/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt
++++ b/packages/LoxyIconStudio/src/com/loxy/iconstudio/StudioPrefs.kt
+@@ -40,7 +40,8 @@ object StudioPrefs {
+     private const val TAG = "LoxyIconStudio"
+     private const val CAT_SHAPE = "android.theme.customization.adaptive_icon_shape"
+     const val DEFAULT_MODE = LoxyGlassShader.MODE_DUO
+-    const val DEFAULT_SHAPE = "com.loxy.overlay.shape.squircle"
++    // item 246 (16 Dec): the default is the soft shape ("hala hepsi kare ... daha da yumuşat")
++    const val DEFAULT_SHAPE = "com.loxy.overlay.shape.soft"
+ 
+     val MODES =
+         listOf(
+@@ -55,10 +56,16 @@ object StudioPrefs {
+         listOf(
+             "com.loxy.overlay.shape.squircle" to "Squircle",
+             "com.loxy.overlay.shape.circle" to "Daire",
+-            "com.loxy.overlay.shape.rounded" to "Yuvarlak kare",
+             "com.loxy.overlay.shape.teardrop" to "Damla",
+             "com.loxy.overlay.shape.hexagon" to "Altıgen",
+             "com.loxy.overlay.shape.pebble" to "Çakıl",
++            "com.loxy.overlay.shape.soft" to "Yumuşak",
++            "com.loxy.overlay.shape.blob" to "Organik",
++            "com.loxy.overlay.shape.cookie7" to "Kurabiye",
++            "com.loxy.overlay.shape.cookie9" to "Dalgalı",
++            "com.loxy.overlay.shape.clover" to "Yonca",
++            "com.loxy.overlay.shape.flower" to "Çiçek",
++            "com.loxy.overlay.shape.sunny" to "Güneş",
+         )
+ 
+     /** Colour choices of every role: the mode default, the wallpaper, the accent, fixed tones. */
+diff --git a/packages/LoxyServices/AndroidManifest.xml b/packages/LoxyServices/AndroidManifest.xml
+index d8ca0fc..5cfe9e4 100644
+--- a/packages/LoxyServices/AndroidManifest.xml
++++ b/packages/LoxyServices/AndroidManifest.xml
+@@ -74,6 +74,11 @@
+     <!-- 2D face unlock (face/): the front camera, and being a trust agent. -->
+     <uses-permission android:name="android.permission.CAMERA" />
+     <uses-permission android:name="android.permission.PROVIDE_TRUST_AGENT" />
++    <!-- Loxy Güncelleme (madde 235): sunucu, sessiz kurulum, sistem paketi -->
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.INSTALL_PACKAGES" />
++    <uses-permission android:name="android.permission.REBOOT" />
++    <uses-permission android:name="android.permission.RECOVERY" />
+ 
+     <application
+         android:name=".LoxyApp"
+@@ -164,6 +169,12 @@
+             android:readPermission="com.loxy.permission.SHORTCUTS"
+             android:writePermission="com.loxy.permission.SHORTCUTS" />
+         <!-- Glass clock depth effect: subject layer of the lock wallpaper (PNG, read only). -->
++        <!-- Item 220: what is dropped on the island, read by Cove (platform-signed com.cove.bridge only;
++             openFile() checks the caller itself). -->
++        <provider
++            android:name=".CoveDropProvider"
++            android:authorities="com.loxy.services.covedrop"
++            android:exported="true" />
+         <provider
+             android:name=".DepthProvider"
+             android:authorities="com.loxy.services.depth"
+@@ -190,6 +201,22 @@
+                 android:name="android.service.trust.trustagent"
+                 android:resource="@xml/face_trust_agent" />
+         </service>
++        <!-- Settings → Sistem → Sistem güncellemesi (tek yer: sistem, özellik, uygulama güncellemeleri) -->
++        <activity
++            android:name=".guncelleme.GuncellemeEkrani"
++            android:exported="true"
++            android:label="@string/guncelleme_baslik"
++            android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
++            <intent-filter android:priority="1">
++                <action android:name="android.settings.SYSTEM_UPDATE_SETTINGS" />
++                <category android:name="android.intent.category.DEFAULT" />
++            </intent-filter>
++        </activity>
++        <service
++            android:name=".guncelleme.GuncellemeIsi"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE" />
++
+         <activity
+             android:name=".face.FaceEnrollActivity"
+             android:exported="true"
+diff --git a/packages/LoxyServices/privapp-permissions-loxy.xml b/packages/LoxyServices/privapp-permissions-loxy.xml
+index 1f11c3c..01ae7f1 100644
+--- a/packages/LoxyServices/privapp-permissions-loxy.xml
++++ b/packages/LoxyServices/privapp-permissions-loxy.xml
+@@ -16,5 +16,9 @@
+         <permission name="android.permission.MODIFY_PHONE_STATE"/>
+         <permission name="android.permission.REAL_GET_TASKS"/>
+         <permission name="android.permission.UPDATE_DEVICE_STATS"/>
++        <!-- Loxy Güncelleme: sessiz kurulum, sistem paketi için kurtarma -->
++        <permission name="android.permission.INSTALL_PACKAGES"/>
++        <permission name="android.permission.REBOOT"/>
++        <permission name="android.permission.RECOVERY"/>
+     </privapp-permissions>
+ </permissions>
+diff --git a/packages/LoxyServices/res/values/strings.xml b/packages/LoxyServices/res/values/strings.xml
+index 4f7bcfc..081ba34 100644
+--- a/packages/LoxyServices/res/values/strings.xml
++++ b/packages/LoxyServices/res/values/strings.xml
+@@ -18,4 +18,40 @@
+     <string name="shortcuts_permission">Kestirmeleri çalıştırma</string>
+     <string name="face2d_title">Yüz tanıma (kamera)</string>
+     <string name="face2d_summary">Ön kamerayla yüzünü tanıyınca kilidi açar</string>
++    <!-- Loxy Güncelleme (madde 235) -->
++    <string name="guncelleme_baslik">Yazılım güncelleme</string>
++    <string name="guncelleme_hazir_baslik">Hazır güncellemeler</string>
++    <string name="guncelleme_denetle">Denetle</string>
++    <string name="guncelleme_hepsini">Tümünü güncelle</string>
++    <string name="guncelleme_ayarlar">Ayarlar</string>
++    <string name="guncelleme_otomatik_denetle">Kendiliğinden denetle</string>
++    <string name="guncelleme_otomatik_denetle_ozet">Günde iki kez Loxy güncelleme sunucusuna bakar</string>
++    <string name="guncelleme_otomatik_uygulama">Uygulamaları ve özellikleri kendiliğinden güncelle</string>
++    <string name="guncelleme_otomatik_uygulama_ozet">Sistem paketleri ve yeni uygulamalar her zaman sana sorulur</string>
++    <string name="guncelleme_yalniz_wifi">Yalnız Wi‑Fi\'de indir</string>
++    <string name="guncelleme_denetleniyor">Denetleniyor…</string>
++    <string name="guncelleme_hazir">%1$d güncelleme hazır</string>
++    <string name="guncelleme_guncel">Her şey güncel</string>
++    <string name="guncelleme_son_denetim">Son denetim: %1$s</string>
++    <string name="guncelleme_hic">henüz yok</string>
++    <string name="guncelleme_tur_sistem">Sistem</string>
++    <string name="guncelleme_tur_ozellik">Özellik</string>
++    <string name="guncelleme_tur_uygulama">Uygulama</string>
++    <string name="guncelleme_kur">Kur</string>
++    <string name="guncelleme_iniyor">İniyor</string>
++    <string name="guncelleme_dogrulaniyor">Doğrulanıyor</string>
++    <string name="guncelleme_kuruluyor">Kuruluyor</string>
++    <string name="guncelleme_kuruldu">Kuruldu</string>
++    <string name="guncelleme_yeniden_baslat">Yeniden başlatılıyor</string>
++    <string name="guncelleme_bildirim_kanal">Yazılım güncellemeleri</string>
++    <string name="guncelleme_bildirim_baslik">Güncellemeler hazır</string>
++    <string name="guncelleme_bildirim_metin">%1$d güncelleme kurulmayı bekliyor</string>
++    <string name="guncelleme_imza_hatali">Sunucudaki liste doğrulanamadı; hiçbir şey kurulmadı</string>
++    <string name="guncelleme_eski_liste">Sunucudaki liste daha önce görülenden eski; yok sayıldı</string>
++    <string name="guncelleme_ulasilamadi">Güncelleme sunucusuna ulaşılamadı</string>
++    <string name="guncelleme_kurulamadi">Kurulamadı: %1$s</string>
++    <string name="guncelleme_yer_yok">Yeterli boş yer yok</string>
++    <string name="guncelleme_dosya_bozuk">İnen dosya listedekiyle aynı değil; silindi</string>
++    <string name="guncelleme_bolum_yasak">Bu sistem paketi izin verilmeyen bir bölüme yazıyor; kurulmadı</string>
++    <string name="guncelleme_sistem_kapali">Sistem paketleri bu cihazda şimdilik bilgisayarla yazılıyor (açılış bölümü çift açılışla paylaşılıyor)</string>
+ </resources>
+diff --git a/packages/LoxyServices/src/com/loxy/services/BackTapController.java b/packages/LoxyServices/src/com/loxy/services/BackTapController.java
+index 2415602..c53fa26 100644
+--- a/packages/LoxyServices/src/com/loxy/services/BackTapController.java
++++ b/packages/LoxyServices/src/com/loxy/services/BackTapController.java
+@@ -47,7 +47,7 @@ final class BackTapController {
+     static final String DOUBLE = "double";
+     static final String TRIPLE = "triple";
+ 
+-    private static final int ACCEL_PERIOD_US = 10_000;
++    private static final int ACCEL_PERIOD_US = 5_000; // 200 Hz: a knock lasts 10-20 ms (item 53, 16 Dec)
+     private static final int GYRO_PERIOD_US = 20_000;
+ 
+     private final Context mContext;
+diff --git a/packages/LoxyServices/src/com/loxy/services/DepthMaskController.java b/packages/LoxyServices/src/com/loxy/services/DepthMaskController.java
+index 87faaa7..e5d6146 100644
+--- a/packages/LoxyServices/src/com/loxy/services/DepthMaskController.java
++++ b/packages/LoxyServices/src/com/loxy/services/DepthMaskController.java
+@@ -50,6 +50,9 @@ final class DepthMaskController {
+     static final String LOCK_WALL_ID = "loxy_wall_lock_id";
+     static final String LOCK_WALL_NAME = "loxy_wall_lock_name";
+     private static final String MODEL = "/product/etc/loxy/deeplab_v3.tflite";
++    /** U²-Netp in LXM1 (items 143 / 187): the main path, DeepLab only if it cannot run. */
++    private static final String NET_MODEL = "/product/etc/loxy/loxy_derinlik.lxm";
++    private static final int NET_W = 160;
+     private static final String LOXY_DEPTH_DIR = "/product/media/wallpaper/loxy/depth/";
+     private static final String FILE = "depth_lock.png";
+     /** Longest side of the stored layer for a photo. */
+@@ -100,7 +103,13 @@ final class DepthMaskController {
+                 if (mask == null) {
+                     Bitmap picture = lockPicture();
+                     if (picture != null) {
+-                        mask = segment(picture);
++                        try {
++                            // null here = no clear subject / it would hide the clock: no depth (not DeepLab)
++                            mask = network(picture);
++                        } catch (Throwable t) {
++                            Log.w(TAG, "Depth network unavailable, DeepLab instead", t);
++                            mask = segment(picture);
++                        }
+                         picture.recycle();
+                     }
+                 }
+@@ -156,6 +165,187 @@ final class DepthMaskController {
+                 WallpaperManager.FLAG_SYSTEM, true);
+     }
+ 
++    /**
++     * Items 143 / 187 (16 Dec): the subject of ANY photo with the on-device U²-Netp (LoxyDerinlikAgi, the same
++     * network and the same steps as Stüdyo's DerinlikAlgoritmasi, note 72). DeepLab knew 21 classes only (people,
++     * pets, cars...): a landscape, a flower, a building or a mountain had no subject, so the clock never went behind
++     * anything ("derinlik efekti hâlâ yok"). Input 160 px wide in the photo's own proportions, ImageNet mean/std;
++     * the output goes to the layer's size, its edges follow the photo (guided filter on the brightness), then a soft
++     * threshold. No subject (under 1.5 % of the photo) or a subject covering most of the clock's place (over 62 %):
++     * null, no depth, as iOS does. Throws when the network cannot run (the caller uses DeepLab then).
++     */
++    private Bitmap network(Bitmap picture) throws Exception {
++        com.loxy.common.LoxyDerinlikAgi net;
++        try (FileInputStream in = new FileInputStream(NET_MODEL)) {
++            net = com.loxy.common.LoxyDerinlikAgi.yukle(in);
++        }
++        int pw = picture.getWidth();
++        int ph = picture.getHeight();
++        final int sw = NET_W;
++        final int sh = Math.max(NET_W, Math.min(NET_W * 3, Math.round(NET_W * ph / (float) pw / 16f) * 16));
++        Bitmap small = Bitmap.createScaledBitmap(picture, sw, sh, true);
++        int[] px = new int[sw * sh];
++        small.getPixels(px, 0, sw, 0, 0, sw, sh);
++        if (small != picture) small.recycle();
++        int max = 1;
++        for (int v : px) max = Math.max(max, Math.max((v >> 16) & 255, Math.max((v >> 8) & 255, v & 255)));
++        final int n = sw * sh;
++        float[] x = new float[3 * n];
++        float div = 1f / max;
++        for (int i = 0; i < n; i++) {
++            x[i] = (((px[i] >> 16) & 255) * div - 0.485f) / 0.229f;
++            x[n + i] = (((px[i] >> 8) & 255) * div - 0.456f) / 0.224f;
++            x[2 * n + i] = ((px[i] & 255) * div - 0.406f) / 0.225f;
++        }
++        float[] prob = net.calistir(x, sh, sw, Math.max(2, Runtime.getRuntime().availableProcessors()));
++        // the stored layer: the picture's proportions, longest side MAX_SIDE (as the DeepLab layer)
++        float k = MAX_SIDE / (float) Math.max(pw, ph);
++        int mw = Math.max(16, Math.round(pw * k));
++        int mh = Math.max(16, Math.round(ph * k));
++        float[] alpha = scale(prob, sw, sh, mw, mh);
++        Bitmap g = Bitmap.createScaledBitmap(picture, mw, mh, true);
++        int[] gp = new int[mw * mh];
++        g.getPixels(gp, 0, mw, 0, 0, mw, mh);
++        if (g != picture) g.recycle();
++        float[] bright = new float[mw * mh];
++        for (int i = 0; i < gp.length; i++) {
++            bright[i] = (0.299f * ((gp[i] >> 16) & 255) + 0.587f * ((gp[i] >> 8) & 255) + 0.114f * (gp[i] & 255))
++                    / 255f;
++        }
++        alpha = guided(bright, alpha, mw, mh, Math.max(2, mw / 80), 1e-3f);
++        int area = 0;
++        for (int i = 0; i < alpha.length; i++) {
++            float a = Math.max(0f, Math.min(1f, (alpha[i] - 0.25f) / 0.5f));
++            alpha[i] = a * a * (3 - 2 * a);
++            if (alpha[i] > 0.5f) area++;
++        }
++        if (area < alpha.length * 0.015f) return null; // no clear subject
++        // the clock's place on the screen (the lock screen shows the picture centre-cropped to the screen)
++        android.util.DisplayMetrics dm = mContext.getResources().getDisplayMetrics();
++        float screen = Math.min(dm.widthPixels, dm.heightPixels) / (float) Math.max(dm.widthPixels, dm.heightPixels);
++        float vw = Math.min(mw, mh * screen);
++        float off = (mw - vw) / 2f;
++        int y0 = Math.round(mh * 0.12f);
++        int y1 = Math.round(mh * 0.30f);
++        int x0 = Math.round(off + vw * 0.12f);
++        int x1 = Math.round(off + vw * 0.88f);
++        int covered = 0;
++        int total = 0;
++        for (int y = y0; y < y1; y++) {
++            for (int xx = x0; xx < x1; xx++) {
++                total++;
++                if (alpha[y * mw + xx] > 0.5f) covered++;
++            }
++        }
++        if (total > 0 && covered / (float) total >= 0.62f) return null; // it would hide the clock
++        int[] out = new int[mw * mh];
++        for (int i = 0; i < out.length; i++) {
++            int a = Math.round(255 * Math.max(0f, Math.min(1f, alpha[i])));
++            out[i] = Color.argb(255, a, a, a);
++        }
++        return Bitmap.createBitmap(out, mw, mh, Bitmap.Config.ARGB_8888);
++    }
++
++    /** Bilinear scaling of one plane (half-pixel centres). */
++    private static float[] scale(float[] a, int w, int h, int ow, int oh) {
++        float[] d = new float[ow * oh];
++        float sx = w / (float) ow;
++        float sy = h / (float) oh;
++        for (int y = 0; y < oh; y++) {
++            float fy = Math.max(0f, (y + 0.5f) * sy - 0.5f);
++            int y0 = Math.min((int) fy, h - 1);
++            int y1 = Math.min(y0 + 1, h - 1);
++            float ty = fy - y0;
++            for (int x = 0; x < ow; x++) {
++                float fx = Math.max(0f, (x + 0.5f) * sx - 0.5f);
++                int x0 = Math.min((int) fx, w - 1);
++                int x1 = Math.min(x0 + 1, w - 1);
++                float tx = fx - x0;
++                float u = a[y0 * w + x0] * (1 - tx) + a[y0 * w + x1] * tx;
++                float v = a[y1 * w + x0] * (1 - tx) + a[y1 * w + x1] * tx;
++                d[y * ow + x] = u * (1 - ty) + v * ty;
++            }
++        }
++        return d;
++    }
++
++    /** He et al.'s guided filter (grey guide): the mask's edges snap to the photo's own edges (hair, leaves). */
++    private static float[] guided(float[] I, float[] p, int w, int h, int r, float eps) {
++        int n = w * h;
++        float[] ip = new float[n];
++        float[] ii = new float[n];
++        for (int i = 0; i < n; i++) {
++            ip[i] = I[i] * p[i];
++            ii[i] = I[i] * I[i];
++        }
++        float[] mI = box(I, w, h, r);
++        float[] mP = box(p, w, h, r);
++        float[] mIP = box(ip, w, h, r);
++        float[] mII = box(ii, w, h, r);
++        float[] a = new float[n];
++        float[] b = new float[n];
++        for (int i = 0; i < n; i++) {
++            float v = mII[i] - mI[i] * mI[i];
++            a[i] = (mIP[i] - mI[i] * mP[i]) / (v + eps);
++            b[i] = mP[i] - a[i] * mI[i];
++        }
++        float[] ma = box(a, w, h, r);
++        float[] mb = box(b, w, h, r);
++        float[] q = new float[n];
++        for (int i = 0; i < n; i++) q[i] = ma[i] * I[i] + mb[i];
++        return q;
++    }
++
++    /** A (2r+1)² box mean with separable running sums; the edges average over what is inside. */
++    private static float[] box(float[] a, int w, int h, int r) {
++        float[] t = new float[w * h];
++        for (int y = 0; y < h; y++) {
++            int o = y * w;
++            float s = 0;
++            int c = 0;
++            for (int x = 0; x <= Math.min(r, w - 1); x++) {
++                s += a[o + x];
++                c++;
++            }
++            for (int x = 0; x < w; x++) {
++                t[o + x] = s / c;
++                int in = x + r + 1;
++                int out = x - r;
++                if (in < w) {
++                    s += a[o + in];
++                    c++;
++                }
++                if (out >= 0) {
++                    s -= a[o + out];
++                    c--;
++                }
++            }
++        }
++        float[] d = new float[w * h];
++        for (int x = 0; x < w; x++) {
++            float s = 0;
++            int c = 0;
++            for (int y = 0; y <= Math.min(r, h - 1); y++) {
++                s += t[y * w + x];
++                c++;
++            }
++            for (int y = 0; y < h; y++) {
++                d[y * w + x] = s / c;
++                int in = y + r + 1;
++                int out = y - r;
++                if (in < h) {
++                    s += t[in * w + x];
++                    c++;
++                }
++                if (out >= 0) {
++                    s -= t[out * w + x];
++                    c--;
++                }
++            }
++        }
++        return d;
++    }
++
+     /** DeepLab-v3: every pixel whose best class is not "background" (class 0). */
+     private Bitmap segment(Bitmap picture) throws Exception {
+         MappedByteBuffer model;
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandController.java b/packages/LoxyServices/src/com/loxy/services/IslandController.java
+index 480ad4a..615cb23 100644
+--- a/packages/LoxyServices/src/com/loxy/services/IslandController.java
++++ b/packages/LoxyServices/src/com/loxy/services/IslandController.java
+@@ -14,6 +14,8 @@ import android.bluetooth.BluetoothHeadset;
+ import android.bluetooth.BluetoothLeAudio;
+ import android.bluetooth.BluetoothProfile;
+ import android.content.BroadcastReceiver;
++import android.content.ClipData;
++import android.content.ClipDescription;
+ import android.content.ComponentName;
+ import android.content.ContentResolver;
+ import android.content.Context;
+@@ -53,6 +55,8 @@ import android.text.TextUtils;
+ import android.util.Log;
+ import android.view.ContextThemeWrapper;
+ import android.view.DisplayCutout;
++import android.view.DragAndDropPermissions;
++import android.view.DragEvent;
+ import android.view.Gravity;
+ import android.view.HapticFeedbackConstants;
+ import android.view.KeyEvent;
+@@ -144,6 +148,8 @@ final class IslandController implements LiveActivityListener.Callback,
+     static final int KIND_BT = 11;
+     static final int KIND_RINGER = 12;
+     static final int KIND_BATTERY_LOW = 13;
++    /** Cove connected to the PC (item 185): a short alert. */
++    static final int KIND_COVE = 14;
+ 
+     static final int STAGE_IDLE = 0;
+     static final int STAGE_HALF = 1;
+@@ -284,6 +290,122 @@ final class IslandController implements LiveActivityListener.Callback,
+         update();
+     };
+ 
++    // ------------------------------------------------------------------ Cove drop (item 220)
++    /** The capsule grows this much while something is held over it to drop on the PC. */
++    private static final float DROP_SCALE = 1.1f;
++    /** Longest the PC alert stays while a drag goes on (it ends with the drag). */
++    private static final long DROP_ALERT_MS = 60_000L;
++    /** The PC alert was shown for the drag in progress. */
++    private boolean mDropAlert;
++
++    /**
++     * Item 220 (16 Dec): the island is a system-wide drop target for Cove. Anything an app drags globally
++     * (a photo, a file, selected text) and drops on the capsule goes to the PC through Cove's own share
++     * screen; the transfer then shows in the island (loxy.cove.aktarim_*). A target only while Cove is
++     * really connected: otherwise the drag does not see the island at all.
++     */
++    private boolean onCoveDrag(IslandView v, DragEvent e) {
++        switch (e.getAction()) {
++            case DragEvent.ACTION_DRAG_STARTED: {
++                if (!LiveActivityListener.coveConnected()) return false;
++                // Settings > Bağlı cihazlar > Cove > "Adaya bırakınca gönder" (item 222)
++                if (LoxyKeys.getInt(mResolver, "loxy_cove_ada", 1) == 0) return false;
++                ClipDescription cd = e.getClipDescription();
++                if (cd == null || cd.getMimeTypeCount() == 0) return false;
++                Content a = new Content();
++                a.kind = KIND_COVE;
++                a.btName = LiveActivityListener.covePc();
++                a.btBattery = -1;
++                mDropAlert = true;
++                showAlert(a, DROP_ALERT_MS);
++                return true;
++            }
++            case DragEvent.ACTION_DRAG_ENTERED:
++                v.dropHover(true);
++                v.performHapticFeedback(HapticFeedbackConstants.SEGMENT_TICK);
++                return true;
++            case DragEvent.ACTION_DRAG_EXITED:
++                v.dropHover(false);
++                return true;
++            case DragEvent.ACTION_DROP: {
++                v.dropHover(false);
++                boolean ok = sendToCove(e);
++                v.performHapticFeedback(ok ? HapticFeedbackConstants.CONFIRM
++                        : HapticFeedbackConstants.REJECT);
++                return ok;
++            }
++            case DragEvent.ACTION_DRAG_ENDED:
++                v.dropHover(false);
++                if (mDropAlert) {
++                    mDropAlert = false;
++                    if (mAlert != null && mAlert.kind == KIND_COVE) {
++                        mHandler.removeCallbacks(mClearAlert);
++                        mClearAlert.run();
++                    }
++                }
++                return true;
++            default:
++                return true;
++        }
++    }
++
++    /** Hands the dropped items to Cove's share screen; false when there was nothing it can send. */
++    private boolean sendToCove(DragEvent e) {
++        ClipData clip = e.getClipData();
++        if (clip == null || clip.getItemCount() == 0) return false;
++        // the source app's read grant, taken for this process (kept by CoveDropProvider while Cove reads)
++        DragAndDropPermissions perms = DragAndDropPermissions.obtain(e);
++        if (perms != null && !perms.takeTransient()) perms = null;
++        ArrayList<Uri> uris = new ArrayList<>();
++        StringBuilder text = new StringBuilder();
++        String type = null;
++        for (int i = 0; i < clip.getItemCount(); i++) {
++            ClipData.Item it = clip.getItemAt(i);
++            Uri u = it.getUri();
++            if (u != null && ContentResolver.SCHEME_CONTENT.equals(u.getScheme())) {
++                Uri via = CoveDropProvider.register(mContext, u);
++                if (via != null) {
++                    uris.add(via);
++                    if (type == null) type = mContext.getContentResolver().getType(u);
++                }
++                continue;
++            }
++            CharSequence t = it.getText();
++            if (TextUtils.isEmpty(t) && u != null) t = u.toString();
++            if (!TextUtils.isEmpty(t)) {
++                if (text.length() > 0) text.append('\n');
++                text.append(t);
++            }
++        }
++        if (uris.isEmpty()) {
++            if (perms != null) perms.release();
++            if (text.length() == 0) return false;
++        } else {
++            CoveDropProvider.hold(perms);
++        }
++        Intent send;
++        if (uris.isEmpty()) {
++            send = new Intent(Intent.ACTION_SEND).setType("text/plain")
++                    .putExtra(Intent.EXTRA_TEXT, text.toString());
++        } else if (uris.size() == 1) {
++            send = new Intent(Intent.ACTION_SEND).setType(type != null ? type : "*/*")
++                    .putExtra(Intent.EXTRA_STREAM, uris.get(0));
++        } else {
++            send = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
++                    .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
++        }
++        send.setComponent(new ComponentName(CoveDropProvider.COVE,
++                "com.cove.bridge.ui.ShareToPcActivity"));
++        send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
++        try {
++            mContext.startActivityAsUser(send, UserHandle.CURRENT);
++            return true;
++        } catch (RuntimeException ex) {
++            Log.w(TAG, "Cove did not take the drop", ex);
++            return false;
++        }
++    }
++
+     /** A new notification shown by the open island ("Adadan" style), see [showNotification]. */
+     private Content mTransient;
+     private final Runnable mEndTransient = () -> {
+@@ -512,7 +634,7 @@ final class IslandController implements LiveActivityListener.Callback,
+     /** loxy_island_show_<type> keys (1 = shown, the default). */
+     static final String ISLAND_SHOW_PREFIX = "loxy_island_show_";
+     static final String[] ISLAND_SHOW_TYPES = {"call", "media", "timer", "nav", "rec", "alarm",
+-            "apps", "battery", "bluetooth", "ringer", "level"};
++            "apps", "battery", "bluetooth", "ringer", "level", "cove"};
+ 
+     /** Whether the user lets the island show content of {@code kind}. */
+     private boolean shows(int kind) {
+@@ -528,6 +650,7 @@ final class IslandController implements LiveActivityListener.Callback,
+             case KIND_CHARGE:
+             case KIND_BATTERY_LOW: type = "battery"; break;
+             case KIND_BT: type = "bluetooth"; break;
++            case KIND_COVE: type = "cove"; break;
+             case KIND_RINGER: type = "ringer"; break;
+             case KIND_LEVEL: type = "level"; break;
+             default: return true;
+@@ -579,6 +702,15 @@ final class IslandController implements LiveActivityListener.Callback,
+         update();
+     }
+ 
++    @Override
++    public void onCoveConnected(CharSequence pcName, int pcBattery) {
++        Content a = new Content();
++        a.kind = KIND_COVE;
++        a.btName = pcName;
++        a.btBattery = pcBattery;
++        showAlert(a, BT_SHOW_MS);
++    }
++
+     @Override
+     public void onIslandNotification(LiveActivity n) {
+         IslandView v = mView;
+@@ -1239,7 +1371,7 @@ final class IslandController implements LiveActivityListener.Callback,
+     }
+ 
+     private static boolean isAlert(int kind) {
+-        return kind == KIND_LEVEL || kind == KIND_CHARGE || kind == KIND_BT
++        return kind == KIND_LEVEL || kind == KIND_CHARGE || kind == KIND_BT || kind == KIND_COVE
+                 || kind == KIND_RINGER || kind == KIND_BATTERY_LOW;
+     }
+ 
+@@ -1313,6 +1445,12 @@ final class IslandController implements LiveActivityListener.Callback,
+                 invalidate();
+             });
+             mTouchSlop = ViewConfiguration.get(c).getScaledTouchSlop();
++            setOnDragListener((view, e) -> onCoveDrag(this, e));
++        }
++
++        /** Item 220: grows the capsule (press spring) while a drag is held over it. */
++        void dropHover(boolean on) {
++            mPress.animateTo(on ? DROP_SCALE : 1f);
+         }
+ 
+         int getStage() {
+@@ -1687,21 +1825,16 @@ final class IslandController implements LiveActivityListener.Callback,
+         }
+ 
+         /**
+-         * Only the full stage (modal, with the scrim) takes focus so Back reaches the capsule.
+-         * Idle and half open never do: a game in front keeps its focus and touches (item 130).
++         * The island NEVER takes focus, at no stage (item 261, 16 Dec: opened full it took focus for Back, so a game
++         * in front lost its focus and froze; the island is part of the system, not an app over the app). It is closed
++         * by a tap outside it, a swipe up or a tap on what it shows.
+          */
+         private void updateWindowFocus() {
+             WindowManager.LayoutParams lp = mLp;
+             if (lp == null || !isAttachedToWindow() || mView != this) return;
+             int flags = lp.flags;
+-            if (mStage == STAGE_FULL) {
+-                // Focusable for Back, but never an input method target.
+-                flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+-                flags |= WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+-            } else {
+-                flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+-                flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+-            }
++            flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
++            flags &= ~WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+             if (flags != lp.flags) {
+                 lp.flags = flags;
+                 try {
+@@ -2018,8 +2151,8 @@ final class IslandController implements LiveActivityListener.Callback,
+         @Override
+         protected void onDraw(Canvas c) {
+             relayoutRect();
+-            float scrim = clamp01(mScrim.value());
+-            if (scrim > 0.004f) c.drawColor(scaleAlpha(Color.BLACK, Math.round(scrim * 110)));
++            // item 261: no darkening of the app behind (the open island is not a separate screen); the full stage only
++            // catches the tap that closes it
+             float w = mRect.width();
+             float h = mRect.height();
+             mPath.reset();
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandPanel.java b/packages/LoxyServices/src/com/loxy/services/IslandPanel.java
+index fdd040c..ebb5d13 100644
+--- a/packages/LoxyServices/src/com/loxy/services/IslandPanel.java
++++ b/packages/LoxyServices/src/com/loxy/services/IslandPanel.java
+@@ -202,7 +202,10 @@ final class IslandPanel {
+         this.stage = stage;
+         mHost = host;
+         mDensity = ctx.getResources().getDisplayMetrics().density;
+-        mAccent = LoxyDesign.accent(ctx);
++        // Item 27 (11 Nov, done 16 Dec): no accent colour in the island. Its "on" / active colour is white (as in
++        // the Dynamic Island and Control Center): checked buttons, slider tracks, the level bar, device icons.
++        // Apps keep their own colour where they bring one (appColor).
++        mAccent = ctx.getColor(R.color.island_on_surface);
+         mOnAccent = onColor(mAccent);
+         mControl = ctx.getColor(R.color.island_control);
+         mOnSurface = ctx.getColor(R.color.island_on_surface);
+@@ -654,6 +657,16 @@ final class IslandPanel {
+                 showText(mText, t, mOnSurface);
+                 break;
+             }
++            case IslandController.KIND_COVE: {
++                setIcon(mIcon, R.drawable.ic_island_computer, mAccent);
++                CharSequence t = c.btName;
++                if (c.btBattery >= 0) {
++                    t = TextUtils.isEmpty(t) ? percent(c.btBattery) : t + "  " + percent(c.btBattery);
++                }
++                if (TextUtils.isEmpty(t)) t = "PC";
++                showText(mText, t, mOnSurface);
++                break;
++            }
+             case IslandController.KIND_RINGER: {
+                 int icon;
+                 int label;
+diff --git a/packages/LoxyServices/src/com/loxy/services/LiveActivity.java b/packages/LoxyServices/src/com/loxy/services/LiveActivity.java
+index a3788f6..a294787 100644
+--- a/packages/LoxyServices/src/com/loxy/services/LiveActivity.java
++++ b/packages/LoxyServices/src/com/loxy/services/LiveActivity.java
+@@ -293,6 +293,10 @@ final class LiveActivity {
+         if (ctx.getPackageName().equals(pkg)) return null;
+         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
+         Bundle ex = n.extras != null ? n.extras : Bundle.EMPTY;
++        // Cove (item 185): the PC bridge puts its live state into its connection notification.
++        if (COVE.equals(ex.getString(COVE_TUR))) {
++            return cove(ctx, sbn, ex, previous, highlighted, compactOnly);
++        }
+         // Media sessions have their own capsule content (artwork + controls).
+         if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null;
+         boolean ongoing = (n.flags & Notification.FLAG_ONGOING_EVENT) != 0;
+@@ -354,6 +358,65 @@ final class LiveActivity {
+         return generic(ctx, sbn, previous, importance, highlighted, compactOnly, metric);
+     }
+ 
++    // ------------------------------------------------------------------ Cove (item 185)
++
++    /** Extras of Cove's connection notification (com.cove.bridge, service/LoxyAda.kt). */
++    static final String COVE = "cove";
++    static final String COVE_TUR = "loxy.ada.tur";
++    static final String COVE_BAGLANTI = "loxy.cove.baglanti";
++    static final String COVE_YOL = "loxy.cove.yol";
++    static final String COVE_PC = "loxy.cove.pc";
++    static final String COVE_PC_PILLI = "loxy.cove.pc_pilli";
++    static final String COVE_PC_PIL = "loxy.cove.pc_pil";
++    static final String COVE_MEDYA_BASLIK = "loxy.cove.medya_baslik";
++    static final String COVE_MEDYA_SANATCI = "loxy.cove.medya_sanatci";
++    static final String COVE_MEDYA_CALIYOR = "loxy.cove.medya_caliyor";
++    static final String COVE_AKTARIM_DOSYA = "loxy.cove.aktarim_dosya";
++    static final String COVE_AKTARIM_YON = "loxy.cove.aktarim_yon";
++    static final String COVE_AKTARIM_ILERLEME = "loxy.cove.aktarim_ilerleme";
++
++    /**
++     * Cove's connection notification as an activity: a file on its way (to or from the PC, with its progress ring)
++     * comes first, then the music playing on the PC. A plain "connected" is not an activity (the capsule would never
++     * leave); the moment of connecting is a short alert instead ({@link LiveActivityListener}).
++     */
++    private static LiveActivity cove(Context ctx, StatusBarNotification sbn, Bundle ex, LiveActivity previous,
++            boolean highlighted, boolean compactOnly) {
++        String pc = ex.getString(COVE_PC, "PC");
++        String dosya = ex.getString(COVE_AKTARIM_DOSYA);
++        if (!TextUtils.isEmpty(dosya)) {
++            Builder b = new Builder(ctx, sbn, IslandController.KIND_GENERIC, highlighted, compactOnly);
++            String yon = ex.getString(COVE_AKTARIM_YON, "");
++            boolean gelen = yon.toLowerCase(java.util.Locale.ROOT).contains("in")
++                    || yon.toLowerCase(java.util.Locale.ROOT).contains("rec")
++                    || yon.toLowerCase(java.util.Locale.ROOT).contains("gel");
++            b.title = dosya;
++            b.body = gelen ? pc + "'den alınıyor" : pc + "'ye gönderiliyor";
++            float f = ex.getFloat(COVE_AKTARIM_ILERLEME, -1f);
++            b.hasProgress = true;
++            b.progressMax = 100;
++            b.indeterminate = f < 0f;
++            b.progress = Math.max(0, Math.min(100, Math.round(f * 100f)));
++            b.shortText = null;
++            b.text = b.title;
++            appIconInto(ctx, sbn, previous, b);
++            return b.build();
++        }
++        String baslik = ex.getString(COVE_MEDYA_BASLIK);
++        if (!TextUtils.isEmpty(baslik) && ex.getBoolean(COVE_MEDYA_CALIYOR, false)) {
++            Builder b = new Builder(ctx, sbn, IslandController.KIND_GENERIC, highlighted, compactOnly);
++            String sanatci = ex.getString(COVE_MEDYA_SANATCI, "");
++            b.title = baslik;
++            b.body = TextUtils.isEmpty(sanatci) ? pc + "'de çalıyor" : sanatci + " · " + pc;
++            b.hasProgress = false;
++            b.shortText = null;
++            b.text = b.title;
++            appIconInto(ctx, sbn, previous, b);
++            return b.build();
++        }
++        return null;
++    }
++
+     /**
+      * Any other app: the generic template. A MetricStyle notification without its own title or
+      * text shows its critical metric (label as the title, value as the text).
+diff --git a/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java b/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java
+index 2a311df..947d4f8 100644
+--- a/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java
++++ b/packages/LoxyServices/src/com/loxy/services/LiveActivityListener.java
+@@ -9,6 +9,7 @@ import android.app.NotificationManager;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.os.Bundle;
+ import android.os.UserHandle;
+ import android.service.notification.NotificationListenerService;
+ import android.service.notification.StatusBarNotification;
+@@ -55,6 +56,9 @@ public final class LiveActivityListener extends NotificationListenerService {
+          * it itself; SystemUI suppresses its heads-up (PeekLoxyIslandSuppressor).
+          */
+         void onIslandNotification(LiveActivity notification);
++
++        /** Cove (item 185) just connected to the PC: a short alert with the PC's name and battery (-1: none). */
++        void onCoveConnected(CharSequence pcName, int pcBattery);
+     }
+ 
+     /** loxy_notif_anim value: new notifications appear from the dynamic island. */
+@@ -113,10 +117,34 @@ public final class LiveActivityListener extends NotificationListenerService {
+             NotificationManager nm = context.getSystemService(NotificationManager.class);
+             if (nm == null) return;
+             ComponentName cn = new ComponentName(context, LiveActivityListener.class);
++            if (!nm.isNotificationListenerAccessGranted(cn)) {
++                nm.setNotificationListenerAccessGranted(cn, true, false /* userSet */);
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to enable the live activity listener", e);
++        }
++        ensureCoveGranted(context);
++    }
++
++    /**
++     * Cove (item 185, embedded in the system image as a privileged app) mirrors the phone's notifications to the PC
++     * through its own listener: granted here like ours, userSet=false, so a user who turned it off keeps that.
++     */
++    private static void ensureCoveGranted(Context context) {
++        try {
++            context.getPackageManager().getPackageInfo("com.cove.bridge", 0);
++        } catch (android.content.pm.PackageManager.NameNotFoundException e) {
++            return;
++        }
++        try {
++            NotificationManager nm = context.getSystemService(NotificationManager.class);
++            if (nm == null) return;
++            ComponentName cn = new ComponentName("com.cove.bridge",
++                    "com.cove.bridge.service.CoveNotificationListener");
+             if (nm.isNotificationListenerAccessGranted(cn)) return;
+             nm.setNotificationListenerAccessGranted(cn, true, false /* userSet */);
+         } catch (RuntimeException e) {
+-            Log.w(TAG, "Unable to enable the live activity listener", e);
++            Log.w(TAG, "Unable to enable Cove's listener", e);
+         }
+     }
+ 
+@@ -149,11 +177,46 @@ public final class LiveActivityListener extends NotificationListenerService {
+     @Override
+     public void onNotificationPosted(StatusBarNotification sbn, RankingMap rankingMap) {
+         if (sbn == null) return;
++        coveLink(sbn);
+         if (!mHidden.contains(sbn.getKey())) ActivityLog.get(this).posted(sbn);
+         if (apply(sbn, rankingMap, true)) changed();
+         if (!mHidden.contains(sbn.getKey())) islandNotification(sbn, rankingMap);
+     }
+ 
++    /** Cove's last link state (null until its first post since this listener started). */
++    private String mCoveLink;
++    /** Item 220: Cove's link and PC name for the island's drop target (null: no Cove notification). */
++    private static volatile String sCoveLink;
++    private static volatile String sCovePc;
++
++    /** True while Cove is connected to the PC (its own notification says so). */
++    static boolean coveConnected() {
++        return "Connected".equals(sCoveLink);
++    }
++
++    /** The connected PC's name. */
++    static String covePc() {
++        String pc = sCovePc;
++        return pc != null ? pc : "PC";
++    }
++
++    private void coveLink(StatusBarNotification sbn) {
++        Notification n = sbn.getNotification();
++        Bundle ex = n != null ? n.extras : null;
++        if (ex == null || !LiveActivity.COVE.equals(ex.getString(LiveActivity.COVE_TUR))) return;
++        String link = ex.getString(LiveActivity.COVE_BAGLANTI, "");
++        String old = mCoveLink;
++        mCoveLink = link;
++        sCoveLink = link;
++        sCovePc = ex.getString(LiveActivity.COVE_PC, "PC");
++        // only a real change: a re-post while connected, or the first post after a restart, is no news
++        if (!"Connected".equals(link) || old == null || "Connected".equals(old)) return;
++        Callback cb = sCallback;
++        if (cb == null) return;
++        int pil = ex.getBoolean(LiveActivity.COVE_PC_PILLI, false) ? ex.getInt(LiveActivity.COVE_PC_PIL, -1) : -1;
++        cb.onCoveConnected(ex.getString(LiveActivity.COVE_PC, "PC"), pil);
++    }
++
+     /** The "Adadan" style: what would have been a heads-up goes to the island. */
+     private void islandNotification(StatusBarNotification sbn, RankingMap rankingMap) {
+         Callback cb = sCallback;
+@@ -179,6 +242,15 @@ public final class LiveActivityListener extends NotificationListenerService {
+             int reason) {
+         if (sbn == null) return;
+         String key = sbn.getKey();
++        if (CoveDropProvider.COVE.equals(sbn.getPackageName())) {
++            Notification n = sbn.getNotification();
++            Bundle ex = n != null ? n.extras : null;
++            if (ex != null && LiveActivity.COVE.equals(ex.getString(LiveActivity.COVE_TUR))) {
++                // Cove's link notification is gone (Cove stopped): no drop target any more
++                sCoveLink = null;
++                mCoveLink = null;
++            }
++        }
+         if (!mHidden.remove(key)) ActivityLog.get(this).removed(sbn, reason);
+         mFlashed.remove(key);
+         if (sActive.remove(key) != null) changed();
+@@ -202,6 +274,7 @@ public final class LiveActivityListener extends NotificationListenerService {
+                 if (sbn == null) continue;
+                 LiveActivity prev = old.get(sbn.getKey());
+                 if (prev != null) sActive.put(sbn.getKey(), prev); // icon reuse in apply()
++                coveLink(sbn); // item 220: Cove's link state after a restart (first post: no alert)
+                 // Notifications already in the shade do not flash the edges again.
+                 apply(sbn, ranking, false);
+             }
+diff --git a/packages/LoxyServices/src/com/loxy/services/LoxyActions.java b/packages/LoxyServices/src/com/loxy/services/LoxyActions.java
+index 1506aba..38ea145 100644
+--- a/packages/LoxyServices/src/com/loxy/services/LoxyActions.java
++++ b/packages/LoxyServices/src/com/loxy/services/LoxyActions.java
+@@ -46,6 +46,9 @@ final class LoxyActions {
+     static final String SCREENSHOT = "screenshot";
+     static final String FLASHLIGHT = "flashlight";
+     static final String LOCK = "lock";
++    /** Item 53: the camera (the secure camera over the lock screen) and the iPhone-like ring / vibrate switch. */
++    static final String CAMERA = "camera";
++    static final String SILENT = "silent";
+     /** "shortcut:&lt;id&gt;" runs a Kestirmeler shortcut. */
+     static final String SHORTCUT_PREFIX = "shortcut:";
+ 
+@@ -90,6 +93,8 @@ final class LoxyActions {
+             case SCREENSHOT:
+             case FLASHLIGHT:
+             case LOCK:
++            case CAMERA:
++            case SILENT:
+                 return true;
+             default:
+                 return shortcutId(a) != null;
+@@ -149,6 +154,12 @@ final class LoxyActions {
+                 case LOCK:
+                     lockScreen();
+                     break;
++                case CAMERA:
++                    openCamera();
++                    break;
++                case SILENT:
++                    toggleSilent();
++                    break;
+                 default:
+                     break;
+             }
+@@ -159,6 +170,33 @@ final class LoxyActions {
+ 
+     // ------------------------------------------------------------------ primitives
+ 
++    /** The camera app; over the lock screen its secure mode (no access to the gallery without unlocking). */
++    void openCamera() {
++        android.app.KeyguardManager km = mContext.getSystemService(android.app.KeyguardManager.class);
++        boolean locked = km != null && km.isKeyguardLocked();
++        android.content.Intent i = new android.content.Intent(locked
++                ? android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE
++                : android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA);
++        i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
++        try {
++            mContext.startActivityAsUser(i, android.os.UserHandle.CURRENT);
++        } catch (android.content.ActivityNotFoundException e) {
++            Log.w(TAG, "No camera app", e);
++        }
++    }
++
++    /**
++     * Ring <-> vibrate, like the iPhone's ring / silent switch. Never total silence or Do Not Disturb (a phone left
++     * in DND missed calls for days, 17 Nov).
++     */
++    void toggleSilent() {
++        android.media.AudioManager am = mContext.getSystemService(android.media.AudioManager.class);
++        if (am == null) return;
++        am.setRingerMode(am.getRingerMode() == android.media.AudioManager.RINGER_MODE_NORMAL
++                ? android.media.AudioManager.RINGER_MODE_VIBRATE
++                : android.media.AudioManager.RINGER_MODE_NORMAL);
++    }
++
+     /** A virtual key press, as a navigation bar button would send it. */
+     void injectKey(int code) {
+         InputManager im = mContext.getSystemService(InputManager.class);
+diff --git a/packages/LoxyServices/src/com/loxy/services/LoxyApp.java b/packages/LoxyServices/src/com/loxy/services/LoxyApp.java
+index 3b36d0d..dc271ad 100644
+--- a/packages/LoxyServices/src/com/loxy/services/LoxyApp.java
++++ b/packages/LoxyServices/src/com/loxy/services/LoxyApp.java
+@@ -74,6 +74,12 @@ public class LoxyApp extends Application {
+                 Log.e(TAG, "Wake gestures failed to start", e);
+             }
+         });
++        try {
++            // Loxy Güncelleme: twice-a-day look at the update server (madde 235).
++            com.loxy.services.guncelleme.GuncellemeIsi.planla(this);
++        } catch (Throwable e) {
++            Log.e(TAG, "Update job failed to schedule", e);
++        }
+         try {
+             // Kestirmeler automations (data in com.loxy.shortcuts, engine here).
+             new AutomationEngine(this).start();
+@@ -109,6 +115,10 @@ public class LoxyApp extends Application {
+                 new SmartAodController(this, mWorker).start();
+                 // Icon shape and font overlays (SystemUI skips them when the colours match).
+                 new ThemeOverlayEnforcer(this, mWorker).start();
++                // Home screen version: Loxy or the 16 Dec Launcher3 backup (item 272).
++                new HomeVersionController(this, mWorker).start();
++                // The system switch style (Loxy UI) into properties every process reads (item 273).
++                new SwitchStyleMirror(this, mWorker).start();
+             } catch (Throwable e) {
+                 // Never crash-loop a persistent process.
+                 Log.e(TAG, "Loxy services failed to start", e);
+diff --git a/packages/LoxyServices/src/com/loxy/services/ScaleController.java b/packages/LoxyServices/src/com/loxy/services/ScaleController.java
+index ad310f8..1215f98 100644
+--- a/packages/LoxyServices/src/com/loxy/services/ScaleController.java
++++ b/packages/LoxyServices/src/com/loxy/services/ScaleController.java
+@@ -10,6 +10,7 @@ import android.graphics.Point;
+ import android.os.Handler;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
++import android.provider.Settings;
+ import android.util.Log;
+ import android.view.Display;
+ import android.view.IWindowManager;
+@@ -23,6 +24,11 @@ import com.loxy.common.LoxyKeys;
+  * stock AOSP). Resolution presets render at 1440/1080/720 px width (never
+  * upscaling) and the density follows, so the chosen scale stays the same.
+  * Uses the same forced size/density mechanism as AOSP's own settings.
++ *
++ * One setting, one place (15 Dec, item 243-20): the size itself is Android's own "Display size" slider
++ * (Settings > Display > Display size and text). This class keeps the percentage that slider picked
++ * ({@link LoxyKeys#UI_SCALE}, no longer shown anywhere) so a resolution change keeps the same size, and applies
++ * Loxy's first-boot 90 %.
+  */
+ final class ScaleController {
+     private static final int MIN = 75;
+@@ -30,6 +36,8 @@ final class ScaleController {
+ 
+     private final Context mContext;
+     private final Handler mHandler;
++    /** The density this class forced last (-1 none): its own write must not be read back as the user's. */
++    private int mWritten = -1;
+ 
+     ScaleController(Context context, Handler handler) {
+         mContext = context;
+@@ -47,9 +55,62 @@ final class ScaleController {
+                 LoxyKeys.uri(LoxyKeys.UI_SCALE), false, o, UserHandle.USER_ALL);
+         mContext.getContentResolver().registerContentObserver(
+                 LoxyKeys.uri(LoxyKeys.RESOLUTION), false, o, UserHandle.USER_ALL);
++        // Android's Display size slider: remember the percentage it chose
++        mContext.getContentResolver().registerContentObserver(
++                Settings.Secure.getUriFor(Settings.Secure.DISPLAY_DENSITY_FORCED), false,
++                new ContentObserver(mHandler) {
++                    @Override
++                    public void onChange(boolean selfChange) {
++                        follow();
++                    }
++                }, UserHandle.USER_ALL);
+         apply();
+     }
+ 
++    /** Stores the percentage of the density the user set in Android's Display size slider. */
++    void follow() {
++        IWindowManager wm = WindowManagerGlobal.getWindowManagerService();
++        if (wm == null) return;
++        try {
++            final int display = Display.DEFAULT_DISPLAY;
++            int base = wm.getBaseDisplayDensity(display);
++            if (base <= 0 || base == mWritten) return;
++            float full = fullDensity(wm, display);
++            if (full <= 0f) return;
++            int pct = Math.max(MIN, Math.min(MAX, Math.round(base * 100f / full)));
++            if (pct != LoxyKeys.getInt(mContext.getContentResolver(), LoxyKeys.UI_SCALE,
++                    LoxyKeys.UI_SCALE_DEFAULT)) {
++                // the observer of UI_SCALE re-applies: same density, so nothing moves
++                mWritten = base;
++                Settings.Secure.putString(mContext.getContentResolver(), LoxyKeys.UI_SCALE,
++                        String.valueOf(pct));
++            }
++            Log.i(LoxyApp.TAG, "Display size " + base + " dpi = " + pct + "%");
++        } catch (RemoteException e) {
++            Log.w(LoxyApp.TAG, "Unable to read the display size", e);
++        }
++    }
++
++    /** The density of 100 % at the chosen resolution (the same formula as {@link #apply}). */
++    private float fullDensity(IWindowManager wm, int display) throws RemoteException {
++        Point initial = new Point();
++        wm.getInitialDisplaySize(display, initial);
++        int initialDensity = wm.getInitialDisplayDensity(display);
++        if (initialDensity <= 0 || initial.x <= 0) return -1f;
++        int nativeShort = Math.min(initial.x, initial.y);
++        String res = LoxyKeys.getString(mContext.getContentResolver(), LoxyKeys.RESOLUTION, "native");
++        int targetShort = nativeShort;
++        switch (res) {
++            case "qhd": targetShort = Math.min(nativeShort, 1440); break;
++            case "fhd": targetShort = Math.min(nativeShort, 1080); break;
++            case "hd": targetShort = Math.min(nativeShort, 720); break;
++            default: break;
++        }
++        int effective = initialDensity;
++        if (nativeShort >= 1000 && nativeShort <= 1440 && initialDensity < 380) effective = 420;
++        return effective * (targetShort / (float) nativeShort);
++    }
++
+     void apply() {
+         int pct = LoxyKeys.getInt(mContext.getContentResolver(), LoxyKeys.UI_SCALE,
+                 LoxyKeys.UI_SCALE_DEFAULT);
+@@ -100,6 +161,7 @@ final class ScaleController {
+                     wm.clearForcedDisplayDensityForUser(display, UserHandle.USER_CURRENT);
+                 }
+             } else if (base != target) {
++                mWritten = target;
+                 wm.setForcedDisplayDensityForUser(display, target, UserHandle.USER_CURRENT);
+             }
+             Log.i(LoxyApp.TAG, "UI scale " + pct + "%, resolution " + res + " -> " + target
+diff --git a/packages/LoxyServices/src/com/loxy/services/face/FaceEnrollActivity.java b/packages/LoxyServices/src/com/loxy/services/face/FaceEnrollActivity.java
+index 2058a8a..3c165a6 100644
+--- a/packages/LoxyServices/src/com/loxy/services/face/FaceEnrollActivity.java
++++ b/packages/LoxyServices/src/com/loxy/services/face/FaceEnrollActivity.java
+@@ -68,7 +68,7 @@ public class FaceEnrollActivity extends Activity implements TextureView.SurfaceT
+     private TextureView mPreview;
+     private RingView mRing;
+     private TextView mHint;
+-    private MaterialButton mButton;
++    private com.android.internal.loxy.LoxyButton mButton;
+     private Size mStream;
+ 
+     @Override
+@@ -120,8 +120,9 @@ public class FaceEnrollActivity extends Activity implements TextureView.SurfaceT
+         mHint.setPadding(0, Math.round(28 * d), 0, Math.round(28 * d));
+         col.addView(mHint);
+ 
+-        mButton = new MaterialButton(m3, null,
+-                com.google.android.material.R.attr.materialButtonOutlinedStyle);
++        // item 263: THE system button (glass capsule over the camera)
++        mButton = new com.android.internal.loxy.LoxyButton(m3);
++        mButton.setTextColor(Color.WHITE);
+         mButton.setText("Vazgeç");
+         mButton.setOnClickListener(v -> finish());
+         col.addView(mButton, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+diff --git a/packages/LoxySetup/src/com/loxy/setup/SetupActivity.java b/packages/LoxySetup/src/com/loxy/setup/SetupActivity.java
+index 00c6c61..5a191f2 100644
+--- a/packages/LoxySetup/src/com/loxy/setup/SetupActivity.java
++++ b/packages/LoxySetup/src/com/loxy/setup/SetupActivity.java
+@@ -579,24 +579,16 @@ public class SetupActivity extends Activity {
+ 
+     /** Material 3 buttons: filled (accent) for the main action, a text button otherwise. */
+     private TextView button(boolean primary) {
+-        MaterialButton b = new MaterialButton(this);
++        // item 263 (16 Dec): THE system button. The main one carries the accent inside the glass (Apple's prominent
++        // glass button); the secondary is a plain text button, as Apple's "Not Now". Its own spring press.
++        com.android.internal.loxy.LoxyButton b = new com.android.internal.loxy.LoxyButton(this).setKind(primary ? com.android.internal.loxy.LoxyButton.KIND_PRIMARY : com.android.internal.loxy.LoxyButton.KIND_PLAIN);
+         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+-        b.setAllCaps(false);
+-        b.setInsetTop(0);
+-        b.setInsetBottom(0);
+         if (primary) {
+-            b.setBackgroundTintList(ColorStateList.valueOf(mAccent));
++            b.setLoxyGlassTint((mAccent & 0x00FFFFFF) | 0xB8000000);
+             b.setTextColor(0xFFFFFFFF);
+         } else {
+-            // Material 3 text button: no container, accent ripple.
+-            b.setBackgroundTintList(ColorStateList.valueOf(0x00000000));
+-            b.setRippleColor(ColorStateList.valueOf(LoxyDesign.withAlpha(mAccent, 0.16f)));
+-            b.setStrokeWidth(0);
+-            b.setElevation(0f);
+-            b.setStateListAnimator(null);
+             b.setTextColor(0xCCFFFFFF);
+         }
+-        pressFeedback(b);
+         return b;
+     }
+ 

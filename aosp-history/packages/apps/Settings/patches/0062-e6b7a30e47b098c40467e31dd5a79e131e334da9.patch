@@ -1,0 +1,48 @@
+From e6b7a30e47b098c40467e31dd5a79e131e334da9 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 23:37:12 +0300
+Subject: [PATCH] =?UTF-8?q?Duvar=20ka=C4=9F=C4=B1d=C4=B1=20sayfas=C4=B1=20?=
+ =?UTF-8?q?a=C3=A7=C4=B1l=C4=B1rken=20=C3=A7=C3=B6kmesin:=20Material=20d?=
+ =?UTF-8?q?=C3=BC=C4=9Fmelerine=20Material=203=20temas=C4=B1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Dropbox (7. derleme, 11 Kasım 16:49 ve 19:24): LoxyWallpaperFragment.refreshEffectChips,
+"This component requires that you specify a valid TextAppearance attribute". Hava efekti
+düğmeleri (MaterialButtonToggleGroup) Ayarlar'ın Material olmayan temasıyla kuruluyordu.
+Diğer Loxy sayfaları gibi Theme_Material3_DynamicColors_DayNight sarmalayıcısı.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I7ca0dacf40cbe806a2fd2b5cb8be2ce5f8c906b9
+---
+ src/com/android/settings/loxy/LoxyWallpaperFragment.java | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/com/android/settings/loxy/LoxyWallpaperFragment.java b/src/com/android/settings/loxy/LoxyWallpaperFragment.java
+index fc661bf..96add36 100644
+--- a/src/com/android/settings/loxy/LoxyWallpaperFragment.java
++++ b/src/com/android/settings/loxy/LoxyWallpaperFragment.java
+@@ -222,13 +222,17 @@ public class LoxyWallpaperFragment extends InstrumentedFragment {
+         mEffectContainer.removeAllViews();
+         String current = LoxyKeys.getString(ctx.getContentResolver(), LoxyKeys.WALL_EFFECT, "none");
+         // Stock Material 3 segmented buttons (user decision 23 Oct: AOSP / M3 components only).
++        // Material views need a Material theme: the Settings theme is not one and the page
++        // crashed on open ("specify a valid TextAppearance attribute", 11 Nov).
++        Context m3 = new android.view.ContextThemeWrapper(ctx,
++                com.google.android.material.R.style.Theme_Material3_DynamicColors_DayNight);
+         com.google.android.material.button.MaterialButtonToggleGroup group =
+-                new com.google.android.material.button.MaterialButtonToggleGroup(ctx);
++                new com.google.android.material.button.MaterialButtonToggleGroup(m3);
+         group.setSingleSelection(true);
+         group.setSelectionRequired(true);
+         for (String[] ef : EFFECTS) {
+             com.google.android.material.button.MaterialButton b =
+-                    new com.google.android.material.button.MaterialButton(ctx, null,
++                    new com.google.android.material.button.MaterialButton(m3, null,
+                             com.google.android.material.R.attr.materialButtonOutlinedStyle);
+             b.setId(View.generateViewId());
+             b.setText(ef[1].split(" ")[0]);
+-- 
+2.43.0
+

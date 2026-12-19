@@ -1,0 +1,53 @@
+From 354e497299aa954dcb69b1c4bff09d584ca69943 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 11:25:13 +0300
+Subject: [PATCH] libxs: libbase WriteStringToFd(const std::string&) for the
+ mtk-neuron NNAPI service
+
+The neuron service hosts IApuwareUtils; camerahalserver waits for it at start,
+so without it the phone has no camera (0 devices).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ shims/libxs/libxs.cpp | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/shims/libxs/libxs.cpp b/shims/libxs/libxs.cpp
+index bf4a21d..eef3d41 100644
+--- a/shims/libxs/libxs.cpp
++++ b/shims/libxs/libxs.cpp
+@@ -9,6 +9,7 @@
+ #include <map>
+ #include <string>
+ 
++#include <android-base/file.h>
+ #include <system/audio.h>
+ #include <ui/GraphicBufferMapper.h>
+ #include <ui/Rect.h>
+@@ -63,7 +64,7 @@ bool _ZNK7android11PropertyMap14tryGetPropertyERKNS_7String8ERS1_(const void* se
+ }
+ 
+ // The typed getters as old libutils had them: decimal int, float, bool = int != 0; an empty or
+-// malformed value is "not found".
++// malformed value is "not found" (11 Nov: camerahalserver did not link without them).
+ bool _ZNK7android11PropertyMap14tryGetPropertyERKNS_7String8ERi(const void* self,
+                                                                const String8& key, int32_t& out) {
+     auto it = props(self)->find(key.c_str());
+@@ -96,6 +97,14 @@ bool _ZNK7android11PropertyMap14tryGetPropertyERKNS_7String8ERb(const void* self
+     return true;
+ }
+ 
++// ------------------------------------------------------------ libbase (mtk-neuron NNAPI HAL)
++// android::base::WriteStringToFd(const std::string&, borrowed_fd): AOSP 17 takes a string_view.
++// The neuron service also hosts IApuwareUtils, which the camera HAL server waits for at start.
++bool _ZN7android4base15WriteStringToFdERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEENS0_11borrowed_fdE(
++        const std::string& content, int fd) {
++    return android::base::WriteStringToFd(content, fd);
++}
++
+ // ------------------------------------------------------------ String8 (libcam.halsensor)
+ void _ZN7android7String87toUpperEv(String8* self) {
+     std::string s(self->c_str());
+-- 
+2.43.0
+

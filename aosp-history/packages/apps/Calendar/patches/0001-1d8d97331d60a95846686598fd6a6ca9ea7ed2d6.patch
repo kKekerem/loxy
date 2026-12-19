@@ -1,0 +1,58 @@
+From 1d8d97331d60a95846686598fd6a6ca9ea7ed2d6 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Wed, 21 Oct 2026 02:59:13 +0300
+Subject: [PATCH] Calendar: device default theme with system dynamic colours
+
+Replaces the Holo light theme with the device default (Material) theme and
+system colour roles for the app bar, status bar and accent. Styles only.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Id5e9a1a9f17e608f7a31b2d507b2300329ef34c2
+---
+ res/values/styles.xml | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index b24c3c3..dba960d 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -163,21 +163,33 @@
+         <item name="android:textColor">@color/calendar_date_range_color</item>
+     </style>
+ 
+-    <style name="CalendarTheme" parent="android:Theme.Holo.Light">
++    <!-- Loxy: the device default (Material) theme with the system dynamic colour roles instead
++         of Holo: surface-container app bar, primary accent. -->
++    <style name="CalendarTheme" parent="android:Theme.DeviceDefault.Light">
+         <item name="android:windowContentOverlay">@null</item>
++        <item name="android:colorAccent">@android:color/system_primary_light</item>
+     </style>
+ 
+-    <style name="CalendarTheme.WithActionBar" parent="android:Theme.Holo.Light">
++    <style name="CalendarTheme.WithActionBar" parent="android:Theme.DeviceDefault.Light">
+         <item name="android:windowNoTitle">false</item>
+         <item name="android:windowActionBar">true</item>
+         <item name="android:windowBackground">@color/background_color</item>
+         <item name="android:actionBarStyle">@style/CalendarActionBarStyle</item>
+         <item name="android:endYear">2036</item>
+         <item name="android:startYear">1970</item>
++        <item name="android:colorPrimary">@android:color/system_surface_container_light</item>
++        <item name="android:colorPrimaryDark">@android:color/system_surface_container_light</item>
++        <item name="android:colorAccent">@android:color/system_primary_light</item>
++        <item name="android:statusBarColor">@android:color/system_surface_container_light</item>
++        <item name="android:navigationBarColor">@color/background_color</item>
++        <item name="android:windowLightStatusBar">true</item>
++        <item name="android:windowLightNavigationBar">true</item>
+     </style>
+ 
+-    <style name="CalendarActionBarStyle" parent="android:style/Widget.Holo.Light.ActionBar.Solid">
++    <style name="CalendarActionBarStyle" parent="android:style/Widget.DeviceDefault.Light.ActionBar.Solid">
+         <item name="android:displayOptions">showCustom</item>
++        <item name="android:background">@android:color/system_surface_container_light</item>
++        <item name="android:elevation">0dp</item>
+     </style>
+ 
+     <style name="CalendarTheme.WithActionBarWallpaper" parent="CalendarTheme.WithActionBar">
+-- 
+2.43.0
+

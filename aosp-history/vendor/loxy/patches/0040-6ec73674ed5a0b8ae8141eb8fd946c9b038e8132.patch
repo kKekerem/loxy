@@ -1,0 +1,65 @@
+From 6ec73674ed5a0b8ae8141eb8fd946c9b038e8132 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 22:38:07 +0300
+Subject: [PATCH] LoxyGlassShader: Pixel icon mode, flat (no coat, rim light or
+ shadow)
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../src/com/loxy/common/LoxyGlassShader.java        | 13 ++++++++++---
+ lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java    |  2 +-
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java
+index 6a67fe5..c2cc682 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassShader.java
+@@ -53,9 +53,11 @@ public final class LoxyGlassShader {
+     public static final String MODE_TINTED = "tinted";
+     public static final String MODE_DUO = "duo";
+     public static final String MODE_TRIO = "trio";
++    /** White glyph on a flat accent plate, like Pixel's themed icons (no glass coat). */
++    public static final String MODE_PIXEL = "pixel";
+     public static final String[] MODES = {
+             MODE_DEFAULT, MODE_DARK, MODE_CLEAR_LIGHT, MODE_CLEAR_DARK, MODE_TINTED, MODE_DUO,
+-            MODE_TRIO,
++            MODE_TRIO, MODE_PIXEL,
+     };
+ 
+     public static final String SPECULAR_OFF = "off";
+@@ -164,12 +166,17 @@ public final class LoxyGlassShader {
+ 
+         public boolean usesGlyph() {
+             return MODE_TINTED.equals(mode) || MODE_DUO.equals(mode) || MODE_TRIO.equals(mode)
+-                    || isClearMode();
++                    || MODE_PIXEL.equals(mode) || isClearMode();
++        }
++
++        /** Pixel: a flat plate and glyph, no layer shadow, no coat, no rim light. */
++        public boolean flat() {
++            return MODE_PIXEL.equals(mode);
+         }
+ 
+         /** True when the glass coat is drawn (always in the clear modes). */
+         public boolean coatOn() {
+-            return isClearMode() || glass;
++            return isClearMode() || (glass && !MODE_PIXEL.equals(mode));
+         }
+ 
+         /** Weak GPU: no refraction, dispersion or tilt; clear modes become opaque acrylic. */
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+index fb045d9..3d6c182 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyKeys.java
+@@ -145,7 +145,7 @@ public final class LoxyKeys {
+     public static final String HOME_LOCK = "loxy_home_lock";              // 0/1 lock the home layout
+ 
+     // ------------------------------------------------ icon glass renderer (LOXY_SIMGE_VE_ANIMASYON_SARTNAMESI.md §1)
+-    public static final String ICON_MODE = "loxy_icon_mode";  // default|dark|clear_light|clear_dark|tinted|duo|trio
++    public static final String ICON_MODE = "loxy_icon_mode";  // default|pixel|dark|clear_light|clear_dark|tinted|duo|trio
+     public static final String ICON_COLOR_BG = "loxy_icon_color_bg";        // "accent1_600" style role or "#RRGGBB"
+     public static final String ICON_COLOR_GLYPH = "loxy_icon_color_glyph";
+     public static final String ICON_COLOR_DETAIL = "loxy_icon_color_detail";
+-- 
+2.43.0
+

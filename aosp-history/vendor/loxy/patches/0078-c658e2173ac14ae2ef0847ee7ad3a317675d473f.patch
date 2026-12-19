@@ -1,0 +1,120 @@
+From c658e2173ac14ae2ef0847ee7ad3a317675d473f Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 18:05:06 +0300
+Subject: [PATCH] =?UTF-8?q?Kald=C4=B1r=C4=B1nca=20uyan:=20=C3=BCreticinin?=
+ =?UTF-8?q?=20uyand=C4=B1r=C4=B1c=C4=B1=20kald=C4=B1rma=20sens=C3=B6r?=
+ =?UTF-8?q?=C3=BC?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+begonia'da standart TYPE_PICK_UP_GESTURE yok; Xiaomi "pickup Wakeup" (33171036) var.
+İvmeölçer yedeği CPU uyurken veri vermediği için kaldırmalar kaçıyordu.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../loxy/services/WakeGestureController.java  | 46 ++++++++++++++++++-
+ 1 file changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/packages/LoxyServices/src/com/loxy/services/WakeGestureController.java b/packages/LoxyServices/src/com/loxy/services/WakeGestureController.java
+index 2d756ba..c1fd581 100644
+--- a/packages/LoxyServices/src/com/loxy/services/WakeGestureController.java
++++ b/packages/LoxyServices/src/com/loxy/services/WakeGestureController.java
+@@ -75,6 +75,13 @@ final class WakeGestureController {
+ 
+     private Sensor mWakeGesture;
+     private Sensor mPickup;
++    /**
++     * Vendor wake-up pick-up sensor (begonia: "pickup Wakeup", type 33171036, on-change), used
++     * when there is no standard one-shot TYPE_PICK_UP_GESTURE. Without it the lift fallback was
++     * the accelerometer, which reports nothing while the CPU sleeps (user, 11 Nov: lift to
++     * wake rarely works).
++     */
++    private Sensor mVendorPickup;
+     private Sensor mAccel;
+     private Sensor mProximity;
+ 
+@@ -95,6 +102,32 @@ final class WakeGestureController {
+         }
+     };
+ 
++    /** Vendor pick-up events: 1 = picked up (MIUI), anything else is ignored. */
++    private final SensorEventListener mVendorListener = new SensorEventListener() {
++        @Override
++        public void onSensorChanged(SensorEvent e) {
++            Log.i(TAG, "Vendor pick-up event " + (e.values.length > 0 ? e.values[0] : -1f));
++            if (e.values.length == 0 || e.values[0] != 1f || !mArmed) return;
++            disarm();
++            checkPocketThenWake();
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) {}
++    };
++
++    /** A wake-up sensor whose type or name says pick up, null if the device has none. */
++    private Sensor findVendorPickup() {
++        for (Sensor s : mSensors.getSensorList(Sensor.TYPE_ALL)) {
++            String id = (s.getStringType() + " " + s.getName()).toLowerCase(java.util.Locale.ROOT);
++            if (s.isWakeUpSensor() && (id.contains("pickup") || id.contains("pick up")
++                    || id.contains("pick_up"))) {
++                return s;
++            }
++        }
++        return null;
++    }
++
+     private final SensorEventListener mAccelListener = new SensorEventListener() {
+         @Override
+         public void onSensorChanged(SensorEvent e) {
+@@ -126,6 +159,7 @@ final class WakeGestureController {
+             if (mPickup != null && mPickup.getReportingMode() != Sensor.REPORTING_MODE_ONE_SHOT) {
+                 mPickup = null;
+             }
++            if (mPickup == null) mVendorPickup = findVendorPickup();
+             mAccel = mSensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER, true);
+             if (mAccel == null) mAccel = mSensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+             mProximity = mSensors.getDefaultSensor(Sensor.TYPE_PROXIMITY, true);
+@@ -133,6 +167,7 @@ final class WakeGestureController {
+         }
+         Log.i(TAG, "Lift source: " + (mWakeGesture != null ? "wake gesture sensor"
+                 : mPickup != null ? "pick-up sensor"
++                : mVendorPickup != null ? "vendor pick-up sensor " + mVendorPickup.getStringType()
+                 : mAccel != null ? (mAccel.isWakeUpSensor() ? "wake-up accelerometer"
+                         : "accelerometer") : "none"));
+ 
+@@ -223,7 +258,8 @@ final class WakeGestureController {
+ 
+     /** Main thread. Armed only while the screen is off and our own detection is used. */
+     private void updateArming() {
+-        boolean want = mLiftEnabled && mWakeGesture == null && (mPickup != null || mAccel != null)
++        boolean want = mLiftEnabled && mWakeGesture == null
++                && (mPickup != null || mVendorPickup != null || mAccel != null)
+                 && mPower != null && !mPower.isInteractive();
+         if (want && !mArmed) {
+             arm();
+@@ -237,6 +273,12 @@ final class WakeGestureController {
+             mArmed = mSensors.requestTriggerSensor(mPickupTrigger, mPickup);
+             return;
+         }
++        if (mVendorPickup != null) {
++            // A wake-up sensor: the hub wakes the CPU for its events, no wake lock needed.
++            mArmed = mSensors.registerListener(mVendorListener, mVendorPickup,
++                    SensorManager.SENSOR_DELAY_NORMAL, 0, mMain);
++            return;
++        }
+         if (mSensorHandler == null) {
+             HandlerThread t = new HandlerThread("loxy-wake", Process.THREAD_PRIORITY_BACKGROUND);
+             t.start();
+@@ -250,6 +292,8 @@ final class WakeGestureController {
+     private void disarm() {
+         if (mPickup != null) {
+             mSensors.cancelTriggerSensor(mPickupTrigger, mPickup);
++        } else if (mVendorPickup != null) {
++            mSensors.unregisterListener(mVendorListener);
+         } else if (mAccel != null) {
+             mSensors.unregisterListener(mAccelListener);
+         }
+-- 
+2.43.0
+

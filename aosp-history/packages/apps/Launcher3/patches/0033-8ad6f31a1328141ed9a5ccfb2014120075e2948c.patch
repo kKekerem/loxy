@@ -1,0 +1,435 @@
+From 8ad6f31a1328141ed9a5ccfb2014120075e2948c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 14:17:02 +0300
+Subject: [PATCH] =?UTF-8?q?Uygulama=20a=C3=A7=C4=B1l=C4=B1=C5=9F=C4=B1=20k?=
+ =?UTF-8?q?ayd=C4=B1rmayla=20yar=C4=B1da=20kesilince=20pencere=20bulundu?=
+ =?UTF-8?q?=C4=9Fu=20yerden=20devam=20eder?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 89. Kullanıcı: "çok hızlı uygulama açıp kapayınca hiçbir
+animasyon gelmeden direkt ekrana uygulama geliyor". Ölçüm (fast_b13): açılış animasyonu
+oynarken eve kaydırınca Shell kaydırmanın son uygulamalar geçişini açılışın uzak animasyonuna
+birleştirmek istiyor. RemoteAnimationRunnerCompat birleştirmeyi iptal olarak işliyor ve
+açılışı o anda bitiriyor. Pencere tek karede tam ekrana atlıyordu; kaydırma onu tam ekrandan
+alıyordu. Videoda açılışın hiçbir karesi görünmüyordu.
+
+LoxyLaunchHandoff: açılış animasyonu açılan pencerenin ekrandaki yerini (kırpma, ölçek,
+köşe yarıçapı, saydamlık) her karede kaydeder. İptal son kareyi dondurur. Kaydırma işleyicisi
+son uygulamalar animasyonu başlayınca aynı görevin dondurulmuş karesini alır.
+TaskViewSimulator pencereyi o kareden başlatır. Kritik sönümlü bir yay (ayarlı hareket
+yayının sertliği) pencereyi parmağın konumuna devreder. Hareket kesintisiz sürer.
+Kaydırma bu sırada biterse eve dönüş animasyonu da harmanlanmış yerden başlar
+(getCurrentCropRect, getCurrentMatrix ve köşe yarıçapı harmanı içerir).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I0ef71a51ae3375731905de3b33aec1353e02dcd8
+---
+ .../launcher3/LauncherAnimationRunner.java    |   2 +
+ .../launcher3/QuickstepTransitionManager.java |  10 +
+ .../launcher3/loxy/LoxyLaunchHandoff.java     | 173 ++++++++++++++++++
+ .../android/quickstep/AbsSwipeUpHandler.java  |  35 ++++
+ .../quickstep/util/TaskViewSimulator.java     |  71 +++++++
+ 5 files changed, 291 insertions(+)
+ create mode 100644 quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+
+diff --git a/quickstep/src/com/android/launcher3/LauncherAnimationRunner.java b/quickstep/src/com/android/launcher3/LauncherAnimationRunner.java
+index e6ad4da..adbd0f8 100644
+--- a/quickstep/src/com/android/launcher3/LauncherAnimationRunner.java
++++ b/quickstep/src/com/android/launcher3/LauncherAnimationRunner.java
+@@ -118,6 +118,8 @@ public class LauncherAnimationRunner extends RemoteAnimationRunnerCompat {
+     @BinderThread
+     @Override
+     public void onAnimationCancelled() {
++        // Loxy: a launch interrupted by a swipe continues from its last frame.
++        com.android.launcher3.loxy.LoxyLaunchHandoff.onLaunchCancelled();
+         postAsyncCallback(mHandler, () -> {
+             finishExistingAnimation();
+             getFactory().onAnimationCancelled();
+diff --git a/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java b/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+index f7de38d..652b4c7 100644
+--- a/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
++++ b/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+@@ -133,6 +133,7 @@ import com.android.launcher3.desktop.DesktopAppLaunchTransition.AppLaunchType;
+ import com.android.launcher3.dragndrop.DragLayer;
+ import com.android.launcher3.graphics.ThemeManager;
+ import com.android.launcher3.loxy.LoxyAppTransition;
++import com.android.launcher3.loxy.LoxyLaunchHandoff;
+ import com.android.launcher3.loxy.LoxyMotion;
+ import com.android.launcher3.loxy.LoxyUnlockEffects;
+ import com.android.launcher3.model.data.ItemInfo;
+@@ -1188,6 +1189,10 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                                     .setAlpha(loxyFrame.windowAlpha)
+                                     .setCornerRadius(loxyFrame.cornerRadius)
+                                     .setShadowRadius(mShadowRadius.value);
++                            if (rotationChange == 0) {
++                                LoxyLaunchHandoff.recordFrame(surface.taskId, matrix, crop,
++                                        loxyFrame.cornerRadius, loxyFrame.windowAlpha);
++                            }
+                             continue;
+                         }
+                         if (loxyOpen != null) {
+@@ -1202,6 +1207,11 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                                 .setAlpha(1f - mIconAlpha.value)
+                                 .setCornerRadius(mWindowRadius.value)
+                                 .setShadowRadius(mShadowRadius.value);
++                        if (rotationChange == 0 && !cropToInset) {
++                            // Loxy: an interrupted launch hands this frame to the gesture.
++                            LoxyLaunchHandoff.recordFrame(surface.taskId, matrix, crop,
++                                    mWindowRadius.value, 1f - mIconAlpha.value);
++                        }
+                     } else if (AnimatedSurfaceUtils.isClosing(surface)) {
+                         if (surface.localBounds != null) {
+                             tmpPos.set(surface.localBounds.left, surface.localBounds.top);
+diff --git a/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+new file mode 100644
+index 0000000..3be55dd
+--- /dev/null
++++ b/quickstep/src/com/android/launcher3/loxy/LoxyLaunchHandoff.java
+@@ -0,0 +1,173 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.content.Context;
++import android.graphics.Matrix;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.os.SystemClock;
++import android.util.Log;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++/**
++ * Hands an interrupted app launch over to the swipe gesture (LOXY_YAPILACAKLAR_1111 item 89).
++ *
++ * <p>Swiping home while the launch animation still runs makes Shell merge the recents transition
++ * into the launch remote. The remote cancels the launch and finishes it at once. The window then
++ * jumped to full screen and the gesture took it from there. In a quick open / close test the
++ * launch was never seen (user: "the app comes straight onto the screen without any animation").
++ *
++ * <p>The launch animation records the on-screen geometry of the opening window every frame. The
++ * cancel freezes the last one. The swipe handler's {@code TaskViewSimulator} then starts from
++ * that geometry. A critically damped spring (stiffness of the tuned move spring) hands the window
++ * over to the finger, so the window goes on from where the launch left it. If the gesture ends
++ * while the hand-off still runs, the home animation starts from the blended geometry too.
++ */
++public final class LoxyLaunchHandoff {
++
++    private static final String TAG = "LoxyLaunchHandoff";
++
++    /** A recorded frame older than this at the cancel is not the one on screen. */
++    private static final long FRESH_FRAME_MS = 150L;
++    /** The gesture has to pick the hand-off up this soon after the cancel. */
++    private static final long TAKE_WITHIN_MS = 700L;
++    /** Hand-off progress below this is done. */
++    private static final float SETTLE = 0.002f;
++
++    private static final Object sLock = new Object();
++
++    // Last frame of the running launch.
++    private static int sLiveTask = -1;
++    private static long sLiveTime;
++    private static final RectF sLiveCrop = new RectF();
++    private static final RectF sLiveScreen = new RectF();
++    private static float sLiveRadius;
++    private static float sLiveAlpha = 1f;
++
++    // Frozen by the cancel, taken by the gesture.
++    @Nullable private static Residual sFrozen;
++    private static long sFrozenTime;
++
++    private LoxyLaunchHandoff() {}
++
++    /**
++     * Launch animation, every frame of the opening window. {@code matrix} maps window to screen
++     * coordinates (scale and translation only), {@code crop} is the window crop and
++     * {@code localRadius} the corner radius in window coordinates.
++     */
++    public static void recordFrame(int taskId, @NonNull Matrix matrix, @NonNull Rect crop,
++            float localRadius, float alpha) {
++        if (taskId == -1 || crop.isEmpty()) return;
++        synchronized (sLock) {
++            sLiveTask = taskId;
++            sLiveTime = SystemClock.uptimeMillis();
++            sLiveCrop.set(crop);
++            matrix.mapRect(sLiveScreen, sLiveCrop);
++            sLiveRadius = matrix.mapRadius(localRadius);
++            sLiveAlpha = Math.max(0f, Math.min(1f, alpha));
++        }
++    }
++
++    /** Launch remote cancelled (merged into another transition or aborted). Binder thread. */
++    public static void onLaunchCancelled() {
++        synchronized (sLock) {
++            long now = SystemClock.uptimeMillis();
++            if (sLiveTask == -1 || now - sLiveTime > FRESH_FRAME_MS) return;
++            sFrozen = new Residual(sLiveTask, sLiveCrop, sLiveScreen, sLiveRadius, sLiveAlpha);
++            sFrozenTime = now;
++            sLiveTask = -1;
++        }
++    }
++
++    /**
++     * Swipe handler, when the recents animation starts: the frozen launch frame of
++     * {@code taskId}, or null when no launch of that task was just interrupted.
++     */
++    @Nullable
++    public static Residual take(@NonNull Context context, int taskId) {
++        Residual r;
++        long age;
++        synchronized (sLock) {
++            r = sFrozen;
++            age = SystemClock.uptimeMillis() - sFrozenTime;
++            sFrozen = null;
++        }
++        if (r == null) return null;
++        if (r.mTaskId != taskId || age > TAKE_WITHIN_MS) {
++            Log.d(TAG, "no hand-off: task " + taskId + " frozen " + r.mTaskId + " age " + age);
++            return null;
++        }
++        float k = 900f;
++        try {
++            k = LoxyMotionTuning.read(context, 0, true).move[0];
++        } catch (RuntimeException e) {
++            Log.w(TAG, "move spring unavailable, baseline stiffness", e);
++        }
++        r.mOmega = (float) Math.sqrt(Math.max(100f, k));
++        Log.d(TAG, "hand-off task " + taskId + " from " + r.mScreen + " alpha " + r.mAlpha);
++        return r;
++    }
++
++    /** The frozen launch frame and the spring that hands it over to the gesture. */
++    public static final class Residual {
++        private final int mTaskId;
++        private final RectF mCrop;
++        private final RectF mScreen;
++        private final float mRadius;
++        private final float mAlpha;
++        private float mOmega = 30f;
++        private long mStart = -1L;
++
++        Residual(int taskId, RectF crop, RectF screen, float radius, float alpha) {
++            mTaskId = taskId;
++            mCrop = new RectF(crop);
++            mScreen = new RectF(screen);
++            mRadius = radius;
++            mAlpha = alpha;
++        }
++
++        public int taskId() {
++            return mTaskId;
++        }
++
++        /**
++         * Share of the launch frame in the window geometry: 1 at the hand-off, 0 once the
++         * gesture owns the window. Critically damped spring step response, (1 + wt) e^-wt,
++         * clocked from the first frame that asks.
++         */
++        public float progress(long nowMs) {
++            if (mStart < 0) mStart = nowMs;
++            float wt = mOmega * (nowMs - mStart) / 1000f;
++            float p = (1f + wt) * (float) Math.exp(-wt);
++            return p < SETTLE ? 0f : p;
++        }
++
++        /** Moves the gesture's crop and screen rect toward the launch frame by {@code p}. */
++        public void blend(float p, @NonNull RectF crop, @NonNull RectF screen) {
++            lerp(crop, mCrop, p);
++            lerp(screen, mScreen, p);
++        }
++
++        /** On-screen corner radius at {@code p}, from the gesture's on-screen radius. */
++        public float radius(float p, float gestureRadius) {
++            return gestureRadius + (mRadius - gestureRadius) * p;
++        }
++
++        /** Window alpha at {@code p}: the launch's cross-fade with the icon fades back to 1. */
++        public float alpha(float p) {
++            return 1f + (mAlpha - 1f) * p;
++        }
++
++        private static void lerp(RectF from, RectF to, float p) {
++            from.set(from.left + (to.left - from.left) * p,
++                    from.top + (to.top - from.top) * p,
++                    from.right + (to.right - from.right) * p,
++                    from.bottom + (to.bottom - from.bottom) * p);
++        }
++    }
++}
+diff --git a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+index afa87a5..1964d07 100644
+--- a/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
++++ b/quickstep/src/com/android/quickstep/AbsSwipeUpHandler.java
+@@ -1126,12 +1126,47 @@ public abstract class AbsSwipeUpHandler<
+             mRecentsAnimationStartCallbacks.clear();
+         }
+ 
++        loxyTakeLaunchHandoff();
++
+         // Only add the callback to enable the input consumer after we actually have the controller
+         mStateCallback.runOnceAtState(STATE_APP_CONTROLLER_RECEIVED | STATE_GESTURE_STARTED,
+                 this::startInterceptingTouchesForGesture);
+         mStateCallback.setStateOnUiThread(STATE_APP_CONTROLLER_RECEIVED);
+     }
+ 
++    // ---------------------------------------------------------------- Loxy: launch hand-off
++    // LOXY_YAPILACAKLAR_1111 item 89: a swipe during the launch animation used to finish the
++    // launch at once; the window jumped to full screen before the gesture moved it. The gesture
++    // now takes the window from the launch's last frame (LoxyLaunchHandoff).
++
++    private final Choreographer.FrameCallback mLoxyHandoffFrame =
++            new Choreographer.FrameCallback() {
++                @Override
++                public void doFrame(long frameTimeNanos) {
++                    if (mRecentsAnimationTargets == null || mRemoteTargetHandles == null) return;
++                    boolean running = false;
++                    for (RemoteTargetHandle handle : mRemoteTargetHandles) {
++                        running |= handle.getTaskViewSimulator().hasLoxyLaunchResidual();
++                    }
++                    if (!running) return;
++                    // Swiping home: the window animation owns the window (it started from the
++                    // blended geometry).
++                    if (mGestureState.getEndTarget() != HOME) applyScrollAndTransform();
++                    Choreographer.getInstance().postFrameCallback(this);
++                }
++            };
++
++    private void loxyTakeLaunchHandoff() {
++        if (mRemoteTargetHandles == null || mRemoteTargetHandles.length != 1) return;
++        com.android.launcher3.loxy.LoxyLaunchHandoff.Residual residual =
++                com.android.launcher3.loxy.LoxyLaunchHandoff.take(
++                        mContext, mGestureState.getTopRunningTaskId());
++        if (residual == null) return;
++        mRemoteTargetHandles[0].getTaskViewSimulator().setLoxyLaunchResidual(residual);
++        Choreographer.getInstance().removeFrameCallback(mLoxyHandoffFrame);
++        Choreographer.getInstance().postFrameCallback(mLoxyHandoffFrame);
++    }
++
+     @Override
+     public void onRecentsAnimationCanceled(HashMap<Integer, ThumbnailData> thumbnailDatas) {
+         ActiveGestureProtoLogProxy.logAbsSwipeUpHandlerOnRecentsAnimationCanceled();
+diff --git a/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java b/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
+index bb14b3d..a97c1d4 100644
+--- a/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
++++ b/quickstep/src/com/android/quickstep/util/TaskViewSimulator.java
+@@ -68,6 +68,16 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+     private static final boolean DEBUG = false;
+ 
+     private final Rect mTmpCropRect = new Rect();
++    // Loxy: launch hand-off (LoxyLaunchHandoff)
++    @Nullable
++    private com.android.launcher3.loxy.LoxyLaunchHandoff.Residual mLoxyResidual;
++    /** The geometry of the last apply() includes the hand-off. */
++    private boolean mLoxyActive;
++    private float mLoxyRadius;
++    private float mLoxyAlpha = 1f;
++    private final RectF mLoxyCrop = new RectF();
++    private final RectF mLoxyScreen = new RectF();
++    private final float[] mLoxyValues = new float[9];
+     private final RectF mTempRectF = new RectF();
+     private final float[] mTempPoint = new float[2];
+ 
+@@ -338,6 +348,11 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+      * Returns the current clipped/visible window bounds in the window coordinate space
+      */
+     public RectF getCurrentCropRect() {
++        if (mLoxyActive) {
++            // Loxy: the crop of the launch hand-off frame.
++            mTempRectF.set(mTmpCropRect);
++            return mTempRectF;
++        }
+         // Crop rect is the inverse of thumbnail matrix
+         mTempRectF.set(0, 0, mTaskRect.width(), mTaskRect.height());
+         mInversePositionMatrix.mapRect(mTempRectF);
+@@ -511,6 +526,7 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+             mInversePositionMatrix.mapRect(mTempRectF);
+             mTempRectF.roundOut(mTmpCropRect);
+         }
++        loxyApplyLaunchResidual();
+ 
+         params.setProgress(1f - fullScreenProgress);
+         params.applySurfaceParams(surfaceTransaction == null
+@@ -543,6 +559,9 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+         builder.setMatrix(mMatrix)
+                 .setWindowCrop(mTmpCropRect)
+                 .setCornerRadius(getCurrentCornerRadius());
++        if (mLoxyActive && mLoxyResidual != null && app.taskId == mLoxyResidual.taskId()) {
++            builder.setAlpha(params.getTargetAlpha() * mLoxyAlpha);
++        }
+ 
+         if (mDrawsBelowRecents == null && mDrawAboveOtherApps == null) {
+             // No reordering will be enforced.
+@@ -576,6 +595,7 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+      * TaskView
+      */
+     public float getCurrentCornerRadius() {
++        if (mLoxyActive) return mLoxyRadius;
+         float visibleRadius = mCurrentFullscreenParams.getCurrentCornerRadius();
+         mTempPoint[0] = visibleRadius;
+         mTempPoint[1] = 0;
+@@ -591,6 +611,57 @@ public class TaskViewSimulator implements TransformParams.BuilderProxy {
+         return Math.max(Math.abs(mTempPoint[0]), Math.abs(mTempPoint[1]));
+     }
+ 
++    // ------------------------------------------------------------ Loxy: launch hand-off
++
++    /**
++     * A launch interrupted by this gesture (see {@code LoxyLaunchHandoff}): the window starts
++     * from the launch's last frame and springs over to the gesture geometry.
++     */
++    public void setLoxyLaunchResidual(
++            @Nullable com.android.launcher3.loxy.LoxyLaunchHandoff.Residual residual) {
++        mLoxyResidual = residual;
++        if (residual == null) mLoxyActive = false;
++    }
++
++    /** True while a launch hand-off still moves the window. */
++    public boolean hasLoxyLaunchResidual() {
++        return mLoxyResidual != null;
++    }
++
++    private void loxyApplyLaunchResidual() {
++        mLoxyActive = false;
++        com.android.launcher3.loxy.LoxyLaunchHandoff.Residual r = mLoxyResidual;
++        if (r == null) return;
++        float p = r.progress(android.os.SystemClock.uptimeMillis());
++        mMatrix.getValues(mLoxyValues);
++        boolean scaleTranslate = Math.abs(mLoxyValues[Matrix.MSKEW_X]) < 1e-4f
++                && Math.abs(mLoxyValues[Matrix.MSKEW_Y]) < 1e-4f
++                && mLoxyValues[Matrix.MSCALE_X] > 0f
++                && Math.abs(mLoxyValues[Matrix.MSCALE_X] - mLoxyValues[Matrix.MSCALE_Y]) < 1e-3f;
++        if (p <= 0f || mIsDesktopTask || !scaleTranslate || mTmpCropRect.isEmpty()) {
++            mLoxyResidual = null;
++            return;
++        }
++        float gestureRadius = mMatrix.mapRadius(getCurrentCornerRadius());
++        mLoxyCrop.set(mTmpCropRect);
++        mMatrix.mapRect(mLoxyScreen, mLoxyCrop);
++        r.blend(p, mLoxyCrop, mLoxyScreen);
++        float s = mLoxyScreen.width() / Math.max(1f, mLoxyCrop.width());
++        if (s <= 0f) {
++            mLoxyResidual = null;
++            return;
++        }
++        // Uniform scale: the crop height follows the blended on-screen height.
++        mLoxyCrop.bottom = mLoxyCrop.top + mLoxyScreen.height() / s;
++        mMatrix.setScale(s, s);
++        mMatrix.postTranslate(mLoxyScreen.left - mLoxyCrop.left * s,
++                mLoxyScreen.top - mLoxyCrop.top * s);
++        mLoxyCrop.roundOut(mTmpCropRect);
++        mLoxyRadius = r.radius(p, gestureRadius) / s;
++        mLoxyAlpha = r.alpha(p);
++        mLoxyActive = true;
++    }
++
+     /**
+      * Returns the corner radius that is actually visible on screen, once the transforms are applied
+      * to the window.
+-- 
+2.43.0
+

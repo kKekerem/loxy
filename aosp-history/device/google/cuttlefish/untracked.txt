@@ -1,0 +1,7 @@
+shared/phone/bootanimation.zip
+shared/phone/overlay/frameworks/base/core/res/res/anim/activity_close_enter.xml
+shared/phone/overlay/frameworks/base/core/res/res/anim/activity_close_exit.xml
+shared/phone/overlay/frameworks/base/core/res/res/anim/activity_open_enter.xml
+shared/phone/overlay/frameworks/base/core/res/res/anim/activity_open_exit.xml
+shared/phone/overlay/frameworks/base/packages/SystemUI/res/values-night/colors.xml
+shared/phone/overlay/frameworks/base/packages/SystemUI/res/values/dimens.xml

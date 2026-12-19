@@ -1,0 +1,28 @@
+diff --git a/misc/Android.bp b/misc/Android.bp
+index aeb8f11..2e87a2b 100644
+--- a/misc/Android.bp
++++ b/misc/Android.bp
+@@ -344,6 +344,23 @@ cc_binary {
+     ],
+ }
+ 
++// Loxy (18 Nov 2026): static e2image for the recovery-side /data backup (e2image -ra).
++cc_binary {
++    name: "e2image_static",
++    static_executable: true,
++    defaults: ["e2fsprogs-defaults"],
++
++    srcs: ["e2image.c"],
++    static_libs: [
++        "libext2fs",
++        "libext2_blkid",
++        "libext2_com_err",
++        "libext2_quota",
++        "libext2_uuid",
++        "libext2_e2p",
++    ],
++}
++
+ //##########################################################################
+ // Build filefrag
+ 

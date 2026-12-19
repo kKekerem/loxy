@@ -1,0 +1,77 @@
+From dab770a686eae79a64ec444e4f6d4d5ccb6855b7 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 12 Nov 2026 15:38:35 +0300
+Subject: [PATCH] =?UTF-8?q?begonia:=20a=C3=A7=C4=B1l=C4=B1=C5=9Fta=20ve=20?=
+ =?UTF-8?q?dokunmada=20GPU=20tavanda,=20ani=20a=C4=9F=C4=B1r=20=C3=A7izim?=
+ =?UTF-8?q?=20i=C3=A7in=20DVFS=20pay=C4=B1=20%20?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 88. Kullanıcı: "uygulama açılışında, animasyonlarda ekran
+kartı tavan yapsın, daha hızlı açılsın ama kısa süreliğine. Beklenmedik bir uygulama bir anda
+yüksek çizim isterse otomatik GPU'ya düşecek".
+
+- Açılış (LAUNCH) ve dokunma/animasyon (INTERACTION) süresince GPU tabanı en yüksek OPP
+  (0, 806 MHz). Açılış ipucu ilk kare çizilince biter, en çok 3 sn sürer. Dokunma ipucu
+  etkileşim penceresiyle biter.
+- Ağır çizim (EXPENSIVE_RENDERING, SurfaceFlinger bildirir): 720 MHz tabanı.
+- Ani yük için GED'in kare tabanlı DVFS'i zaten açık (ged_boost_enable=1). DVFS payı %10'dan
+  %20'ye çıktı (dvfs_margin_value). GPU yük sıçramasında kare kaçırmadan yükseliyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ configs/powerhint.json | 20 +++++++++++++++-----
+ 1 file changed, 15 insertions(+), 5 deletions(-)
+
+diff --git a/configs/powerhint.json b/configs/powerhint.json
+index 1fdec1b..316993b 100644
+--- a/configs/powerhint.json
++++ b/configs/powerhint.json
+@@ -278,8 +278,18 @@
+       "Path": "/sys/kernel/ged/hal/custom_boost_gpu_freq",
+       "Values": [
+         "27",
+-        "13",
+-        "6"
++        "6",
++        "0"
++      ],
++      "ResetOnInit": true,
++      "DefaultIndex": 0
++    },
++    {
++      "Name": "GPUDVFSMargin",
++      "Path": "/sys/kernel/ged/hal/dvfs_margin_value",
++      "Values": [
++        "20",
++        "10"
+       ],
+       "ResetOnInit": true,
+       "DefaultIndex": 0
+@@ -525,19 +535,19 @@
+       "PowerHint": "LAUNCH",
+       "Node": "GPUFreqFloor",
+       "Duration": 3000,
+-      "Value": "6"
++      "Value": "0"
+     },
+     {
+       "PowerHint": "INTERACTION",
+       "Node": "GPUFreqFloor",
+       "Duration": 0,
+-      "Value": "13"
++      "Value": "0"
+     },
+     {
+       "PowerHint": "EXPENSIVE_RENDERING",
+       "Node": "GPUFreqFloor",
+       "Duration": 0,
+-      "Value": "13"
++      "Value": "6"
+     },
+     {
+       "PowerHint": "LAUNCH",
+-- 
+2.43.0
+

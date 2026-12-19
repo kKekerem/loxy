@@ -1,0 +1,51 @@
+From 953fa0cde9aea902cb24030dbcdd1a972c6a6a0a Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 21:39:58 +0300
+Subject: [PATCH] =?UTF-8?q?Ayarlar:=20Duvar=20ka=C4=9F=C4=B1tlar=C4=B1=20>?=
+ =?UTF-8?q?=20E=C4=9Fime=20g=C3=B6re=20hareket=20(loxy=5Fwall=5Ftilt)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+SystemUI ImageWallpaper okur (frameworks_base 8bad63605): telefon eğilince sabit duvar
+kağıdı yayla kayar.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I8b612c0979df486cdfe85585f3943c49f9e669cb
+---
+ res/values/loxy_strings.xml     | 2 ++
+ res/xml/loxy_page_wallpaper.xml | 5 +++++
+ 2 files changed, 7 insertions(+)
+
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index eeb4207..781c2e8 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -391,6 +391,8 @@
+     <string name="lxs_lx_wall_sys_t">Sistem duvar kağıdı seçici</string>
+     <string name="lxs_lx_wall_sys_s">Kendi fotoğrafını seç</string>
+     <string name="lxs_cat_wall">Duvar kağıdı</string>
++    <string name="lxs_loxy_wall_tilt_t">Eğime göre hareket</string>
++    <string name="lxs_loxy_wall_tilt_s">Telefonu sağa sola eğince duvar kağıdı derinlik hissiyle kayar</string>
+     <string name="lxs_loxy_wall_effect_t">Hava efekti (sabit duvar kağıtlarında, ana ve kilit ekranı)</string>
+     <string name="lxs_cat_fx">Efektler</string>
+     <string name="lxs_loxy_sound_theme_t">Tema</string>
+diff --git a/res/xml/loxy_page_wallpaper.xml b/res/xml/loxy_page_wallpaper.xml
+index 538f3e4..84da2b9 100644
+--- a/res/xml/loxy_page_wallpaper.xml
++++ b/res/xml/loxy_page_wallpaper.xml
+@@ -27,6 +27,11 @@
+     <PreferenceCategory
+         android:key="lxcat_fx"
+         android:title="@string/lxs_cat_fx">
++        <SwitchPreferenceCompat
++            android:key="loxy_wall_tilt"
++            android:title="@string/lxs_loxy_wall_tilt_t"
++            android:summary="@string/lxs_loxy_wall_tilt_s"
++            android:defaultValue="true" />
+         <ListPreference
+             android:key="loxy_wall_effect"
+             android:title="@string/lxs_loxy_wall_effect_t"
+-- 
+2.43.0
+

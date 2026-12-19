@@ -1,0 +1,43 @@
+From a8f9c21ffe534b8a87e85a7fdcf650ee36ddc52b Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 13 Nov 2026 18:20:39 +0300
+Subject: [PATCH] =?UTF-8?q?Kilit=20ekran=C4=B1=20saati=20tek=20yerden:=20A?=
+ =?UTF-8?q?OSP=20"Dinamik=20saat"=20ve=20d=C3=BCzenleyicideki=20"Saat=20y?=
+ =?UTF-8?q?=C3=BCz=C3=BC"=20kalkt=C4=B1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 116 (13 Kasım, kullanıcı): saat stili ve saat yeri hem
+sistemden hem Loxy'den değişiyordu; tek yer olmalı.
+
+- Ayarlar > Kilit ekranı: AOSP "Dinamik saat" anahtarı kaldırıldı. Kapalıyken yalnız küçük
+  saat sol üstte görünüyordu; saati artık yalnız düzenleyici boyutlandırıp yerleştirir.
+- Düzenleyici: "Saat yüzü" satırı (eski saatler) kaldırıldı. Büyük saati yalnız "Görünüm"
+  (Cam, Düz, Kontur) çizer.
+- Sistem saat kaydı (lock_screen_custom_clock_face, loxy_clock_style) belgede saat varken
+  her zaman Loxy saatidir (LOXY_GLASS).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ lib/LoxyCommon/src/com/loxy/common/LoxyCanvasStore.java | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasStore.java b/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasStore.java
+index 074ab83..d13cd5e 100644
+--- a/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasStore.java
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyCanvasStore.java
+@@ -65,7 +65,9 @@ public final class LoxyCanvasStore {
+                     LoxyCanvasLayout.CLOCK);
+             LoxyCanvasLayout.Element notif = first(l, LoxyCanvasLayout.LOCK,
+                     LoxyCanvasLayout.NOTIFICATIONS);
+-            String face = clock != null ? clock.props.optString("face", "") : "";
++            // Item 116: the Loxy clock while the document has a clock (its look is the
++            // document's); an old face id must not choose another clock past the editor.
++            String face = clock != null ? "LOXY_GLASS" : "";
+             if (!face.isEmpty() && !face.equals(Settings.Secure.getString(cr,
+                     LoxyKeys.CLOCK_STYLE))) {
+                 Settings.Secure.putString(cr, LoxyKeys.CLOCK_STYLE, face);
+-- 
+2.43.0
+

@@ -1,0 +1,8 @@
+7e2adeda6b6fa2b56146aa81be5a39948e639b67 Loxy OS <loxy@localhost> Tue Oct 20 21:33:39 2026 +0300 WIP: uncommitted Loxy work saved as is
+5dcdf89f6a81776334fbea1b5d91ab673309603e Loxy OS <loxy@localhost> Tue Oct 20 22:10:25 2026 +0300 Dialer: restore stock main screen and in-call palette
+485f4bdb2ff8415a09c3461895bacbfa98a839ac Loxy OS <loxy@localhost> Wed Oct 21 02:13:06 2026 +0300 WIP: partial agent work at the session limit (20 Oct, 22:50)
+2f318db0ea89496691e0b4be64432afed9dd1a1f Loxy OS <loxy@localhost> Wed Oct 21 02:52:02 2026 +0300 WIP: in-call controls as Material 3 Expressive icon buttons
+ddc046eb7ccf597ec42408a15717cf3f346f3613 Loxy OS <loxy@localhost> Wed Oct 21 02:55:57 2026 +0300 WIP: Material 3 answer / decline buttons for incoming calls
+24b0c9e26cbfa0d201fafeb281b8da556fd1fe03 Loxy OS <loxy@localhost> Wed Oct 21 03:13:14 2026 +0300 WIP: in-call keypad sheet on the Material 3 container surface
+06a2b5b5923631e2ddd1bc65735d39401d240bb2 Loxy OS <loxy@localhost> Fri Oct 23 05:04:31 2026 +0300 Dialer: use the AndroidX component factory
+0d00fd2a1628e2131ec6eda01f46b901b37a6a03 Loxy OS <loxy@localhost> Fri Oct 23 06:20:00 2026 +0300 Dialer: R8 dontwarn for the support appcompat class Glide probes

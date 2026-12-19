@@ -1,0 +1,88 @@
+From 35466416eae0ccc7d8965fc843d7d59ec76acbbc Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 17 Nov 2026 21:27:04 +0300
+Subject: [PATCH] =?UTF-8?q?posix=5Fspawn:=20close=5Frange=20olmayan=20?=
+ =?UTF-8?q?=C3=A7ekirdekte=20CLOEXEC=5FDEFAULT=20=C3=A7ocu=C4=9Fu=20=C3=B6?=
+ =?UTF-8?q?lmesin=20(madde=20134)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+begonia 4.14 çekirdeğinde close_range yok (ENOSYS). POSIX_SPAWN_CLOEXEC_DEFAULT ile
+başlatılan her çocuk _exit(127) ile ölüyordu, posix_spawn ise başarı dönüyordu: netd'nin
+dnsmasq'ı hiç çalışmıyordu (Wi-Fi hotspot ve USB paylaşımında DHCP yok), clatd de aynı.
+Artık close_range başarısız olunca /proc/self/fd'deki tanıtıcılar ham sistem çağrılarıyla
+close-on-exec yapılıyor (vfork çocuğunda güvenli, yığın arabelleği).
+
+Telefonda denendi (flash/cloexec_test): stok çocuk 127; geri dönüşle exec edilen süreç
+yalnız 0/1/2'yi görüyor, ebeveynin tanıtıcıları değişmiyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ie5422c50060ad495ff93594ff67f023d0b968fa1
+---
+ libc/bionic/spawn.cpp | 35 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/libc/bionic/spawn.cpp b/libc/bionic/spawn.cpp
+index f1b8eb0..79ca33b 100644
+--- a/libc/bionic/spawn.cpp
++++ b/libc/bionic/spawn.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include <spawn.h>
+ 
++#include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <linux/close_range.h>
+@@ -114,6 +115,37 @@ struct __posix_spawnattr {
+   } sigmask, sigdefault;
+ };
+ 
++extern "C" int __getdents64(unsigned int, dirent*, unsigned int);
++
++// Loxy (item 134): close_range(CLOSE_RANGE_CLOEXEC) needs Linux 5.11 (close_range itself 5.9).
++// On older kernels (begonia: 4.14, ENOSYS) every POSIX_SPAWN_CLOEXEC_DEFAULT child exited 127
++// while posix_spawn reported success: netd's dnsmasq never ran (no Wi-Fi hotspot or USB
++// tethering) and neither did clatd. Mark the fds listed in /proc/self/fd instead. Raw syscalls
++// and a stack buffer only: this can run in a vfork child that shares the parent's memory.
++static int cloexec_from_proc_self_fd() {
++  int dir = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++  if (dir == -1) return -1;
++  alignas(dirent) char buf[2048];
++  int n;
++  while ((n = __getdents64(dir, reinterpret_cast<dirent*>(buf), sizeof(buf))) > 0) {
++    for (int off = 0; off < n;) {
++      const dirent* d = reinterpret_cast<const dirent*>(buf + off);
++      off += d->d_reclen;
++      const char* p = d->d_name;
++      if (*p < '0' || *p > '9') continue;
++      int fd = 0;
++      while (*p >= '0' && *p <= '9') fd = fd * 10 + (*p++ - '0');
++      if (fd < 3 || fd == dir) continue;
++      int fd_flags = fcntl(fd, F_GETFD);
++      if (fd_flags != -1 && (fd_flags & FD_CLOEXEC) == 0) {
++        fcntl(fd, F_SETFD, fd_flags | FD_CLOEXEC);
++      }
++    }
++  }
++  close(dir);
++  return n == 0 ? 0 : -1;
++}
++
+ static void ApplyAttrs(short flags, const posix_spawnattr_t* attr) {
+   // POSIX: "If POSIX_SPAWN_SETSIGDEF is set ... signals in sigdefault ...
+   // shall be set to their default actions in the child process."
+@@ -154,7 +186,8 @@ static void ApplyAttrs(short flags, const posix_spawnattr_t* attr) {
+ 
+   if ((flags & POSIX_SPAWN_CLOEXEC_DEFAULT) != 0) {
+     // mark all open fds except stdin/out/err as close-on-exec
+-    if (close_range(3, ~0U, CLOSE_RANGE_CLOEXEC)) _exit(127);
++    // Loxy (item 134): kernels without CLOSE_RANGE_CLOEXEC use /proc/self/fd.
++    if (close_range(3, ~0U, CLOSE_RANGE_CLOEXEC) && cloexec_from_proc_self_fd()) _exit(127);
+   }
+ }
+ 
+-- 
+2.43.0
+

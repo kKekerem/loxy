@@ -1,0 +1,10 @@
+ba40da83cb3552feb7dd8f0cd6f27d59fedb403d Android Developer <developer@aosp.local> Wed Oct 28 11:19:49 2026 +0300 NetBpfLoad: run on the 4.14 begonia kernel
+4b90d98a6911c8afd9a9bb38f12f4f1e4398f8ad Android Developer <developer@aosp.local> Wed Oct 28 11:22:25 2026 +0300 BpfHandler: attach on the 4.14 begonia kernel
+eb36b2c99f638cef28104f7507285bbe4f83c8d9 Android Developer <developer@aosp.local> Wed Oct 28 11:31:45 2026 +0300 BpfHandler: keep netd running when 4.14 lacks stats programs
+6bf2ba51f44a11f5f629807eaaf855671b9c5e97 Android Developer <developer@aosp.local> Thu Oct 29 18:29:22 2026 +0300 NetBpfLoad: don't stop boot on the 4.14 kernel-stats map write
+e5a179b98df1d484c82ac82b068eb5a0d28f1caf Android Developer <developer@aosp.local> Thu Oct 29 19:50:30 2026 +0300 bpf: create ARRAY maps as HASH maps on the begonia 4.14 kernel
+e415c5092c98536b9a47a6f289e6027c26bf7833 Android Developer <developer@aosp.local> Thu Oct 29 19:50:57 2026 +0300 bpf: pass the raw fd when filling legacy array maps
+28469f3f3cee43009522140009c34945b5e29e5c Android Developer <developer@aosp.local> Thu Oct 29 22:57:38 2026 +0300 ClatCoordinator: accept generic bpffs labels on the begonia 4.14 kernel
+148ba110e41e55cde314a4eefbd9e02dc804061a Android Developer <developer@aosp.local> Thu Oct 29 23:54:50 2026 +0300 BpfMap: stop iterating LPM_TRIE maps on kernels before 4.16
+a73312f5617c6290ba00ef1fc29698f4d7b7aff9 Android Developer <developer@aosp.local> Fri Oct 30 00:52:43 2026 +0300 ConnectivityService: skip BPF ringbuf consumers on kernels without ringbuf
+88faafed8005eb5d5873579601581f69ec817b22 Android Developer <developer@aosp.local> Wed Nov 11 01:27:44 2026 +0300 netbpfload.rc: begonia 4.14 chain without reboot_on_failure

@@ -1,0 +1,204 @@
+From 3728c3aa5777e67322b6e412524e4e11bb0569ad Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 14:25:18 +0300
+Subject: [PATCH] =?UTF-8?q?Loxy=20ikonlar:=20uygulama=20ba=C5=9F=C4=B1na?=
+ =?UTF-8?q?=20renk=20(=C4=B0kon=20St=C3=BCdyosu)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+loxy_icon_app_colors düz modlarda uygulamanın zemin/simge rengini değiştirir
+(Resolved.withColors); tema kimliği bu JSON'un özetini içerir, değişince ikonlar
+yeniden çizilir. Anahtar stil anahtarlarına eklendi (canlı güncelleme).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ie3c05d17d3f75a001215533e958c4bff0dc24e84
+---
+ .../loxy/LoxyGlassIconThemeController.java    | 25 ++++++--
+ .../android/launcher3/loxy/LoxyIconStyle.java | 62 ++++++++++++++++++-
+ 2 files changed, 80 insertions(+), 7 deletions(-)
+
+diff --git a/src/com/android/launcher3/loxy/LoxyGlassIconThemeController.java b/src/com/android/launcher3/loxy/LoxyGlassIconThemeController.java
+index 9ee32ad..56007b2 100644
+--- a/src/com/android/launcher3/loxy/LoxyGlassIconThemeController.java
++++ b/src/com/android/launcher3/loxy/LoxyGlassIconThemeController.java
+@@ -58,6 +58,8 @@ public final class LoxyGlassIconThemeController implements IconThemeController {
+     private final LoxyIconStyle.Resolved mResolved;
+     private final LoxyGlassIconRenderer.ShapeSpec mShape;
+     private final String mThemeId;
++    /** Per-app plate / glyph colours of the flat modes (Loxy İkon Stüdyosu). */
++    private final java.util.Map<String, int[]> mAppColors;
+     /** Animated clocks keep their hands: themed with the mode colours, not baked. */
+     @Nullable
+     private final MonoIconThemeController mClockController;
+@@ -68,6 +70,7 @@ public final class LoxyGlassIconThemeController implements IconThemeController {
+         mResolved = resolved;
+         mShape = shape;
+         mThemeId = themeId;
++        mAppColors = resolved.style.appColors(context);
+         mClockController = clockController(resolved);
+     }
+ 
+@@ -80,7 +83,9 @@ public final class LoxyGlassIconThemeController implements IconThemeController {
+             @Nullable String iconMask) {
+         LoxyIconStyle.Resolved resolved = style.resolve(context);
+         int mask = iconMask == null ? 0 : iconMask.hashCode();
+-        return "loxy-glass-v1|" + resolved.bakeKey() + "|shape:" + Integer.toHexString(mask);
++        int apps = style.appColors == null ? 0 : style.appColors.hashCode();
++        return "loxy-glass-v1|" + resolved.bakeKey() + "|shape:" + Integer.toHexString(mask)
++                + "|apps:" + Integer.toHexString(apps);
+     }
+ 
+     /** Creates the controller; {@code shape} is the launcher icon shape (null = G2 squircle). */
+@@ -117,12 +122,13 @@ public final class LoxyGlassIconThemeController implements IconThemeController {
+                         : ThemedBitmap.NOT_SUPPORTED;
+             }
+             int size = factory.iconBitmapSize;
++            LoxyIconStyle.Resolved resolved = forApp(sourceHint);
+             LoxyGlassIconRenderer.Layers layers = LoxyGlassIconRenderer.buildLayers(mContext,
+-                    icon, size, mResolved, mShape, sourceHint, factory.fullResIconDpi);
+-            if (mResolved.style.isDrawTime()) {
++                    icon, size, resolved, mShape, sourceHint, factory.fullResIconDpi);
++            if (resolved.style.isDrawTime()) {
+                 return new Layered(layers.toHardware(), mShape);
+             }
+-            Bitmap baked = LoxyGlassIconRenderer.bake(layers, mResolved, mShape);
++            Bitmap baked = LoxyGlassIconRenderer.bake(layers, resolved, mShape);
+             int iconColor = iconColor(layers);
+             recycle(layers);
+             return new Baked(baked, isGlyphMode(), iconColor);
+@@ -171,6 +177,17 @@ public final class LoxyGlassIconThemeController implements IconThemeController {
+         return null;
+     }
+ 
++    /** The look of one app: its own colours from the İkon Stüdyosu, if it has any. */
++    @NonNull
++    private LoxyIconStyle.Resolved forApp(@Nullable SourceHint hint) {
++        if (mAppColors.isEmpty() || hint == null || hint.getKey() == null
++                || hint.getKey().componentName == null) {
++            return mResolved;
++        }
++        int[] c = mAppColors.get(hint.getKey().componentName.getPackageName());
++        return c == null ? mResolved : mResolved.withColors(c[0], c[1]);
++    }
++
+     private boolean isGlyphMode() {
+         return !LoxyGlassShader.MODE_DEFAULT.equals(mResolved.style.mode());
+     }
+diff --git a/src/com/android/launcher3/loxy/LoxyIconStyle.java b/src/com/android/launcher3/loxy/LoxyIconStyle.java
+index 1efb3b4..5639240 100644
+--- a/src/com/android/launcher3/loxy/LoxyIconStyle.java
++++ b/src/com/android/launcher3/loxy/LoxyIconStyle.java
+@@ -36,6 +36,7 @@ public final class LoxyIconStyle {
+             LoxyKeys.ICON_COLOR_BG,
+             LoxyKeys.ICON_COLOR_GLYPH,
+             LoxyKeys.ICON_COLOR_DETAIL,
++            LoxyKeys.ICON_APP_COLORS,
+             LoxyKeys.ICON_GLASS,
+             LoxyKeys.ICON_SPECULAR,
+             LoxyKeys.ICON_HL_TOP,
+@@ -58,7 +59,7 @@ public final class LoxyIconStyle {
+ 
+     /** Everything at the defaults of the specification. */
+     public static final LoxyIconStyle DEFAULT =
+-            new LoxyIconStyle(new LoxyGlassShader.Params(), null, null, null);
++            new LoxyIconStyle(new LoxyGlassShader.Params(), null, null, null, null);
+ 
+     @NonNull
+     public final LoxyGlassShader.Params params;
+@@ -69,13 +70,18 @@ public final class LoxyIconStyle {
+     public final String colorGlyph;
+     @Nullable
+     public final String colorDetail;
++    /** Raw per-app colours (JSON, Loxy İkon Stüdyosu), null = none. */
++    @Nullable
++    public final String appColors;
+ 
+     private LoxyIconStyle(@NonNull LoxyGlassShader.Params params, @Nullable String colorBg,
+-            @Nullable String colorGlyph, @Nullable String colorDetail) {
++            @Nullable String colorGlyph, @Nullable String colorDetail,
++            @Nullable String appColors) {
+         this.params = params;
+         this.colorBg = colorBg;
+         this.colorGlyph = colorGlyph;
+         this.colorDetail = colorDetail;
++        this.appColors = appColors;
+     }
+ 
+     @NonNull
+@@ -83,7 +89,8 @@ public final class LoxyIconStyle {
+         return new LoxyIconStyle(LoxyGlassShader.Params.read(cr),
+                 role(cr, LoxyKeys.ICON_COLOR_BG),
+                 role(cr, LoxyKeys.ICON_COLOR_GLYPH),
+-                role(cr, LoxyKeys.ICON_COLOR_DETAIL));
++                role(cr, LoxyKeys.ICON_COLOR_DETAIL),
++                role(cr, LoxyKeys.ICON_APP_COLORS));
+     }
+ 
+     @Nullable
+@@ -174,6 +181,13 @@ public final class LoxyIconStyle {
+             // be redrawn.
+             return "bake3:" + p.hash() + ":" + colors + ":" + (night ? 1 : 0);
+         }
++
++        /** This look with an app's own plate / glyph colour (0 keeps the style's colour). */
++        @NonNull
++        Resolved withColors(int plate, int glyphColor) {
++            return new Resolved(style, night, plate != 0 ? plate : bg,
++                    glyphColor != 0 ? glyphColor : glyph, detail, clearTint, clearTintAmount);
++        }
+     }
+ 
+     @NonNull
+@@ -237,6 +251,48 @@ public final class LoxyIconStyle {
+         return new Resolved(this, night, bg, glyph, detail, clearTint, clearAmount);
+     }
+ 
++    /**
++     * Per-app colours of the flat modes (Loxy İkon Stüdyosu): package to {plate, glyph}, 0 for
++     * the style's own colour. Empty outside the flat modes or without overrides.
++     */
++    @NonNull
++    public java.util.Map<String, int[]> appColors(@NonNull Context context) {
++        java.util.Map<String, int[]> out = new java.util.HashMap<>();
++        if (TextUtils.isEmpty(appColors) || !params.flat()) {
++            return out;
++        }
++        try {
++            org.json.JSONObject json = new org.json.JSONObject(appColors);
++            java.util.Iterator<String> it = json.keys();
++            while (it.hasNext()) {
++                String pkg = it.next();
++                org.json.JSONObject o = json.optJSONObject(pkg);
++                if (o == null) {
++                    continue;
++                }
++                int plate = colorOrZero(context, o.optString("bg", ""), true);
++                int glyphColor = colorOrZero(context, o.optString("glyph", ""), false);
++                if (plate != 0 || glyphColor != 0) {
++                    out.put(pkg, new int[] {plate, glyphColor});
++                }
++            }
++        } catch (org.json.JSONException e) {
++            // Malformed: no per-app colours.
++        }
++        return out;
++    }
++
++    private static int colorOrZero(Context context, @Nullable String value, boolean plate) {
++        if (TextUtils.isEmpty(value)) {
++            return 0;
++        }
++        String v = value.trim();
++        if (LoxyIconColors.isWallpaperRole(v)) {
++            return LoxyIconColors.wallpaper(context, v, plate);
++        }
++        return color(context, v, 0);
++    }
++
+     /**
+      * A duo / trio colour: {@code value} ("#RRGGBB", Monet role or wallpaper role), else
+      * {@code def}. {@code plate}: the wallpaper roles take the plate tone.
+-- 
+2.43.0
+

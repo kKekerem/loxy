@@ -1,0 +1,56 @@
+From 3bfd8aae38d1668ba43e4848d4790eb66565ad0b Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 10 Nov 2026 22:03:41 +0300
+Subject: [PATCH] SystemUI: no heads-up while the Loxy island shows the
+ notification
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I3c70def85962a17b8cec6b8b3dc22ac87280c498
+---
+ .../CommonVisualInterruptionSuppressors.kt      | 17 +++++++++++++++++
+ .../VisualInterruptionDecisionProviderImpl.kt   |  1 +
+ 2 files changed, 18 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
+index 7313a4cfd..a6f1fe041 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/CommonVisualInterruptionSuppressors.kt
+@@ -160,6 +160,23 @@ class PeekDndSuppressor :
+     override fun shouldSuppress(entry: NotificationEntry) = entry.shouldSuppressPeek()
+ }
+ 
++/**
++ * Loxy: with the "Adadan" notification style (loxy_notif_anim = island) the dynamic island shows
++ * new notifications itself (LoxyServices LiveActivityListener); no heads-up on top of it.
++ * Full-screen notifications (calls, alarms) keep their own UI.
++ */
++class PeekLoxyIslandSuppressor :
++    VisualInterruptionFilter(types = setOf(PEEK), reason = "shown by the Loxy island") {
++    override fun shouldSuppress(entry: NotificationEntry) =
++        com.android.systemui.loxy.LoxyPrefs.getString(com.loxy.common.LoxyKeys.NOTIF_ANIM, "") ==
++            "island" &&
++            com.android.systemui.loxy.LoxyPrefs.getBool(
++                com.android.systemui.loxy.LoxySysuiKeys.ISLAND_VISIBLE,
++                false,
++            ) &&
++            entry.sbn.notification.fullScreenIntent == null
++}
++
+ class PeekNotImportantSuppressor :
+     VisualInterruptionFilter(types = setOf(PEEK), reason = "importance < HIGH") {
+     override fun shouldSuppress(entry: NotificationEntry) = entry.importance < IMPORTANCE_HIGH
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+index aeb144a83..1f5358585 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/interruption/VisualInterruptionDecisionProviderImpl.kt
+@@ -168,6 +168,7 @@ constructor(
+         addFilter(PeekAlreadyBubbledSuppressor(statusBarStateController, bubbles))
+         addFilter(PeekDndSuppressor())
+         addFilter(PeekNotImportantSuppressor())
++        addFilter(PeekLoxyIslandSuppressor())
+         addCondition(PeekDeviceNotInUseSuppressor(powerManager, statusBarStateController))
+         addFilter(PeekOldWhenSuppressor(systemClock))
+         addFilter(PulseEffectSuppressor())
+-- 
+2.43.0
+

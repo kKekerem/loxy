@@ -1,0 +1,47 @@
+From 7aa6f01ffe6eb0bae11ac6e9cf50c969800da675 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 13:44:40 +0300
+Subject: [PATCH] libxs: android::base::Trim(const std::string&) for the
+ mtk-neuron HAL
+
+AOSP 17 libbase only has the header template, so the neuron service failed to link
+and IApuwareUtils never came up; camerahalserver waits for it and the camera list
+stayed empty.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ shims/libxs/libxs.cpp | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/shims/libxs/libxs.cpp b/shims/libxs/libxs.cpp
+index eef3d41..cd687b1 100644
+--- a/shims/libxs/libxs.cpp
++++ b/shims/libxs/libxs.cpp
+@@ -10,6 +10,7 @@
+ #include <string>
+ 
+ #include <android-base/file.h>
++#include <android-base/strings.h>
+ #include <system/audio.h>
+ #include <ui/GraphicBufferMapper.h>
+ #include <ui/Rect.h>
+@@ -105,6 +106,16 @@ bool _ZN7android4base15WriteStringToFdERKNSt3__112basic_stringIcNS1_11char_trait
+     return android::base::WriteStringToFd(content, fd);
+ }
+ 
++// android::base::Trim(const std::string&): AOSP 17 has only the header template. A class
++// return type keeps the C++ calling convention (hidden result pointer) under C linkage.
++#pragma clang diagnostic push
++#pragma clang diagnostic ignored "-Wreturn-type-c-linkage"
++std::string _ZN7android4base4TrimERKNSt3__112basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEE(
++        const std::string& s) {
++    return android::base::Trim(s);
++}
++#pragma clang diagnostic pop
++
+ // ------------------------------------------------------------ String8 (libcam.halsensor)
+ void _ZN7android7String87toUpperEv(String8* self) {
+     std::string s(self->c_str());
+-- 
+2.43.0
+

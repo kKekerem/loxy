@@ -1,0 +1,5 @@
+2a009a5773faccc5a7e9bd3ee701320a4677dbaa Loxy OS <uzem@klu.edu.tr> Thu Oct 15 19:13:43 2026 +0300 Loxy: keyboard themes (auto/glass/dark/light/amoled/accent), typing animations, glow trail, animated emoji
+a7f7e2491b4047a4e75fbbc084d11c736bc98bfa Android Developer <developer@aosp.local> Tue Nov 10 22:43:29 2026 +0300 Loxy klavye: tuş düzenleyici, yükseklik, renkler, Türkçe Q/F
+160b2cdeaac36fec8ac1947af07518d5b139df3f Android Developer <developer@aosp.local> Tue Nov 10 22:46:27 2026 +0300 Loxy klavye: Türkçe ana sözlük (main_tr.dict)
+d6bac737d387eabb74f39e790a51008f179aaac7 Android Developer <developer@aosp.local> Tue Nov 10 22:50:59 2026 +0300 Loxy klavye: renk rolleri ve düzene göre tuş sırası
+800b60c3c03929496367d14609eada9f7275c9e7 Android Developer <developer@aosp.local> Wed Nov 11 03:29:09 2026 +0300 LoxyKbSettings: arka plan sabitleri ilk kullanımdan önce

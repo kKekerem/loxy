@@ -1,0 +1,180 @@
+From 9f8026b3cc9f876512758747258976a93c2abe1f Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 23 Oct 2026 05:02:43 +0300
+Subject: [PATCH] Build fixes: Lawnicons preprocessed, theme overlay links
+
+- Lawnicons targets SDK >= 30 and is v2 signed: preprocessed: true.
+- FrameworkLoxyOverlay: useDisabledAlpha is a private framework attr (*android:),
+  and the One UI card drawables use the overlay's own oneui_* dimens instead of
+  SettingsLib ones that do not exist in the framework.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ Android.bp                                       |  3 +++
+ .../res/drawable/oneui_card_grouped_bottom.xml   |  8 ++++----
+ .../res/drawable/oneui_card_grouped_single.xml   | 16 ++++++++--------
+ .../res/drawable/oneui_card_grouped_top.xml      |  8 ++++----
+ .../res/drawable/oneui_category_chip_bg.xml      |  6 +++---
+ .../res/drawable/oneui_pill_bottom_bar_bg.xml    |  2 +-
+ .../FrameworkLoxyOverlay/res/values/styles.xml   |  2 +-
+ 7 files changed, 24 insertions(+), 21 deletions(-)
+
+diff --git a/Android.bp b/Android.bp
+index 7361941..ad83202 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -284,10 +284,13 @@ prebuilt_etc {
+ }
+ 
+ // Lawnicons 2.19.0 (Apache-2.0), the bundled icon pack. Kept with its own signature.
++// targetSdk >= 30: signed with APK signature v2, so the build must not touch it
++// (preprocessed: already zipaligned, no compressed JNI libs).
+ android_app_import {
+     name: "Lawnicons",
+     apk: "prebuilt/apps/Lawnicons/Lawnicons.apk",
+     presigned: true,
++    preprocessed: true,
+     product_specific: true,
+     dex_preopt: {
+         enabled: false,
+diff --git a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_bottom.xml b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_bottom.xml
+index ffaa1f8..087948c 100644
+--- a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_bottom.xml
++++ b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_bottom.xml
+@@ -6,8 +6,8 @@
+             <corners
+                 android:topLeftRadius="0dp"
+                 android:topRightRadius="0dp"
+-                android:bottomLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:bottomRightRadius="@dimen/settingslib_card_corner_radius" />
++                android:bottomLeftRadius="@dimen/oneui_card_corner_radius"
++                android:bottomRightRadius="@dimen/oneui_card_corner_radius" />
+             <solid android:color="@android:color/white" />
+         </shape>
+     </item>
+@@ -16,8 +16,8 @@
+             <corners
+                 android:topLeftRadius="0dp"
+                 android:topRightRadius="0dp"
+-                android:bottomLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:bottomRightRadius="@dimen/settingslib_card_corner_radius" />
++                android:bottomLeftRadius="@dimen/oneui_card_corner_radius"
++                android:bottomRightRadius="@dimen/oneui_card_corner_radius" />
+             <solid android:color="?android:attr/colorBackgroundFloating" />
+         </shape>
+     </item>
+diff --git a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_single.xml b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_single.xml
+index e1003f2..699b9fa 100644
+--- a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_single.xml
++++ b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_single.xml
+@@ -4,20 +4,20 @@
+     <item android:id="@android:id/mask">
+         <shape android:shape="rectangle">
+             <corners
+-                android:topLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:topRightRadius="@dimen/settingslib_card_corner_radius"
+-                android:bottomLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:bottomRightRadius="@dimen/settingslib_card_corner_radius" />
++                android:topLeftRadius="@dimen/oneui_card_corner_radius"
++                android:topRightRadius="@dimen/oneui_card_corner_radius"
++                android:bottomLeftRadius="@dimen/oneui_card_corner_radius"
++                android:bottomRightRadius="@dimen/oneui_card_corner_radius" />
+             <solid android:color="@android:color/white" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+             <corners
+-                android:topLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:topRightRadius="@dimen/settingslib_card_corner_radius"
+-                android:bottomLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:bottomRightRadius="@dimen/settingslib_card_corner_radius" />
++                android:topLeftRadius="@dimen/oneui_card_corner_radius"
++                android:topRightRadius="@dimen/oneui_card_corner_radius"
++                android:bottomLeftRadius="@dimen/oneui_card_corner_radius"
++                android:bottomRightRadius="@dimen/oneui_card_corner_radius" />
+             <solid android:color="?android:attr/colorBackgroundFloating" />
+         </shape>
+     </item>
+diff --git a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_top.xml b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_top.xml
+index a8a4842..e15dc49 100644
+--- a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_top.xml
++++ b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_card_grouped_top.xml
+@@ -4,8 +4,8 @@
+     <item android:id="@android:id/mask">
+         <shape android:shape="rectangle">
+             <corners
+-                android:topLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:topRightRadius="@dimen/settingslib_card_corner_radius"
++                android:topLeftRadius="@dimen/oneui_card_corner_radius"
++                android:topRightRadius="@dimen/oneui_card_corner_radius"
+                 android:bottomLeftRadius="0dp"
+                 android:bottomRightRadius="0dp" />
+             <solid android:color="@android:color/white" />
+@@ -14,8 +14,8 @@
+     <item>
+         <shape android:shape="rectangle">
+             <corners
+-                android:topLeftRadius="@dimen/settingslib_card_corner_radius"
+-                android:topRightRadius="@dimen/settingslib_card_corner_radius"
++                android:topLeftRadius="@dimen/oneui_card_corner_radius"
++                android:topRightRadius="@dimen/oneui_card_corner_radius"
+                 android:bottomLeftRadius="0dp"
+                 android:bottomRightRadius="0dp" />
+             <solid android:color="?android:attr/colorBackgroundFloating" />
+diff --git a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_category_chip_bg.xml b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_category_chip_bg.xml
+index 6bf15d5..88b7ab0 100644
+--- a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_category_chip_bg.xml
++++ b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_category_chip_bg.xml
+@@ -2,19 +2,19 @@
+ <selector xmlns:android="http://schemas.android.com/apk/res/android">
+     <item android:state_selected="true">
+         <shape android:shape="rectangle">
+-            <corners android:radius="@dimen/settingslib_category_chip_corner_radius" />
++            <corners android:radius="@dimen/oneui_category_chip_radius" />
+             <solid android:color="?android:attr/colorAccent" />
+         </shape>
+     </item>
+     <item android:state_checked="true">
+         <shape android:shape="rectangle">
+-            <corners android:radius="@dimen/settingslib_category_chip_corner_radius" />
++            <corners android:radius="@dimen/oneui_category_chip_radius" />
+             <solid android:color="?android:attr/colorAccent" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+-            <corners android:radius="@dimen/settingslib_category_chip_corner_radius" />
++            <corners android:radius="@dimen/oneui_category_chip_radius" />
+             <solid android:color="?android:attr/colorBackgroundFloating" />
+             <stroke android:width="1dp" android:color="?android:attr/colorButtonNormal" />
+         </shape>
+diff --git a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_pill_bottom_bar_bg.xml b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_pill_bottom_bar_bg.xml
+index e7fd4f4..f172281 100644
+--- a/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_pill_bottom_bar_bg.xml
++++ b/overlay/theme/FrameworkLoxyOverlay/res/drawable/oneui_pill_bottom_bar_bg.xml
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <shape xmlns:android="http://schemas.android.com/apk/res/android"
+     android:shape="rectangle">
+-    <corners android:radius="@dimen/settingslib_bottom_bar_corner_radius" />
++    <corners android:radius="@dimen/oneui_bottom_bar_radius" />
+     <solid android:color="?android:attr/colorBackgroundFloating" />
+     <padding
+         android:left="16dp"
+diff --git a/overlay/theme/FrameworkLoxyOverlay/res/values/styles.xml b/overlay/theme/FrameworkLoxyOverlay/res/values/styles.xml
+index 5c59acf..92351e9 100644
+--- a/overlay/theme/FrameworkLoxyOverlay/res/values/styles.xml
++++ b/overlay/theme/FrameworkLoxyOverlay/res/values/styles.xml
+@@ -28,7 +28,7 @@
+         <item name="android:indeterminateDrawable">@*android:drawable/seekbar_track_material</item>
+         <item name="android:thumb">@*android:drawable/seekbar_thumb_material_anim</item>
+         <item name="android:splitTrack">false</item>
+-        <item name="android:useDisabledAlpha">false</item>
++        <item name="*android:useDisabledAlpha">false</item>
+         <item name="android:focusable">true</item>
+         <item name="android:paddingStart">16dip</item>
+         <item name="android:paddingEnd">16dip</item>
+-- 
+2.43.0
+

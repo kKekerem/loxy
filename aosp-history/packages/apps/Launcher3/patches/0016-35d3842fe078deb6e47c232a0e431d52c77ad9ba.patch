@@ -1,0 +1,950 @@
+From 35d3842fe078deb6e47c232a0e431d52c77ad9ba Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 22 Oct 2026 21:18:48 +0300
+Subject: [PATCH] Loxy: finish the glass icon renderer and plug it into the
+ icon theme
+
+ThemeManager now uses LoxyGlassIconThemeController whenever loxy_icon_mode
+(or a legacy loxy_icon_recolor value) or the default-mode glass coat / tilt
+asks for it. The theme code carries the hash of every baked value, the
+colour roles, light / dark and the shape mask, so the icon cache is rebuilt
+when one of them changes; light / dark is a configuration change and is
+now observed too. The launcher observes every loxy_icon_* key.
+
+LoxyLayeredIconDrawable draws the clear modes and the tilt live: the clear
+modes sample the one shared blurred wallpaper texture (LoxyWallpaperBackdrop,
+dual-pass Kawase, rebuilt on wallpaper or frost change, re-sampled while the
+home screen scrolls), the tilt moves the foreground and turns the edge light
+with accelerometer driven springs. Live values apply without a cache rebuild.
+Weak GPUs draw the Canvas fallback with an opaque acrylic plate.
+
+Reading the wallpaper bitmap needs READ_WALLPAPER_INTERNAL; without it the
+backdrop is an acrylic gradient of the wallpaper colours.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I32025b6c34de1a42d9be035b6c0aa19881bf17c4
+---
+ .../launcher3/graphics/ThemeManager.kt        |  47 +-
+ .../launcher3/loxy/LoxyLauncherSettings.java  |  10 +-
+ .../loxy/LoxyLayeredIconDrawable.java         | 466 ++++++++++++++++++
+ .../launcher3/loxy/LoxyWallpaperBackdrop.java | 313 ++++++++++++
+ 4 files changed, 822 insertions(+), 14 deletions(-)
+ create mode 100644 src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+ create mode 100644 src/com/android/launcher3/loxy/LoxyWallpaperBackdrop.java
+
+diff --git a/src/com/android/launcher3/graphics/ThemeManager.kt b/src/com/android/launcher3/graphics/ThemeManager.kt
+index f33b0b1..0e777ed 100644
+--- a/src/com/android/launcher3/graphics/ThemeManager.kt
++++ b/src/com/android/launcher3/graphics/ThemeManager.kt
+@@ -16,7 +16,9 @@
+ 
+ package com.android.launcher3.graphics
+ 
++import android.content.ComponentCallbacks
+ import android.content.Context
++import android.content.res.Configuration
+ import android.content.res.Resources
+ import androidx.annotation.AnyThread
+ import com.android.launcher3.LauncherPrefChangeListener
+@@ -37,7 +39,8 @@ import com.android.launcher3.icons.DotRenderer.IconShapeInfo
+ import com.android.launcher3.icons.GraphicsUtils.generateIconShape
+ import com.android.launcher3.icons.IconShape
+ import com.android.launcher3.icons.IconThemeController
+-import com.android.launcher3.loxy.LoxyIconThemeController
++import com.android.launcher3.loxy.LoxyGlassIconThemeController
++import com.android.launcher3.loxy.LoxyIconStyle
+ import com.android.launcher3.loxy.LoxyLauncherSettings
+ import com.android.launcher3.shapes.IconShapeModel.Companion.DEFAULT_ICON_RADIUS
+ import com.android.launcher3.shapes.ShapesProvider
+@@ -113,13 +116,15 @@ constructor(
+             iconState.closeController()
+         }
+ 
+-        // Loxy: icon recolour and icon pack are part of the icon theme, a change goes through
+-        // the regular theme change path (icon cache cleared, model reloaded).
++        // Loxy: icon mode / glass values and icon pack are part of the icon theme, a change goes
++        // through the regular theme change path (icon cache cleared, model reloaded). Values
++        // that are only drawn live (clear modes, tilt) leave the theme code as it is and are
++        // applied by LoxyLayeredIconDrawable.
+         val loxySettings = LoxyLauncherSettings.get(context)
+         val loxyListener =
+             LoxyLauncherSettings.Listener { key ->
+                 if (
+-                    key == LoxyKeys.ICON_RECOLOR ||
++                    LoxyIconStyle.isStyleKey(key) ||
+                         key == LoxyKeys.ICON_PACK ||
+                         key == LoxyKeys.ACCENT_COLOR ||
+                         key == LoxyKeys.THEME_MODE ||
+@@ -129,6 +134,16 @@ constructor(
+             }
+         loxySettings.addListener(loxyListener)
+         lifecycle.addCloseable { loxySettings.removeListener(loxyListener) }
++
++        // Loxy: the baked icon colours follow light / dark, which is a configuration change.
++        val loxyConfigCallbacks =
++            object : ComponentCallbacks {
++                override fun onConfigurationChanged(newConfig: Configuration) = verifyIconState()
++
++                @Deprecated("Deprecated in Java") override fun onLowMemory() {}
++            }
++        context.registerComponentCallbacks(loxyConfigCallbacks)
++        lifecycle.addCloseable { context.unregisterComponentCallbacks(loxyConfigCallbacks) }
+     }
+ 
+     private fun verifyIconState() {
+@@ -202,13 +217,22 @@ constructor(
+                 }
+ 
+         val themeKey = themePreference.value
+-        // Loxy: forced recolour replaces the user icon theme, the icon pack is appended so that
+-        // the icon cache state (LauncherIconProvider.updateSystemState) changes with it.
++        // Loxy: the glass icon renderer (loxy_icon_mode and the glass keys, legacy
++        // loxy_icon_recolor values map onto its modes) replaces the user icon theme. Its theme
++        // id carries the hash of every baked value, the colours, light / dark and the shape, so
++        // the icon cache (LauncherIconProvider.updateSystemState) is rebuilt when one changes.
++        // The icon pack is appended for the same reason.
+         val loxySettings = LoxyLauncherSettings.get(context)
+-        val loxyController = LoxyIconThemeController.forMode(loxySettings.iconRecolor)
++        val loxyStyle =
++            try {
++                LoxyIconStyle.read(context.contentResolver)
++            } catch (e: RuntimeException) {
++                LoxyIconStyle.DEFAULT
++            }
++        val loxyGlass = loxyStyle.isActive(themeKey != null)
+         val loxyPack = loxySettings.iconPack
+         var themeCode =
+-            if (loxyController != null) loxyController.themeID
++            if (loxyGlass) LoxyGlassIconThemeController.themeIdFor(context, loxyStyle, iconMask)
+             else themeKey?.toString() ?: "no-theme"
+         if (loxyPack.isNotEmpty()) themeCode = "$themeCode|pack:$loxyPack"
+         // Loxy: the built-in icon set is drawn with the accent and the light / dark surface.
+@@ -221,8 +245,11 @@ constructor(
+                 oldState.themeController
+             } else {
+                 oldState?.closeController()
+-                loxyController
+-                    ?: themeKey?.run { iconThemeFactories[factoryId]?.createController(themeId) }
++                if (loxyGlass) {
++                    LoxyGlassIconThemeController.create(context, loxyStyle, iconShape, themeCode)
++                } else {
++                    themeKey?.run { iconThemeFactories[factoryId]?.createController(themeId) }
++                }
+             }
+ 
+         return IconState(
+diff --git a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+index 45b6d02..d3717db 100644
+--- a/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
++++ b/src/com/android/launcher3/loxy/LoxyLauncherSettings.java
+@@ -213,10 +213,12 @@ public final class LoxyLauncherSettings {
+             }
+         };
+         try {
+-            for (String key : OBSERVED_KEYS) {
+-                mResolver.registerContentObserver(LoxyKeys.uri(key), false, mObserver);
+-            }
+-            for (String key : MATERIAL_KEYS) {
++            // Each key once: a key registered twice would be reported twice.
++            Set<String> keys = new java.util.LinkedHashSet<>();
++            Collections.addAll(keys, OBSERVED_KEYS);
++            Collections.addAll(keys, MATERIAL_KEYS);
++            Collections.addAll(keys, LoxyIconStyle.KEYS);
++            for (String key : keys) {
+                 mResolver.registerContentObserver(LoxyKeys.uri(key), false, mObserver);
+             }
+         } catch (RuntimeException e) {
+diff --git a/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java b/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+new file mode 100644
+index 0000000..ec80450
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyLayeredIconDrawable.java
+@@ -0,0 +1,466 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.annotation.TargetApi;
++import android.content.Context;
++import android.graphics.BitmapShader;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.ColorFilter;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.hardware.Sensor;
++import android.hardware.SensorEvent;
++import android.hardware.SensorEventListener;
++import android.hardware.SensorManager;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++import android.view.View;
++import android.view.ViewTreeObserver;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.icons.BitmapInfo;
++import com.android.launcher3.icons.FastBitmapDrawable;
++import com.android.launcher3.icons.FastBitmapDrawableDelegate;
++import com.android.launcher3.icons.FastBitmapDrawableDelegate.DelegateFactory;
++import com.android.launcher3.icons.IconShape;
++import com.loxy.common.LoxyGlassShader;
++import com.loxy.common.LoxySpringValue;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.Set;
++import java.util.WeakHashMap;
++
++/**
++ * Live (draw time) Loxy glass icon: the clear modes and a tilt above zero
++ * (LOXY_SIMGE_VE_ANIMASYON_SARTNAMESI.md §1.4). The layers of the icon stay apart and are drawn
++ * with the shared AGSL glass program every time the icon is recorded:
++ * <ul>
++ *   <li>clear modes sample the one shared blurred wallpaper texture
++ *       ({@link LoxyWallpaperBackdrop}) at the icon's screen position, re-sampled when the
++ *       home screen scrolls;</li>
++ *   <li>the tilt moves the foreground over the background (parallax) and turns the edge light
++ *       (shimmer) with two springs driven by the accelerometer;</li>
++ *   <li>the live glass values (light, refraction, frost...) apply without rebuilding the icon
++ *       cache: a style change only redraws these icons.</li>
++ * </ul>
++ * Weak GPUs (quality tier 2+) and devices without RuntimeShader draw the Canvas fallback: no
++ * refraction, dispersion or tilt, the clear modes become an opaque acrylic plate.
++ */
++public final class LoxyLayeredIconDrawable {
++
++    private static final String TAG = "LoxyLayeredIcon";
++
++    /** Spring of the tilt parallax {stiffness, damping ratio}: soft, slightly under damped. */
++    private static final float[] TILT_SPRING = {220f, 0.78f};
++    /** Foreground travel at full tilt, share of the content size. */
++    private static final float TILT_TRAVEL = 0.05f;
++    /** Light rotation at full tilt (radians). */
++    private static final float TILT_SHIMMER = 0.55f;
++
++    private LoxyLayeredIconDrawable() { }
++
++    /** Starts the shared live state (style observer, backdrop listener). Idempotent. */
++    public static void ensureLiveUpdates(@NonNull Context context) {
++        LiveState.get(context);
++    }
++
++    // ------------------------------------------------------------------ factory
++
++    /** Delegate factory stored in the icon's BitmapInfo; keeps no per-view state. */
++    static final class Factory implements DelegateFactory {
++        private final LoxyGlassIconRenderer.Layers mLayers;
++        private final LoxyGlassIconRenderer.ShapeSpec mShape;
++
++        Factory(@NonNull LoxyGlassIconRenderer.Layers layers,
++                @NonNull LoxyGlassIconRenderer.ShapeSpec shape) {
++            mLayers = layers;
++            mShape = shape;
++        }
++
++        @NonNull
++        @Override
++        public FastBitmapDrawableDelegate newDelegate(@NonNull BitmapInfo bitmapInfo,
++                @NonNull IconShape iconShape, @NonNull Paint paint,
++                @NonNull FastBitmapDrawable host) {
++            LiveState state = LiveState.peek();
++            if (state == null) {
++                // The controller always starts the live state first; be safe anyway.
++                return FastBitmapDrawableDelegate.SimpleDrawableDelegate.INSTANCE;
++            }
++            return new Delegate(state, mLayers, mShape, host);
++        }
++    }
++
++    // ------------------------------------------------------------------ delegate
++
++    /** Draws one live glass icon. */
++    static final class Delegate implements FastBitmapDrawableDelegate {
++        private final LiveState mState;
++        private final LoxyGlassIconRenderer.Layers mLayers;
++        private final LoxyGlassIconRenderer.ShapeSpec mShape;
++        private final FastBitmapDrawable mHost;
++        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
++        private final LoxyWallpaperBackdrop.Sampler mSampler = new LoxyWallpaperBackdrop.Sampler();
++        private final Matrix mCanvasMatrix = new Matrix();
++        private final RectF mMapped = new RectF();
++        private final int[] mLoc = new int[2];
++        @Nullable private LoxyGlassIconRenderer.LayerShaders mShaders;
++        @Nullable private Path mShapePath;
++        private int mAlpha = 255;
++        private boolean mVisible;
++
++        Delegate(LiveState state, LoxyGlassIconRenderer.Layers layers,
++                LoxyGlassIconRenderer.ShapeSpec shape, FastBitmapDrawable host) {
++            mState = state;
++            mLayers = layers;
++            mShape = shape;
++            mHost = host;
++            state.register(this);
++        }
++
++        void invalidate() {
++            mHost.invalidateSelf();
++        }
++
++        boolean isVisible() {
++            return mVisible;
++        }
++
++        @Override
++        public void drawContent(@NonNull BitmapInfo info, @NonNull IconShape iconShape,
++                @NonNull Canvas canvas, @NonNull Rect bounds, @NonNull Paint paint) {
++            if (bounds.isEmpty()) {
++                return;
++            }
++            LoxyIconStyle.Resolved r = mState.resolved();
++            LoxyGlassShader.Params p = r.style.params;
++            int size = mLayers.size;
++            float area = LoxyGlassIconRenderer.AREA;
++
++            canvas.drawBitmap(iconShape.shadowLayer, null, bounds, paint);
++
++            float tilt = p.tiltEffective();
++            float fgDx = 0f;
++            float fgDy = 0f;
++            float shimmer = 0f;
++            if (tilt > 0f) {
++                fgDx = mState.tiltX() * tilt * TILT_TRAVEL * size;
++                fgDy = mState.tiltY() * tilt * TILT_TRAVEL * size;
++                shimmer = mState.tiltX() * tilt * TILT_SHIMMER;
++            }
++
++            BitmapShader backdrop = null;
++            if (p.isClearMode()) {
++                mState.backdrop().ensure(p.frost);
++                hookScroll();
++                backdrop = sampleBackdrop(canvas, bounds, size, area);
++            }
++
++            int save = canvas.save();
++            canvas.translate(bounds.left, bounds.top);
++            canvas.scale(bounds.width() / (float) size, bounds.height() / (float) size);
++            canvas.scale(area, area, size / 2f, size / 2f);
++            boolean shaderPath = LoxyGlassShader.isSupported() && !p.lowTier()
++                    && (!p.isClearMode() || backdrop != null);
++            if (shaderPath) {
++                drawWithShader(canvas, r, p, size, bounds.width() * area, backdrop, shimmer,
++                        fgDx, fgDy);
++            } else {
++                if (mShapePath == null) {
++                    mShapePath = mShape.pathFor(size);
++                }
++                LoxyGlassIconRenderer.drawFallback(canvas, mLayers, r, p, mShapePath,
++                        mState.backdrop().averageColor(), fgDx, fgDy, mAlpha);
++            }
++            canvas.restoreToCount(save);
++        }
++
++        @TargetApi(Build.VERSION_CODES.TIRAMISU)
++        private void drawWithShader(Canvas canvas, LoxyIconStyle.Resolved r,
++                LoxyGlassShader.Params p, int size, float drawnPx, @Nullable BitmapShader backdrop,
++                float shimmer, float fgDx, float fgDy) {
++            if (mShaders == null) {
++                mShaders = new LoxyGlassIconRenderer.LayerShaders(mLayers);
++            }
++            mPaint.setAlpha(mAlpha);
++            LoxyGlassShader.Program program = mState.program();
++            float pxSize = size / Math.max(1f, drawnPx);
++            LoxyGlassIconRenderer.drawShader(canvas, program, mPaint, mLayers, mShaders, r, p,
++                    mShape, pxSize, backdrop, shimmer, fgDx, fgDy);
++        }
++
++        /** Places the shared backdrop at the screen position of the content square. */
++        @Nullable
++        private BitmapShader sampleBackdrop(Canvas canvas, Rect bounds, int size, float area) {
++            float originX = 0f;
++            float originY = 0f;
++            float scale = bounds.width() * area / size;
++            View view = hostView();
++            if (view != null) {
++                view.getLocationOnScreen(mLoc);
++                originX = mLoc[0];
++                originY = mLoc[1];
++            }
++            // Position of the bounds inside the view (compound drawable offset, scroll).
++            mMapped.set(bounds);
++            canvas.getMatrix(mCanvasMatrix);
++            mCanvasMatrix.mapRect(mMapped);
++            float scaleX = bounds.width() == 0 ? 1f : mMapped.width() / bounds.width();
++            float inset = mMapped.width() * (1f - area) / 2f;
++            originX += mMapped.left + inset;
++            originY += mMapped.top + inset;
++            return mState.backdrop().sample(mSampler, originX, originY, scale * scaleX);
++        }
++
++        @Nullable
++        private View hostView() {
++            Object cb = mHost.getCallback();
++            return cb instanceof View ? (View) cb : null;
++        }
++
++        /** Re-samples the backdrop while the home screen scrolls. */
++        private void hookScroll() {
++            View view = hostView();
++            if (view != null && view.isAttachedToWindow()) {
++                mState.hookScroll(view.getViewTreeObserver());
++            }
++        }
++
++        @Override
++        public void setAlpha(int alpha) {
++            mAlpha = alpha;
++        }
++
++        @Override
++        public void updateFilter(@Nullable ColorFilter filter) {
++            mPaint.setColorFilter(filter);
++        }
++
++        @Override
++        public void onVisibilityChanged(boolean isVisible) {
++            if (mVisible != isVisible) {
++                mVisible = isVisible;
++                mState.onVisibilityChanged();
++            }
++        }
++
++        @Override
++        public boolean isThemed() {
++            return mState.resolved().style.params.usesGlyph();
++        }
++
++        @Override
++        public int getIconColor(@NonNull BitmapInfo info) {
++            LoxyGlassShader.Params p = mState.resolved().style.params;
++            if (p.isClearMode()) {
++                return Color.WHITE;
++            }
++            return Color.alpha(mLayers.fgAverage) != 0 && p.usesGlyph() ? mLayers.fgAverage
++                    : FastBitmapDrawableDelegate.super.getIconColor(info);
++        }
++    }
++
++    // ------------------------------------------------------------------ shared live state
++
++    /**
++     * Process wide state of the live icons: the current style (live values), the shared
++     * program, the backdrop, the tilt springs and the registry used for redraws.
++     */
++    static final class LiveState implements SensorEventListener {
++        private static volatile LiveState sInstance;
++
++        static LiveState get(Context context) {
++            LiveState s = sInstance;
++            if (s == null) {
++                synchronized (LiveState.class) {
++                    s = sInstance;
++                    if (s == null) {
++                        Context app = context.getApplicationContext();
++                        s = new LiveState(app != null ? app : context);
++                        sInstance = s;
++                    }
++                }
++            }
++            return s;
++        }
++
++        @Nullable
++        static LiveState peek() {
++            return sInstance;
++        }
++
++        private final Context mContext;
++        private final Handler mMain = new Handler(Looper.getMainLooper());
++        private final LoxyWallpaperBackdrop mBackdrop;
++        /** Every live delegate, weakly held. Main thread only. */
++        private final Set<Delegate> mDelegates =
++                Collections.newSetFromMap(new WeakHashMap<>());
++        private final Set<ViewTreeObserver> mHooked =
++                Collections.newSetFromMap(new WeakHashMap<>());
++        private volatile LoxyIconStyle.Resolved mResolved;
++        @Nullable private LoxyGlassShader.Program mProgram;
++
++        private final LoxySpringValue mTiltX;
++        private final LoxySpringValue mTiltY;
++        private boolean mSensorOn;
++        private float mBaseX = Float.NaN;
++        private float mBaseY = Float.NaN;
++
++        private final ViewTreeObserver.OnScrollChangedListener mScrollListener =
++                this::invalidateVisibleClear;
++
++        private LiveState(Context context) {
++            mContext = context;
++            mBackdrop = LoxyWallpaperBackdrop.get(context);
++            mResolved = LoxyIconStyle.read(context.getContentResolver()).resolve(context);
++            LoxySpringValue.Listener redraw = (value, velocity, settled) -> invalidateVisible();
++            mTiltX = new LoxySpringValue(0f, TILT_SPRING, redraw);
++            mTiltY = new LoxySpringValue(0f, TILT_SPRING, redraw);
++            mBackdrop.addListener(this::invalidateAll);
++            LoxyLauncherSettings.get(context).addListener(key -> {
++                if (LoxyIconStyle.isStyleKey(key)
++                        || com.loxy.common.LoxyKeys.ACCENT_COLOR.equals(key)
++                        || com.loxy.common.LoxyKeys.THEME_MODE.equals(key)) {
++                    refreshStyle();
++                }
++            });
++        }
++
++        LoxyWallpaperBackdrop backdrop() {
++            return mBackdrop;
++        }
++
++        LoxyIconStyle.Resolved resolved() {
++            return mResolved;
++        }
++
++        float tiltX() {
++            return mTiltX.value();
++        }
++
++        float tiltY() {
++            return mTiltY.value();
++        }
++
++        @TargetApi(Build.VERSION_CODES.TIRAMISU)
++        LoxyGlassShader.Program program() {
++            if (mProgram == null) {
++                mProgram = new LoxyGlassShader.Program();
++            }
++            return mProgram;
++        }
++
++        /** Re-reads the style (live values) and redraws every live icon. */
++        void refreshStyle() {
++            try {
++                mResolved = LoxyIconStyle.read(mContext.getContentResolver()).resolve(mContext);
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Unable to read the icon style", e);
++            }
++            updateSensor();
++            invalidateAll();
++        }
++
++        void register(Delegate d) {
++            if (Looper.myLooper() == Looper.getMainLooper()) {
++                mDelegates.add(d);
++            } else {
++                mMain.post(() -> mDelegates.add(d));
++            }
++        }
++
++        void hookScroll(ViewTreeObserver observer) {
++            if (observer.isAlive() && mHooked.add(observer)) {
++                observer.addOnScrollChangedListener(mScrollListener);
++            }
++        }
++
++        void onVisibilityChanged() {
++            updateSensor();
++        }
++
++        private void invalidateAll() {
++            for (Delegate d : new ArrayList<>(mDelegates)) {
++                d.invalidate();
++            }
++        }
++
++        private void invalidateVisible() {
++            for (Delegate d : new ArrayList<>(mDelegates)) {
++                if (d.isVisible()) {
++                    d.invalidate();
++                }
++            }
++        }
++
++        private void invalidateVisibleClear() {
++            if (mResolved.style.params.isClearMode()) {
++                invalidateVisible();
++            }
++        }
++
++        private boolean anyVisible() {
++            for (Delegate d : mDelegates) {
++                if (d.isVisible()) {
++                    return true;
++                }
++            }
++            return false;
++        }
++
++        /** The accelerometer runs only while a tilting live icon is on screen. */
++        private void updateSensor() {
++            boolean want = mResolved.style.params.tiltEffective() > 0f && anyVisible();
++            if (want == mSensorOn) {
++                return;
++            }
++            SensorManager sm = mContext.getSystemService(SensorManager.class);
++            Sensor accel = sm == null ? null : sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
++            if (want && accel != null) {
++                mBaseX = Float.NaN;
++                mBaseY = Float.NaN;
++                mSensorOn = sm.registerListener(this, accel, SensorManager.SENSOR_DELAY_UI,
++                        mMain);
++            } else if (!want && sm != null) {
++                sm.unregisterListener(this);
++                mSensorOn = false;
++                mTiltX.animateTo(0f);
++                mTiltY.animateTo(0f);
++            }
++        }
++
++        @Override
++        public void onSensorChanged(SensorEvent event) {
++            float gx = event.values[0] / SensorManager.GRAVITY_EARTH;
++            float gy = event.values[1] / SensorManager.GRAVITY_EARTH;
++            if (Float.isNaN(mBaseX)) {
++                mBaseX = gx;
++                mBaseY = gy;
++            }
++            // The rest pose follows slowly, so any holding angle settles back to the centre.
++            mBaseX += (gx - mBaseX) * 0.02f;
++            mBaseY += (gy - mBaseY) * 0.02f;
++            mTiltX.animateTo(clamp((mBaseX - gx) * 2.5f));
++            mTiltY.animateTo(clamp((gy - mBaseY) * 2.5f));
++        }
++
++        @Override
++        public void onAccuracyChanged(Sensor sensor, int accuracy) { }
++
++        private static float clamp(float v) {
++            return Math.max(-1f, Math.min(1f, v));
++        }
++    }
++}
+diff --git a/src/com/android/launcher3/loxy/LoxyWallpaperBackdrop.java b/src/com/android/launcher3/loxy/LoxyWallpaperBackdrop.java
+new file mode 100644
+index 0000000..f1eb098
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyWallpaperBackdrop.java
+@@ -0,0 +1,313 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.app.WallpaperColors;
++import android.app.WallpaperManager;
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.graphics.Bitmap;
++import android.graphics.BitmapShader;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.LinearGradient;
++import android.graphics.Matrix;
++import android.graphics.Paint;
++import android.graphics.Rect;
++import android.graphics.Shader;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.DisplayMetrics;
++import android.util.Log;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.util.Executors;
++import com.loxy.common.LoxyGlassShader;
++
++import java.util.concurrent.CopyOnWriteArrayList;
++
++/**
++ * The one blurred wallpaper texture shared by every glass icon of the clear modes
++ * (LOXY_SIMGE_VE_ANIMASYON_SARTNAMESI.md §1.4, "Cam modlarında arka plan"). The home wallpaper
++ * is centre cropped to the screen, scaled down and blurred once with the dual-pass Kawase blur
++ * (the constitution forbids Gaussian blurs); every icon samples it at its own screen position
++ * through {@link #sample}. The texture is rebuilt when the wallpaper or loxy_icon_frost changes,
++ * never per icon.
++ *
++ * <p>Reading the wallpaper bitmap needs READ_WALLPAPER_INTERNAL (signature|privileged). Without
++ * it, or with a live wallpaper, the texture is an acrylic gradient of the wallpaper colours
++ * (public {@link WallpaperColors}), so the clear modes stay usable.
++ */
++public final class LoxyWallpaperBackdrop {
++
++    private static final String TAG = "LoxyBackdrop";
++    private static final String PERMISSION = "android.permission.READ_WALLPAPER_INTERNAL";
++
++    /** Texture width as a share of the screen width before the blur. */
++    private static final float TEXTURE_SCALE = 1f / 6f;
++
++    private static volatile LoxyWallpaperBackdrop sInstance;
++
++    /** Returns the process wide instance (created on first use). */
++    @NonNull
++    public static LoxyWallpaperBackdrop get(@NonNull Context context) {
++        LoxyWallpaperBackdrop b = sInstance;
++        if (b == null) {
++            synchronized (LoxyWallpaperBackdrop.class) {
++                b = sInstance;
++                if (b == null) {
++                    Context app = context.getApplicationContext();
++                    b = new LoxyWallpaperBackdrop(app != null ? app : context);
++                    sInstance = b;
++                }
++            }
++        }
++        return b;
++    }
++
++    /** Immutable state of one built texture. */
++    private static final class Texture {
++        final Bitmap bitmap;
++        final int screenW;
++        final int screenH;
++        final int average;
++
++        Texture(Bitmap bitmap, int screenW, int screenH, int average) {
++            this.bitmap = bitmap;
++            this.screenW = screenW;
++            this.screenH = screenH;
++            this.average = average;
++        }
++    }
++
++    private final Context mContext;
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final CopyOnWriteArrayList<Runnable> mListeners = new CopyOnWriteArrayList<>();
++
++    private volatile Texture mTexture;
++    /** Frost of the texture that is built or being built, -1 = none. */
++    private float mRequestedFrost = -1f;
++    /** Incremented by every rebuild request; a finished build of an older one is dropped. */
++    private int mGeneration;
++
++    private LoxyWallpaperBackdrop(Context context) {
++        mContext = context;
++        try {
++            WallpaperManager wm = context.getSystemService(WallpaperManager.class);
++            if (wm != null) {
++                // Fires when the wallpaper changes (its colours are recomputed).
++                wm.addOnColorsChangedListener((colors, which) -> {
++                    if ((which & WallpaperManager.FLAG_SYSTEM) != 0) {
++                        invalidate();
++                    }
++                }, mMain);
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to listen for wallpaper changes", e);
++        }
++    }
++
++    /** Called on the main thread after a new texture is ready. */
++    public void addListener(@NonNull Runnable listener) {
++        mListeners.addIfAbsent(listener);
++    }
++
++    public void removeListener(@NonNull Runnable listener) {
++        mListeners.remove(listener);
++    }
++
++    /**
++     * Makes sure a texture for {@code frost} (0..1) exists or is being built. Cheap when it
++     * already does; call it from the drawing code.
++     */
++    public void ensure(float frost) {
++        synchronized (this) {
++            if (Math.abs(mRequestedFrost - frost) < 0.005f) {
++                return;
++            }
++            mRequestedFrost = frost;
++            scheduleBuildLocked(frost);
++        }
++    }
++
++    /** Drops the texture and rebuilds it (wallpaper changed). */
++    public void invalidate() {
++        synchronized (this) {
++            if (mRequestedFrost < 0f) {
++                return;
++            }
++            scheduleBuildLocked(mRequestedFrost);
++        }
++    }
++
++    private void scheduleBuildLocked(float frost) {
++        final int generation = ++mGeneration;
++        Executors.UI_HELPER_EXECUTOR.execute(() -> {
++            Texture t = null;
++            try {
++                t = build(frost);
++            } catch (RuntimeException | OutOfMemoryError e) {
++                Log.w(TAG, "Unable to build the glass backdrop", e);
++            }
++            final Texture built = t;
++            mMain.post(() -> {
++                synchronized (LoxyWallpaperBackdrop.this) {
++                    if (generation != mGeneration) {
++                        return;
++                    }
++                }
++                if (built == null) {
++                    return;
++                }
++                mTexture = built;
++                for (Runnable r : mListeners) {
++                    r.run();
++                }
++            });
++        });
++    }
++
++    /** True once a texture is available. */
++    public boolean isReady() {
++        return mTexture != null;
++    }
++
++    /** Average colour of the texture (opaque acrylic of the weak GPU fallback). */
++    public int averageColor() {
++        Texture t = mTexture;
++        return t == null ? 0xFF6E6E73 : t.average;
++    }
++
++    /** Per icon sampling state: its own shader of the shared texture. */
++    public static final class Sampler {
++        @Nullable BitmapShader mShader;
++        @Nullable Texture mTexture;
++        final Matrix mMatrix = new Matrix();
++    }
++
++    /**
++     * The shared texture placed for one icon: {@code originX / originY} is the screen position
++     * of the icon's content square and {@code scale} screen px per content px.
++     *
++     * @return the shader to pass to the glass program, or null while no texture exists
++     */
++    @Nullable
++    public BitmapShader sample(@NonNull Sampler sampler, float originX, float originY,
++            float scale) {
++        Texture t = mTexture;
++        if (t == null || scale <= 0f) {
++            return null;
++        }
++        if (sampler.mShader == null || sampler.mTexture != t) {
++            BitmapShader shader = new BitmapShader(t.bitmap, Shader.TileMode.CLAMP,
++                    Shader.TileMode.CLAMP);
++            shader.setFilterMode(BitmapShader.FILTER_MODE_LINEAR);
++            sampler.mShader = shader;
++            sampler.mTexture = t;
++        }
++        // Texture px -> screen px -> content px.
++        float k = t.bitmap.getWidth() / (float) t.screenW;
++        Matrix m = sampler.mMatrix;
++        m.setScale(1f / (k * scale), 1f / (k * scale));
++        m.postTranslate(-originX / scale, -originY / scale);
++        sampler.mShader.setLocalMatrix(m);
++        return sampler.mShader;
++    }
++
++    // ---------------------------------------------------------------------------- building
++
++    private Texture build(float frost) {
++        DisplayMetrics dm = mContext.getResources().getDisplayMetrics();
++        int screenW = Math.max(1, dm.widthPixels);
++        int screenH = Math.max(1, dm.heightPixels);
++        int tw = Math.max(16, Math.round(screenW * TEXTURE_SCALE));
++        int th = Math.max(16, Math.round(screenH * TEXTURE_SCALE));
++
++        Bitmap small = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888);
++        Canvas c = new Canvas(small);
++        if (!drawWallpaper(c, tw, th)) {
++            drawColorsFallback(c, tw, th);
++        }
++        c.setBitmap(null);
++
++        Bitmap blurred = LoxyGlassShader.kawaseBlur(small,
++                LoxyGlassShader.kawaseIterations(frost), 1f + 1.5f * frost);
++        small.recycle();
++        int average = LoxyGlassIconRenderer.averageColor(blurred);
++        Bitmap hw = blurred.copy(Bitmap.Config.HARDWARE, false);
++        if (hw != null) {
++            blurred.recycle();
++        } else {
++            hw = blurred;
++        }
++        return new Texture(hw, screenW, screenH, average);
++    }
++
++    /** Draws the centre crop of the static home wallpaper; false when it is not readable. */
++    private boolean drawWallpaper(Canvas c, int tw, int th) {
++        if (mContext.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) {
++            return false;
++        }
++        WallpaperManager wm = mContext.getSystemService(WallpaperManager.class);
++        if (wm == null || wm.getWallpaperInfo() != null) {
++            // Live wallpapers have no bitmap that matches what is on screen.
++            return false;
++        }
++        Bitmap wall;
++        try {
++            wall = wm.getBitmap(false, WallpaperManager.FLAG_SYSTEM);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Wallpaper bitmap unavailable", e);
++            return false;
++        }
++        if (wall == null || wall.getWidth() <= 0 || wall.getHeight() <= 0) {
++            return false;
++        }
++        // Centre crop to the screen aspect ratio.
++        float target = tw / (float) th;
++        float source = wall.getWidth() / (float) wall.getHeight();
++        Rect src = new Rect(0, 0, wall.getWidth(), wall.getHeight());
++        if (source > target) {
++            int w = Math.round(wall.getHeight() * target);
++            src.left = (wall.getWidth() - w) / 2;
++            src.right = src.left + w;
++        } else {
++            int h = Math.round(wall.getWidth() / target);
++            src.top = (wall.getHeight() - h) / 2;
++            src.bottom = src.top + h;
++        }
++        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
++        c.drawBitmap(wall, src, new Rect(0, 0, tw, th), p);
++        return true;
++    }
++
++    /** Acrylic gradient of the wallpaper colours. */
++    private void drawColorsFallback(Canvas c, int tw, int th) {
++        int top = 0xFF8E8E93;
++        int middle = 0xFF6E6E73;
++        int bottom = 0xFF48484A;
++        try {
++            WallpaperManager wm = mContext.getSystemService(WallpaperManager.class);
++            WallpaperColors colors = wm == null ? null
++                    : wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
++            if (colors != null) {
++                top = colors.getPrimaryColor().toArgb();
++                Color secondary = colors.getSecondaryColor();
++                Color tertiary = colors.getTertiaryColor();
++                middle = secondary != null ? secondary.toArgb() : top;
++                bottom = tertiary != null ? tertiary.toArgb() : middle;
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Wallpaper colours unavailable", e);
++        }
++        Paint p = new Paint();
++        p.setShader(new LinearGradient(0f, 0f, tw * 0.35f, th,
++                new int[] {top | 0xFF000000, middle | 0xFF000000, bottom | 0xFF000000},
++                new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
++        c.drawRect(0f, 0f, tw, th, p);
++    }
++}
+-- 
+2.43.0
+

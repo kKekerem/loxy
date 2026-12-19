@@ -1,0 +1,51 @@
+From d287c6e1b019aaed73c583179b5cf2a37baef274 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Sat, 14 Nov 2026 07:13:36 +0300
+Subject: [PATCH] =?UTF-8?q?Kilit=20ekran=C4=B1nda=20PIN=20ekran=C4=B1=20ge?=
+ =?UTF-8?q?ri=20tu=C5=9Fuyla=20kapan=C4=B1rken=20tak=C4=B1l=C4=B1yordu=20(?=
+ =?UTF-8?q?madde=20121f)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+121b, güç HAL'inin etkileşim hızlandırmasını yalnız kullanıcı girdisiyle
+başlamayan sahne geçişleri için istiyordu: girdinin kendisinin hızlandırdığı
+varsayılıyordu. Kilit ekranında PIN ekranını kapatan geri tuşu hızlandırmadı:
+kapanış küçük çekirdeklerde en düşük saatlerde çalıştı (A55 774-1175 MHz,
+A76 774 MHz). 37-54 ms kareler çıktı, ilk 36 vsync'in 13'ü boş geçti.
+
+Artık her sahne geçişi başlarken hızlandırma isteniyor. Parmakla başlayan
+geçişte dokunmanın kendi hızlandırması zaten açık olduğu için bir şey değişmiyor.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I6fe643e8b0e39dc607067c055fae9b5ddfcee910
+---
+ .../systemui/scene/ui/composable/SceneContainer.kt   | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt
+index 207761c29..74c587847 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt
+@@ -186,12 +186,12 @@ private fun InternalSceneContainer(
+             },
+             transitions = sceneTransitions,
+             onTransitionStart = { transition ->
+-                // Loxy (item 121b): a finger already got the power HAL's interaction boost; a
+-                // transition nothing drives (fingerprint unlock, the shade closing by itself,
+-                // programmatic expand) ran its first frames at the lowest CPU clocks.
+-                if (!transition.isInitiatedByUserInput) {
+-                    com.android.systemui.loxy.perf.LoxyPerfBoost.interaction(700)
+-                }
++                // Loxy (items 121b, 121f): the power HAL's interaction boost for every scene
++                // transition. One nothing drives (fingerprint unlock, the shade closing by itself,
++                // programmatic expand) ran its first frames at the lowest CPU clocks, and so did
++                // closing the PIN pad with back on the lock screen (the key boosted nothing).
++                // For a finger, its touch boost is already on.
++                com.android.systemui.loxy.perf.LoxyPerfBoost.interaction(700)
+                 onTransitionStart(transition, coroutineScope)
+ 
+                 sceneJankMonitor.onTransitionStart(
+-- 
+2.43.0
+

@@ -1,0 +1,62 @@
+From 88faafed8005eb5d5873579601581f69ec817b22 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 01:27:44 +0300
+Subject: [PATCH] netbpfload.rc: begonia 4.14 chain without reboot_on_failure
+
+netbpfload hands over to the platform bpfloader; programs needing newer
+kernels cannot load on the MIUI 4.14 kernel. Run the chain as a plain
+oneshot and mark the programs loaded (proven on the phone 30 Oct).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I5a70418e7fdbcff939f6d851395b3de0efd4f443
+---
+ bpf/loader/netbpfload.rc | 25 ++++++++++++++++---------
+ 1 file changed, 16 insertions(+), 9 deletions(-)
+
+diff --git a/bpf/loader/netbpfload.rc b/bpf/loader/netbpfload.rc
+index a937d7e..921e643 100644
+--- a/bpf/loader/netbpfload.rc
++++ b/bpf/loader/netbpfload.rc
+@@ -38,16 +38,14 @@
+ on load-bpf-programs
+     # Temporarily relax access to kallsyms so that bpfloader can resolve kernel symbols
+     # at load time.
+-    #
+-    # NOTE: Still requires CAP_SYSLOG and sepolicy allow rules to read /proc/kallsyms
+     write /proc/sys/kernel/kptr_restrict 1
+-
+-    # 'exec_start' is synchronous, a successful bpfloader invocation will
+-    # result in 'bpf.progs_loaded' property being set to '1'.
+-    exec_start bpfloader
+-
+-    # Wait for bpf programs to be loaded before proceeding.
+-    # (this will hang if bpfloader fails)
++    # Loxy begonia (MIUI 4.14 kernel): netbpfload loads the network programs, then hands over
++    # to the platform bpfloader. Programs that need newer kernels (ringbuf 5.8+, ...) cannot
++    # load there, so the chain runs without reboot_on_failure and the programs are marked
++    # loaded here; what failed cannot run on 4.14 anyway. Proven on the phone 30 Oct
++    # (tools/flash/loxy_netbpfload_414b.rc).
++    exec_start loxy_netbpfload
++    setprop bpf.progs_loaded 1
+     wait_for_prop bpf.progs_loaded 1
+ 
+     # Restore kallsyms protection after bpf programs have been loaded.
+@@ -58,6 +56,15 @@ on load-bpf-programs
+     exec_start netd1shot
+     start netd
+ 
++service loxy_netbpfload /apex/com.android.tethering/bin/netbpfload
++    disabled
++    capabilities CHOWN SYS_ADMIN NET_ADMIN SYSLOG
++    group root graphics network_stack net_admin net_bw_acct net_bw_stats net_raw system
++    user root
++    file /dev/kmsg w
++    rlimit memlock 1073741824 1073741824
++    oneshot
++
+ # Note: This will actually execute /apex/com.android.tethering/bin/netbpfload
+ # by virtue of 'service bpfloader' being overridden by the apex shipped .rc
+ # Warning: the below settings are irrelevant unless the apex is missing.
+-- 
+2.43.0
+

@@ -1,0 +1,1383 @@
+From 2522d39ba971b6ab0138dac58dd95029da74dbff Mon Sep 17 00:00:00 2001
+From: Loxy OS <uzem@klu.edu.tr>
+Date: Thu, 15 Oct 2026 19:30:12 +0300
+Subject: [PATCH] Loxy: animated icons and widget mixer (stacks)
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I8d9381e78cb437827777629cdabc2ccd458d42ee
+---
+ .../launcher3/AbstractFloatingView.java       |   6 +-
+ .../android/launcher3/AppWidgetResizeFrame.kt |  25 +-
+ src/com/android/launcher3/BubbleTextView.java |  26 +
+ .../android/launcher3/loxy/LoxyLiveIcons.java | 242 +++++++++
+ .../launcher3/loxy/LoxyWidgetStack.java       | 321 ++++++++++++
+ .../launcher3/loxy/LoxyWidgetStacks.java      | 493 ++++++++++++++++++
+ .../launcher3/model/DatabaseHelper.java       |   5 +-
+ .../android/launcher3/model/ModelWriter.kt    |  10 +
+ .../widget/LauncherAppWidgetHostView.java     |  56 ++
+ 9 files changed, 1181 insertions(+), 3 deletions(-)
+ create mode 100644 src/com/android/launcher3/loxy/LoxyLiveIcons.java
+ create mode 100644 src/com/android/launcher3/loxy/LoxyWidgetStack.java
+ create mode 100644 src/com/android/launcher3/loxy/LoxyWidgetStacks.java
+
+diff --git a/src/com/android/launcher3/AbstractFloatingView.java b/src/com/android/launcher3/AbstractFloatingView.java
+index 9d627f6..94c2337 100644
+--- a/src/com/android/launcher3/AbstractFloatingView.java
++++ b/src/com/android/launcher3/AbstractFloatingView.java
+@@ -80,6 +80,7 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+             TYPE_TASKBAR_OVERFLOW,
+             TYPE_DIALOG_LISTENER,
+             TYPE_LOXY_SEARCH,
++            TYPE_LOXY_MIX,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     public @interface FloatingViewType {}
+@@ -113,6 +114,8 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+     public static final int TYPE_DIALOG_LISTENER = 1 << 26;
+     // Loxy: home pull-down search sheet.
+     public static final int TYPE_LOXY_SEARCH = 1 << 27;
++    // Loxy: widget mixer target picker.
++    public static final int TYPE_LOXY_MIX = 1 << 28;
+ 
+     public static final int TYPE_ALL = TYPE_FOLDER | TYPE_ACTION_POPUP
+             | TYPE_WIDGETS_BOTTOM_SHEET | TYPE_WIDGET_RESIZE_FRAME
+@@ -122,7 +125,8 @@ public abstract class AbstractFloatingView extends LinearLayout implements Touch
+             | TYPE_TASKBAR_EDUCATION_DIALOG | TYPE_TASKBAR_ALL_APPS | TYPE_OPTIONS_POPUP_DIALOG
+             | TYPE_ADD_TO_HOME_CONFIRMATION | TYPE_TASKBAR_OVERLAY_PROXY
+             | TYPE_TASKBAR_PINNING_POPUP | TYPE_PIN_IME_POPUP | TYPE_ONE_GRID_MIGRATION_EDU
+-            | TYPE_NUDGE | TYPE_TASKBAR_OVERFLOW | TYPE_DIALOG_LISTENER | TYPE_LOXY_SEARCH;
++            | TYPE_NUDGE | TYPE_TASKBAR_OVERFLOW | TYPE_DIALOG_LISTENER | TYPE_LOXY_SEARCH
++            | TYPE_LOXY_MIX;
+ 
+     // Type of popups which should be kept open during launcher rebind
+     public static final int TYPE_REBIND_SAFE = TYPE_WIDGETS_BOTTOM_SHEET
+diff --git a/src/com/android/launcher3/AppWidgetResizeFrame.kt b/src/com/android/launcher3/AppWidgetResizeFrame.kt
+index d153b71..76a1b67 100644
+--- a/src/com/android/launcher3/AppWidgetResizeFrame.kt
++++ b/src/com/android/launcher3/AppWidgetResizeFrame.kt
+@@ -115,6 +115,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
+     @Deprecated("Replaced with an option in popup when homeScreenEditImprovements flag is on")
+     private var reconfigureButton: ImageButton? = null
+ 
++    // Loxy: widget mixer buttons (mix / remove from stack / auto rotate).
++    private var loxyMixBar: View? = null
++
+     private val backgroundPadding: Int
+     private val touchTargetWidth: Int
+ 
+@@ -337,6 +340,19 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
+             initializeReconfigureButton()
+         }
+ 
++        // Loxy: widget mixer entry points.
++        loxyMixBar =
++            try {
++                com.android.launcher3.loxy.LoxyWidgetStacks.addFrameButtons(
++                    this,
++                    widgetView,
++                ) {
++                    close(/* animate= */ false)
++                }
++            } catch (e: RuntimeException) {
++                null
++            }
++
+         initializeWidgetViewLayoutParams(widgetInfoOnView)
+ 
+         // When we create the resize frame, we first mark all cells as unoccupied. The appropriate
+@@ -743,9 +759,16 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
+     }
+ 
+     private fun isTouchOnReconfigureButton(ev: MotionEvent): Boolean {
+-        val configureButton = reconfigureButton ?: return false
+         val xFrame = ev.x.toInt() - left
+         val yFrame = ev.y.toInt() - top
++        // Loxy: the mixer buttons work like the reconfigure button.
++        loxyMixBar?.let { bar ->
++            if (bar.visibility == VISIBLE) {
++                bar.getHitRect(TempRect)
++                if (TempRect.contains(xFrame, yFrame)) return true
++            }
++        }
++        val configureButton = reconfigureButton ?: return false
+         configureButton.getHitRect(TempRect)
+         return TempRect.contains(xFrame, yFrame)
+     }
+diff --git a/src/com/android/launcher3/BubbleTextView.java b/src/com/android/launcher3/BubbleTextView.java
+index c86388a..19e7d2b 100644
+--- a/src/com/android/launcher3/BubbleTextView.java
++++ b/src/com/android/launcher3/BubbleTextView.java
+@@ -296,6 +296,11 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+         MINIMIZED,
+     }
+ 
++    // Loxy: animated icons (live clock / calendar faces, tap bounce).
++    private final com.android.launcher3.loxy.LoxyLiveIcons.TapBounce mLoxyTapBounce =
++            new com.android.launcher3.loxy.LoxyLiveIcons.TapBounce();
++    private final Rect mLoxyLiveBounds = new Rect();
++
+     @ViewDebug.ExportedProperty(category = "launcher")
+     private boolean mStayPressed;
+     @ViewDebug.ExportedProperty(category = "launcher")
+@@ -444,6 +449,7 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+      * Resets the view so it can be recycled.
+      */
+     public void reset() {
++        mLoxyTapBounce.reset(this);
+         mDotInfo = null;
+         cancelDotScaleAnim();
+         mDotParams.scale = 0f;
+@@ -813,6 +819,8 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent event) {
++        // Loxy: spring tap bounce (loxy_icon_anim).
++        mLoxyTapBounce.onTouch(this, event, this::getIconBounds);
+         return onDelegateTouchEvent(event);
+     }
+ 
+@@ -936,10 +944,28 @@ public class BubbleTextView extends TextView implements ItemInfoUpdateReceiver,
+         drawSelectedBackgroundIfNecessary(canvas);
+ 
+         super.onDraw(canvas);
++        drawLoxyLiveIcon(canvas);
+         drawDotIfNecessary(canvas);
+         drawRunningAppIndicatorIfNecessary(canvas);
+     }
+ 
++    /** Loxy: live clock / calendar face over the icon (loxy_icon_anim). */
++    private void drawLoxyLiveIcon(Canvas canvas) {
++        if (!mIsIconVisible || mIcon == null) {
++            return;
++        }
++        int kind = com.android.launcher3.loxy.LoxyLiveIcons.kindOf(getTag());
++        if (kind == com.android.launcher3.loxy.LoxyLiveIcons.KIND_NONE) {
++            return;
++        }
++        getIconBounds(mLoxyLiveBounds);
++        Utilities.scaleRectAboutCenter(mLoxyLiveBounds, ICON_VISIBLE_AREA_FACTOR);
++        int save = canvas.save();
++        canvas.translate(getScrollX(), getScrollY());
++        com.android.launcher3.loxy.LoxyLiveIcons.draw(this, canvas, kind, mLoxyLiveBounds);
++        canvas.restoreToCount(save);
++    }
++
+     protected void drawSelectedBackgroundIfNecessary(Canvas canvas) {
+         // FolderIcons and AppPairIcons draw the workspace highlight themselves.
+         if (isSelected() && !(getParent() instanceof FolderIcon)
+diff --git a/src/com/android/launcher3/loxy/LoxyLiveIcons.java b/src/com/android/launcher3/loxy/LoxyLiveIcons.java
+new file mode 100644
+index 0000000..2565423
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyLiveIcons.java
+@@ -0,0 +1,242 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.Typeface;
++import android.view.MotionEvent;
++import android.view.View;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.LauncherSettings;
++import com.android.launcher3.model.data.ItemInfo;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxySpringValue;
++import com.loxy.common.LoxySquircle;
++
++import java.text.SimpleDateFormat;
++import java.util.Calendar;
++import java.util.Locale;
++
++/**
++ * Loxy animated icons (loxy_icon_anim, default on):
++ * <ul>
++ *   <li>live clock face for the clock apps (hands move, second hand ticks every second)</li>
++ *   <li>live date (weekday + day of month) for the calendar apps</li>
++ *   <li>a short spring bounce when an icon is tapped (LTD press 0.97, bouncy release)</li>
++ * </ul>
++ * The face is drawn by the icon view itself over its icon bounds (LTD squircle, card colour,
++ * accent details), so no icon cache entry changes.
++ */
++public final class LoxyLiveIcons {
++
++    public static final int KIND_NONE = 0;
++    public static final int KIND_CLOCK = 1;
++    public static final int KIND_CALENDAR = 2;
++
++    private static final String[] CLOCK_PACKAGES = {
++            "com.android.deskclock", "com.google.android.deskclock",
++    };
++    private static final String[] CALENDAR_PACKAGES = {
++            "com.android.calendar", "com.google.android.calendar", "com.loxy.calendar",
++    };
++
++    /** Bouncy release of the tap feedback {stiffness, dampingRatio}. */
++    private static final float[] TAP_RELEASE_SPRING = {700f, 0.5f};
++
++    private static final Paint sFace = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private static final Paint sLine = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private static final Paint sText = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private static final Path sPath = new Path();
++    private static final RectF sRect = new RectF();
++
++    private LoxyLiveIcons() { }
++
++    /** Which live face (if any) the item gets. */
++    public static int kindOf(@Nullable Object tag) {
++        if (!(tag instanceof ItemInfo info)
++                || info.itemType != LauncherSettings.Favorites.ITEM_TYPE_APPLICATION
++                || !LoxyLauncherSettings.isIconAnimEnabledOrDefault()) {
++            return KIND_NONE;
++        }
++        String pkg = info.getTargetPackage();
++        if (pkg == null) {
++            return KIND_NONE;
++        }
++        for (String p : CLOCK_PACKAGES) {
++            if (p.equals(pkg)) {
++                return KIND_CLOCK;
++            }
++        }
++        for (String p : CALENDAR_PACKAGES) {
++            if (p.equals(pkg)) {
++                return KIND_CALENDAR;
++            }
++        }
++        return KIND_NONE;
++    }
++
++    /**
++     * Draws the live face over {@code iconBounds} (visible icon area) and schedules the next
++     * redraw of {@code view}.
++     */
++    public static void draw(@NonNull View view, @NonNull Canvas canvas, int kind,
++            @NonNull Rect iconBounds) {
++        if (kind == KIND_NONE || iconBounds.isEmpty()) {
++            return;
++        }
++        Context ctx = view.getContext();
++        float size = iconBounds.width();
++        sRect.set(iconBounds);
++        sPath.reset();
++        LoxySquircle.addRect(sPath, sRect, size * LoxyLauncherStyle.ICON_RADIUS_RATIO,
++                LoxySquircle.N_ICON);
++        sFace.setStyle(Paint.Style.FILL);
++        sFace.setColor(LoxyDesign.card(ctx));
++        canvas.drawPath(sPath, sFace);
++
++        Calendar now = Calendar.getInstance();
++        if (kind == KIND_CLOCK) {
++            drawClock(canvas, ctx, now, size);
++            // Tick on the next whole second.
++            long delay = 1000L - (System.currentTimeMillis() % 1000L);
++            view.postInvalidateDelayed(Math.max(16L, delay));
++        } else {
++            drawCalendar(canvas, ctx, now, size);
++            // Re-check the date at the next minute.
++            long delay = 60_000L - (System.currentTimeMillis() % 60_000L);
++            view.postInvalidateDelayed(Math.max(1000L, delay));
++        }
++    }
++
++    private static void drawClock(Canvas canvas, Context ctx, Calendar now, float size) {
++        float cx = sRect.centerX();
++        float cy = sRect.centerY();
++        float r = size * 0.36f;
++        sLine.setStyle(Paint.Style.STROKE);
++        sLine.setStrokeCap(Paint.Cap.ROUND);
++
++        // 12 ticks, LTD line weight.
++        sLine.setColor(LoxyDesign.textTertiary(ctx));
++        sLine.setStrokeWidth(Math.max(1f, size * 0.022f));
++        for (int i = 0; i < 12; i++) {
++            double a = Math.toRadians(i * 30);
++            float in = i % 3 == 0 ? r * 0.80f : r * 0.88f;
++            canvas.drawLine(cx + (float) Math.sin(a) * in, cy - (float) Math.cos(a) * in,
++                    cx + (float) Math.sin(a) * r, cy - (float) Math.cos(a) * r, sLine);
++        }
++
++        int h = now.get(Calendar.HOUR);
++        int m = now.get(Calendar.MINUTE);
++        int s = now.get(Calendar.SECOND);
++        float hourAngle = (h + m / 60f) * 30f;
++        float minuteAngle = (m + s / 60f) * 6f;
++        float secondAngle = s * 6f;
++
++        sLine.setColor(LoxyDesign.textPrimary(ctx));
++        sLine.setStrokeWidth(size * 0.05f);
++        hand(canvas, cx, cy, hourAngle, r * 0.52f);
++        sLine.setStrokeWidth(size * 0.035f);
++        hand(canvas, cx, cy, minuteAngle, r * 0.78f);
++
++        int accent = LoxyDesign.accent(ctx);
++        sLine.setColor(accent);
++        sLine.setStrokeWidth(Math.max(1f, size * 0.018f));
++        hand(canvas, cx, cy, secondAngle, r * 0.86f);
++        sFace.setColor(accent);
++        canvas.drawCircle(cx, cy, size * 0.035f, sFace);
++    }
++
++    private static void hand(Canvas canvas, float cx, float cy, float degrees, float length) {
++        double a = Math.toRadians(degrees);
++        canvas.drawLine(cx, cy, cx + (float) Math.sin(a) * length,
++                cy - (float) Math.cos(a) * length, sLine);
++    }
++
++    private static void drawCalendar(Canvas canvas, Context ctx, Calendar now, float size) {
++        float cx = sRect.centerX();
++        sText.setTextAlign(Paint.Align.CENTER);
++
++        String weekday = new SimpleDateFormat("EEE", Locale.getDefault())
++                .format(now.getTime()).toUpperCase(Locale.getDefault());
++        sText.setColor(LoxyDesign.accent(ctx));
++        sText.setTypeface(Typeface.create(Typeface.create(LoxyDesign.FONT_FAMILY,
++                Typeface.NORMAL), LoxyDesign.WEIGHT_TITLE, false));
++        sText.setTextSize(size * 0.16f);
++        canvas.drawText(weekday, cx, sRect.top + size * 0.30f, sText);
++
++        sText.setColor(LoxyDesign.textPrimary(ctx));
++        sText.setTypeface(Typeface.create(Typeface.create(LoxyDesign.FONT_FAMILY,
++                Typeface.NORMAL), LoxyDesign.WEIGHT_LARGE_TITLE, false));
++        sText.setTextSize(size * 0.44f);
++        canvas.drawText(Integer.toString(now.get(Calendar.DAY_OF_MONTH)), cx,
++                sRect.top + size * 0.76f, sText);
++    }
++
++    // ------------------------------------------------------------------------------ tap bounce
++
++    /** Per view tap feedback; create one per icon view. */
++    public static final class TapBounce {
++        @Nullable private LoxySpringValue mSpring;
++        private final Rect mTmp = new Rect();
++
++        /**
++         * Feeds a touch event of {@code view}; {@code iconBounds} provider fills the pivot.
++         * Never consumes the event.
++         */
++        public void onTouch(@NonNull View view, @NonNull MotionEvent ev,
++                @NonNull java.util.function.Consumer<Rect> iconBounds) {
++            if (!LoxyLauncherSettings.isIconAnimEnabledOrDefault()) {
++                return;
++            }
++            switch (ev.getActionMasked()) {
++                case MotionEvent.ACTION_DOWN:
++                    iconBounds.accept(mTmp);
++                    if (!mTmp.isEmpty()) {
++                        view.setPivotX(mTmp.exactCenterX());
++                        view.setPivotY(mTmp.exactCenterY());
++                    }
++                    spring(view).setSpring(LoxyLauncherStyle.PRESS_SPRING);
++                    spring(view).animateTo(LoxyLauncherStyle.PRESS_SCALE);
++                    break;
++                case MotionEvent.ACTION_UP:
++                    spring(view).setSpring(TAP_RELEASE_SPRING);
++                    spring(view).animateTo(1f);
++                    break;
++                case MotionEvent.ACTION_CANCEL:
++                    spring(view).setSpring(LoxyLauncherStyle.RELEASE_SPRING);
++                    spring(view).animateTo(1f);
++                    break;
++                default:
++                    break;
++            }
++        }
++
++        /** Puts the view back to rest (recycled / detached views). */
++        public void reset(@NonNull View view) {
++            if (mSpring != null) {
++                mSpring.snapTo(1f);
++            }
++        }
++
++        private LoxySpringValue spring(View view) {
++            if (mSpring == null) {
++                mSpring = new LoxySpringValue(1f, LoxyLauncherStyle.PRESS_SPRING,
++                        (value, velocity, settled) -> {
++                            view.setScaleX(value);
++                            view.setScaleY(value);
++                        });
++            }
++            return mSpring;
++        }
++    }
++}
+diff --git a/src/com/android/launcher3/loxy/LoxyWidgetStack.java b/src/com/android/launcher3/loxy/LoxyWidgetStack.java
+new file mode 100644
+index 0000000..2d98220
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyWidgetStack.java
+@@ -0,0 +1,321 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.appwidget.AppWidgetHostView;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.view.MotionEvent;
++import android.view.VelocityTracker;
++import android.view.View;
++import android.view.ViewConfiguration;
++import android.view.ViewGroup;
++import android.view.ViewParent;
++import android.widget.FrameLayout;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.widget.LauncherAppWidgetHostView;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxySpringValue;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * A widget stack ("widget mixer"): extra widgets live inside the host widget's view as pages.
++ * Page 0 is the host's own content, the mixed widgets follow. Pages are switched by a vertical
++ * swipe, a tap on the page dots or (optionally) a slow auto rotation; every switch is the LTD
++ * baseline spring. The host keeps its model item, cell and drag / resize behaviour.
++ */
++public final class LoxyWidgetStack {
++
++    private final LauncherAppWidgetHostView mHost;
++    private final List<AppWidgetHostView> mPages = new ArrayList<>();
++    private final Paint mDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final float mDotSize;
++    private final float mDotGap;
++    private final float mMargin;
++    private final int mTouchSlop;
++
++    private float mPosition;
++    @Nullable private LoxySpringValue mSpring;
++
++    private boolean mDragging;
++    private boolean mIndicatorDown;
++    private float mDownX;
++    private float mDownY;
++    private float mStartPosition;
++    @Nullable private VelocityTracker mVelocity;
++
++    private boolean mRotate;
++    private final Runnable mRotateRunnable = this::onRotateTick;
++
++    public LoxyWidgetStack(@NonNull LauncherAppWidgetHostView host) {
++        mHost = host;
++        mDotSize = LoxyDesign.dp(host.getContext(), LoxyLauncherStyle.WIDGET_STACK_DOT_DP);
++        mDotGap = LoxyDesign.dp(host.getContext(), LoxyLauncherStyle.WIDGET_STACK_DOT_GAP_DP);
++        mMargin = LoxyDesign.dp(host.getContext(),
++                LoxyLauncherStyle.WIDGET_STACK_INDICATOR_MARGIN_DP);
++        mTouchSlop = ViewConfiguration.get(host.getContext()).getScaledTouchSlop();
++        mDotPaint.setStyle(Paint.Style.FILL);
++    }
++
++    // ------------------------------------------------------------------------------ pages
++
++    public int pageCount() {
++        return 1 + mPages.size();
++    }
++
++    /** Index of the page currently shown (0 = the host's own widget). */
++    public int currentPage() {
++        return Math.max(0, Math.min(pageCount() - 1, Math.round(mPosition)));
++    }
++
++    @Nullable
++    public AppWidgetHostView getPage(int index) {
++        return index >= 1 && index <= mPages.size() ? mPages.get(index - 1) : null;
++    }
++
++    public boolean isPageView(View child) {
++        return child instanceof AppWidgetHostView && mPages.contains(child);
++    }
++
++    public void addPage(@NonNull AppWidgetHostView page) {
++        if (mPages.contains(page)) {
++            return;
++        }
++        ViewParent parent = page.getParent();
++        if (parent instanceof ViewGroup group) {
++            group.removeView(page);
++        }
++        mPages.add(page);
++        // A long press anywhere on the stack drags / resizes the host.
++        page.setOnLongClickListener(v -> mHost.performLongClick());
++        mHost.addView(page, new FrameLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        applyTransforms();
++    }
++
++    public void removePage(@NonNull AppWidgetHostView page) {
++        if (mPages.remove(page)) {
++            mHost.removeView(page);
++            mPosition = Math.min(mPosition, pageCount() - 1);
++            applyTransforms();
++        }
++    }
++
++    /** Places every page relative to the current position. */
++    public void applyTransforms() {
++        float h = mHost.getHeight();
++        for (int i = 0; i < mHost.getChildCount(); i++) {
++            View child = mHost.getChildAt(i);
++            int index = isPageView(child) ? mPages.indexOf(child) + 1 : 0;
++            child.setTranslationY((index - mPosition) * h);
++        }
++        mHost.invalidate();
++    }
++
++    // ------------------------------------------------------------------------------ motion
++
++    public void animateToPage(int page, float velocityPagesPerSecond) {
++        int target = Math.max(0, Math.min(pageCount() - 1, page));
++        if (mSpring != null) {
++            mSpring.stop();
++        }
++        mSpring = new LoxySpringValue(mPosition, LoxyLauncherStyle.WIDGET_STACK_SPRING,
++                (value, velocity, settled) -> {
++                    mPosition = value;
++                    applyTransforms();
++                });
++        mSpring.animateTo(target);
++        if (velocityPagesPerSecond != 0f) {
++            mSpring.kick(velocityPagesPerSecond);
++        }
++    }
++
++    public void setRotate(boolean rotate) {
++        mRotate = rotate;
++        mHost.removeCallbacks(mRotateRunnable);
++        if (rotate && mHost.isAttachedToWindow()) {
++            mHost.postDelayed(mRotateRunnable, LoxyLauncherStyle.WIDGET_STACK_ROTATE_MS);
++        }
++    }
++
++    public boolean isRotating() {
++        return mRotate;
++    }
++
++    private void onRotateTick() {
++        if (!mRotate || !mHost.isAttachedToWindow()) {
++            return;
++        }
++        if (!mDragging && pageCount() > 1 && mHost.isShown()) {
++            int next = (currentPage() + 1) % pageCount();
++            animateToPage(next, 0f);
++        }
++        mHost.postDelayed(mRotateRunnable, LoxyLauncherStyle.WIDGET_STACK_ROTATE_MS);
++    }
++
++    public void onAttached() {
++        setRotate(mRotate);
++    }
++
++    public void onDetached() {
++        mHost.removeCallbacks(mRotateRunnable);
++        if (mSpring != null) {
++            mSpring.stop();
++        }
++    }
++
++    // ------------------------------------------------------------------------------ touch
++
++    private boolean isOnIndicator(float x) {
++        return x > mHost.getWidth() - (mMargin * 2 + mDotSize * 3);
++    }
++
++    /** Called from the host's onInterceptTouchEvent; true to take the gesture. */
++    public boolean onInterceptTouchEvent(@NonNull MotionEvent ev) {
++        if (pageCount() < 2) {
++            return false;
++        }
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_DOWN:
++                mDownX = ev.getX();
++                mDownY = ev.getY();
++                mStartPosition = mPosition;
++                mDragging = false;
++                mIndicatorDown = isOnIndicator(ev.getX());
++                obtainVelocity().clear();
++                obtainVelocity().addMovement(ev);
++                return false;
++            case MotionEvent.ACTION_MOVE: {
++                obtainVelocity().addMovement(ev);
++                float dx = ev.getX() - mDownX;
++                float dy = ev.getY() - mDownY;
++                if (Math.abs(dx) > mTouchSlop || Math.abs(dy) > mTouchSlop) {
++                    mIndicatorDown = false;
++                }
++                if (Math.abs(dy) > mTouchSlop * 0.5f && Math.abs(dy) > Math.abs(dx) * 1.5f) {
++                    startDrag();
++                    return true;
++                }
++                return false;
++            }
++            case MotionEvent.ACTION_UP:
++                if (mIndicatorDown) {
++                    mIndicatorDown = false;
++                    animateToPage((currentPage() + 1) % pageCount(), 0f);
++                    return true;
++                }
++                return false;
++            default:
++                mIndicatorDown = false;
++                return false;
++        }
++    }
++
++    private void startDrag() {
++        mDragging = true;
++        mIndicatorDown = false;
++        if (mSpring != null) {
++            mSpring.stop();
++        }
++        mStartPosition = mPosition;
++        mHost.cancelLongPress();
++        ViewParent parent = mHost.getParent();
++        if (parent != null) {
++            parent.requestDisallowInterceptTouchEvent(true);
++        }
++    }
++
++    /** Called from the host's onTouchEvent; true when the stack handled the event. */
++    public boolean onTouchEvent(@NonNull MotionEvent ev) {
++        if (pageCount() < 2) {
++            return false;
++        }
++        if (!mDragging) {
++            // Tap on the dots when the content did not take the down event.
++            int action = ev.getActionMasked();
++            if (action == MotionEvent.ACTION_DOWN) {
++                mDownX = ev.getX();
++                mDownY = ev.getY();
++                mIndicatorDown = isOnIndicator(ev.getX());
++                obtainVelocity().clear();
++                obtainVelocity().addMovement(ev);
++            } else if (action == MotionEvent.ACTION_MOVE) {
++                obtainVelocity().addMovement(ev);
++                float dx = ev.getX() - mDownX;
++                float dy = ev.getY() - mDownY;
++                if (Math.abs(dy) > mTouchSlop * 0.5f && Math.abs(dy) > Math.abs(dx) * 1.5f) {
++                    startDrag();
++                }
++            } else if (action == MotionEvent.ACTION_UP && mIndicatorDown) {
++                mIndicatorDown = false;
++                animateToPage((currentPage() + 1) % pageCount(), 0f);
++                return true;
++            }
++            return mDragging;
++        }
++        obtainVelocity().addMovement(ev);
++        float h = Math.max(1f, mHost.getHeight());
++        switch (ev.getActionMasked()) {
++            case MotionEvent.ACTION_MOVE: {
++                float pos = mStartPosition - (ev.getY() - mDownY) / h;
++                // Rubber band at both ends.
++                float max = pageCount() - 1;
++                if (pos < 0f) {
++                    pos *= 0.3f;
++                } else if (pos > max) {
++                    pos = max + (pos - max) * 0.3f;
++                }
++                mPosition = pos;
++                applyTransforms();
++                return true;
++            }
++            case MotionEvent.ACTION_UP:
++            case MotionEvent.ACTION_CANCEL: {
++                VelocityTracker vt = obtainVelocity();
++                vt.computeCurrentVelocity(1000);
++                float pagesPerSecond = -vt.getYVelocity() / h;
++                int target = Math.round(mPosition + pagesPerSecond * 0.15f);
++                mDragging = false;
++                animateToPage(target, pagesPerSecond);
++                return true;
++            }
++            default:
++                return true;
++        }
++    }
++
++    private VelocityTracker obtainVelocity() {
++        if (mVelocity == null) {
++            mVelocity = VelocityTracker.obtain();
++        }
++        return mVelocity;
++    }
++
++    // ------------------------------------------------------------------------------ drawing
++
++    /** Vertical page dots on the end edge. */
++    public void drawIndicator(@NonNull Canvas canvas) {
++        int pages = pageCount();
++        if (pages < 2) {
++            return;
++        }
++        float total = pages * mDotSize + (pages - 1) * mDotGap;
++        float x = mHost.getWidth() - mMargin - mDotSize / 2f;
++        float y = (mHost.getHeight() - total) / 2f + mDotSize / 2f;
++        int current = currentPage();
++        int active = LoxyLauncherStyle.stackDotActive(mHost.getContext());
++        int inactive = LoxyLauncherStyle.stackDotInactive(mHost.getContext());
++        for (int i = 0; i < pages; i++) {
++            mDotPaint.setColor(i == current ? active : inactive);
++            canvas.drawCircle(x, y, mDotSize / 2f, mDotPaint);
++            y += mDotSize + mDotGap;
++        }
++    }
++}
+diff --git a/src/com/android/launcher3/loxy/LoxyWidgetStacks.java b/src/com/android/launcher3/loxy/LoxyWidgetStacks.java
+new file mode 100644
+index 0000000..83447fa
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyWidgetStacks.java
+@@ -0,0 +1,493 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.annotation.SuppressLint;
++import android.appwidget.AppWidgetHostView;
++import android.appwidget.AppWidgetManager;
++import android.appwidget.AppWidgetProviderInfo;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.graphics.Canvas;
++import android.graphics.Paint;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.util.Log;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.AbstractFloatingView;
++import com.android.launcher3.CellLayout;
++import com.android.launcher3.Launcher;
++import com.android.launcher3.R;
++import com.android.launcher3.Workspace;
++import com.android.launcher3.model.data.LauncherAppWidgetInfo;
++import com.android.launcher3.widget.LauncherAppWidgetHostView;
++import com.android.launcher3.widget.LauncherAppWidgetProviderInfo;
++import com.android.launcher3.widget.LauncherWidgetHolder;
++import com.android.launcher3.widget.PendingAppWidgetHostView;
++import com.loxy.common.LoxyDesign;
++import com.loxy.common.LoxySquircle;
++import com.loxy.common.LoxySquircleDrawable;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * Widget mixer ("widget karıştırıcı"): combines widgets into one stacked cell.
++ *
++ * <p>Flow: long press a widget, release (resize frame) -> "Mix" -> tap another widget on the
++ * screen. The tapped widget leaves the grid (its model row is removed but its widget id is kept)
++ * and becomes a page of the first widget's {@link LoxyWidgetStack}. The stack is persisted in
++ * {@code loxy_widget_stacks} preferences (host widget id -> mixed widget ids) and rebuilt when
++ * the host is shown again; the ghost widget cleanup skips the mixed ids.
++ */
++public final class LoxyWidgetStacks {
++
++    private static final String TAG = "LoxyWidgetStacks";
++    private static final String PREFS = "loxy_widget_stacks";
++    private static final String KEY_STACK = "stack_";
++    private static final String KEY_ROTATE = "rotate_";
++
++    private LoxyWidgetStacks() { }
++
++    // ------------------------------------------------------------------------------ storage
++
++    private static SharedPreferences prefs(Context context) {
++        Context app = context.getApplicationContext();
++        return (app != null ? app : context).getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++
++    @NonNull
++    public static int[] stackedIds(@NonNull Context context, int hostId) {
++        String raw = prefs(context).getString(KEY_STACK + hostId, "");
++        if (raw == null || raw.isEmpty()) {
++            return new int[0];
++        }
++        String[] parts = raw.split(",");
++        int[] out = new int[parts.length];
++        int n = 0;
++        for (String p : parts) {
++            try {
++                out[n++] = Integer.parseInt(p.trim());
++            } catch (NumberFormatException e) {
++                // skip
++            }
++        }
++        int[] trimmed = new int[n];
++        System.arraycopy(out, 0, trimmed, 0, n);
++        return trimmed;
++    }
++
++    private static void setStackedIds(Context context, int hostId, List<Integer> ids) {
++        SharedPreferences.Editor e = prefs(context).edit();
++        if (ids.isEmpty()) {
++            e.remove(KEY_STACK + hostId).remove(KEY_ROTATE + hostId);
++        } else {
++            StringBuilder sb = new StringBuilder();
++            for (int id : ids) {
++                if (sb.length() > 0) {
++                    sb.append(',');
++                }
++                sb.append(id);
++            }
++            e.putString(KEY_STACK + hostId, sb.toString());
++        }
++        e.apply();
++    }
++
++    private static List<Integer> toList(int[] ids) {
++        List<Integer> list = new ArrayList<>();
++        for (int id : ids) {
++            list.add(id);
++        }
++        return list;
++    }
++
++    public static boolean isRotate(@NonNull Context context, int hostId) {
++        return prefs(context).getBoolean(KEY_ROTATE + hostId, false);
++    }
++
++    /** True if {@code widgetId} lives inside a stack (must not be deleted as a ghost). */
++    public static boolean isStackedId(@NonNull Context context, int widgetId) {
++        try {
++            for (Map.Entry<String, ?> e : prefs(context).getAll().entrySet()) {
++                if (!e.getKey().startsWith(KEY_STACK) || !(e.getValue() instanceof String)) {
++                    continue;
++                }
++                for (String p : ((String) e.getValue()).split(",")) {
++                    if (p.trim().equals(Integer.toString(widgetId))) {
++                        return true;
++                    }
++                }
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to read stacks", e);
++        }
++        return false;
++    }
++
++    /** The host widget was deleted: its mixed widgets go with it. */
++    public static void onHostDeleted(@NonNull Context context,
++            @Nullable LauncherWidgetHolder holder, int hostId) {
++        int[] ids = stackedIds(context, hostId);
++        if (ids.length == 0) {
++            return;
++        }
++        setStackedIds(context, hostId, new ArrayList<>());
++        if (holder != null) {
++            for (int id : ids) {
++                try {
++                    holder.deleteAppWidgetId(id);
++                } catch (RuntimeException e) {
++                    Log.w(TAG, "Unable to delete mixed widget " + id, e);
++                }
++            }
++        }
++    }
++
++    // ------------------------------------------------------------------------------ views
++
++    /** Rebuilds the stack of {@code host} from the preferences (idempotent). */
++    public static void restore(@NonNull LauncherAppWidgetHostView host) {
++        if (host instanceof PendingAppWidgetHostView) {
++            return;
++        }
++        int hostId = host.getAppWidgetId();
++        if (hostId <= 0) {
++            return;
++        }
++        int[] ids = stackedIds(host.getContext(), hostId);
++        if (ids.length == 0) {
++            return;
++        }
++        Launcher launcher;
++        try {
++            launcher = Launcher.getLauncher(host.getContext());
++        } catch (RuntimeException e) {
++            return; // previews
++        }
++        LoxyWidgetStack stack = host.getOrCreateLoxyStack();
++        if (stack.pageCount() > 1) {
++            return;
++        }
++        List<Integer> alive = new ArrayList<>();
++        for (int id : ids) {
++            AppWidgetHostView page = createPage(launcher, id);
++            if (page != null) {
++                stack.addPage(page);
++                alive.add(id);
++            }
++        }
++        if (alive.size() != ids.length) {
++            setStackedIds(launcher, hostId, alive);
++        }
++        stack.setRotate(isRotate(launcher, hostId));
++    }
++
++    @Nullable
++    private static AppWidgetHostView createPage(Launcher launcher, int widgetId) {
++        try {
++            AppWidgetProviderInfo info =
++                    AppWidgetManager.getInstance(launcher).getAppWidgetInfo(widgetId);
++            if (info == null) {
++                return null;
++            }
++            LauncherAppWidgetProviderInfo lInfo =
++                    LauncherAppWidgetProviderInfo.fromProviderInfo(launcher, info);
++            return launcher.getAppWidgetHolder().createView(widgetId, lInfo);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to create mixed widget " + widgetId, e);
++            return null;
++        }
++    }
++
++    /**
++     * Mixes {@code other} into {@code host}: {@code other} leaves the grid and becomes a page.
++     *
++     * @return true on success
++     */
++    public static boolean mix(@NonNull Launcher launcher, @NonNull LauncherAppWidgetHostView host,
++            @NonNull LauncherAppWidgetHostView other) {
++        if (host == other || other instanceof PendingAppWidgetHostView
++                || !(other.getTag() instanceof LauncherAppWidgetInfo otherInfo)
++                || !otherInfo.isWidgetIdAllocated() || otherInfo.isCustomWidget()
++                || other.getAppWidgetInfo() == null || host.getAppWidgetId() <= 0) {
++            return false;
++        }
++        int hostId = host.getAppWidgetId();
++        int otherId = otherInfo.appWidgetId;
++        List<Integer> ids = toList(stackedIds(launcher, hostId));
++        if (ids.contains(otherId)) {
++            return false;
++        }
++        ids.add(otherId);
++        // A stack mixed into another stack brings its pages along.
++        for (int id : stackedIds(launcher, otherId)) {
++            if (!ids.contains(id)) {
++                ids.add(id);
++            }
++        }
++        setStackedIds(launcher, hostId, ids);
++        setStackedIds(launcher, otherId, new ArrayList<>());
++
++        // Leave the grid without deleting the widget id.
++        launcher.removeItem(other, otherInfo, false /* deleteFromDb */, "loxy widget mix");
++        launcher.getModelWriter().deleteItemFromDatabase(otherInfo, "loxy widget mix");
++
++        LoxyWidgetStack stack = host.getOrCreateLoxyStack();
++        for (int id : ids) {
++            boolean present = false;
++            for (int i = 1; i < stack.pageCount(); i++) {
++                AppWidgetHostView p = stack.getPage(i);
++                if (p != null && p.getAppWidgetId() == id) {
++                    present = true;
++                    break;
++                }
++            }
++            if (!present) {
++                AppWidgetHostView page = createPage(launcher, id);
++                if (page != null) {
++                    stack.addPage(page);
++                }
++            }
++        }
++        stack.animateToPage(stack.pageCount() - 1, 0f);
++        return true;
++    }
++
++    /** Removes the page on screen (or the last page) from the stack and deletes that widget. */
++    public static void removeCurrent(@NonNull Launcher launcher,
++            @NonNull LauncherAppWidgetHostView host) {
++        LoxyWidgetStack stack = host.getLoxyStack();
++        if (stack == null || stack.pageCount() < 2) {
++            return;
++        }
++        int index = stack.currentPage() >= 1 ? stack.currentPage() : stack.pageCount() - 1;
++        AppWidgetHostView page = stack.getPage(index);
++        if (page == null) {
++            return;
++        }
++        int id = page.getAppWidgetId();
++        stack.removePage(page);
++        List<Integer> ids = toList(stackedIds(launcher, host.getAppWidgetId()));
++        ids.remove(Integer.valueOf(id));
++        setStackedIds(launcher, host.getAppWidgetId(), ids);
++        try {
++            launcher.getAppWidgetHolder().deleteAppWidgetId(id);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to delete widget " + id, e);
++        }
++        stack.animateToPage(0, 0f);
++    }
++
++    private static void toggleRotate(Launcher launcher, LauncherAppWidgetHostView host) {
++        LoxyWidgetStack stack = host.getLoxyStack();
++        if (stack == null) {
++            return;
++        }
++        boolean rotate = !stack.isRotating();
++        stack.setRotate(rotate);
++        prefs(launcher).edit().putBoolean(KEY_ROTATE + host.getAppWidgetId(), rotate).apply();
++    }
++
++    // ------------------------------------------------------------------------------ UI
++
++    /**
++     * Adds the mixer buttons to the widget resize frame.
++     *
++     * @return the button bar (for touch pass-through) or null
++     */
++    @Nullable
++    public static View addFrameButtons(@NonNull AbstractFloatingView frame,
++            @NonNull LauncherAppWidgetHostView host, @NonNull Runnable closeFrame) {
++        if (host instanceof PendingAppWidgetHostView || host.getAppWidgetId() <= 0
++                || !(frame.getChildAt(0) instanceof FrameLayout container)) {
++            return null;
++        }
++        Launcher launcher = Launcher.getLauncher(frame.getContext());
++        Context ctx = frame.getContext();
++        LinearLayout bar = new LinearLayout(ctx);
++        bar.setOrientation(LinearLayout.HORIZONTAL);
++        bar.setGravity(Gravity.CENTER);
++
++        bar.addView(makePill(ctx, R.string.loxy_widget_mix, false, v -> {
++            closeFrame.run();
++            startPicker(launcher, host);
++        }));
++        LoxyWidgetStack stack = host.getLoxyStack();
++        if (stack != null && stack.pageCount() > 1) {
++            bar.addView(makePill(ctx, R.string.loxy_widget_unmix, false, v -> {
++                closeFrame.run();
++                removeCurrent(launcher, host);
++            }));
++            bar.addView(makePill(ctx, R.string.loxy_widget_stack_rotate, stack.isRotating(),
++                    v -> {
++                        closeFrame.run();
++                        toggleRotate(launcher, host);
++                    }));
++        }
++        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
++                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
++        lp.bottomMargin = LoxyDesign.dpi(ctx, LoxyDesign.GROUP_GAP);
++        container.addView(bar, lp);
++        return bar;
++    }
++
++    private static TextView makePill(Context ctx, int textRes, boolean active,
++            View.OnClickListener click) {
++        TextView pill = new TextView(ctx);
++        pill.setText(textRes);
++        pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, LoxyDesign.TYPE_ROW_SUMMARY);
++        pill.setTypeface(LoxyLauncherStyle.drawerHeaderTypeface());
++        int accent = LoxyDesign.accent(ctx);
++        pill.setTextColor(active ? LoxyDesign.card(ctx) : accent);
++        int height = LoxyDesign.dpi(ctx, 36f);
++        int pad = LoxyDesign.dpi(ctx, LoxyDesign.CARD_PADDING);
++        pill.setPadding(pad, 0, pad, 0);
++        pill.setGravity(Gravity.CENTER);
++        pill.setBackground(new LoxySquircleDrawable(active ? accent : LoxyDesign.card(ctx),
++                height / 2f));
++        pill.setOnClickListener(click);
++        LoxyPress.attach(pill);
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, height);
++        lp.setMarginStart(LoxyDesign.dpi(ctx, 4f));
++        lp.setMarginEnd(LoxyDesign.dpi(ctx, 4f));
++        pill.setLayoutParams(lp);
++        return pill;
++    }
++
++    /** Shows the target picker: the next tap on another widget mixes it into {@code host}. */
++    public static void startPicker(@NonNull Launcher launcher,
++            @NonNull LauncherAppWidgetHostView host) {
++        AbstractFloatingView.closeAllOpenViews(launcher, false);
++        Picker picker = new Picker(launcher, host);
++        launcher.getDragLayer().addView(picker, new ViewGroup.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        picker.open();
++        Toast.makeText(launcher, R.string.loxy_widget_mix_pick, Toast.LENGTH_SHORT).show();
++    }
++
++    /** Full screen, transparent picker that outlines the candidate widgets. */
++    @SuppressLint("ViewConstructor")
++    private static final class Picker extends AbstractFloatingView {
++        private final Launcher mLauncher;
++        private final LauncherAppWidgetHostView mHost;
++        private final Paint mOutline = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Rect mTmp = new Rect();
++        private final RectF mTmpF = new RectF();
++        private final float mRadius;
++
++        Picker(Launcher launcher, LauncherAppWidgetHostView host) {
++            super(launcher, null);
++            mLauncher = launcher;
++            mHost = host;
++            setWillNotDraw(false);
++            mOutline.setStyle(Paint.Style.STROKE);
++            mOutline.setStrokeWidth(LoxyDesign.dp(launcher, LoxyLauncherStyle.MIXER_PICK_STROKE_DP));
++            mOutline.setColor(LoxyLauncherStyle.mixerPickColor(launcher));
++            mRadius = LoxyDesign.dp(launcher, LoxyDesign.RADIUS_L);
++        }
++
++        void open() {
++            mIsOpen = true;
++            invalidate();
++        }
++
++        @Override
++        protected void handleClose(boolean animate) {
++            mIsOpen = false;
++            if (getParent() instanceof ViewGroup parent) {
++                parent.removeView(this);
++            }
++        }
++
++        @Override
++        protected boolean isOfType(int type) {
++            return (type & TYPE_LOXY_MIX) != 0;
++        }
++
++        @Override
++        public boolean onControllerInterceptTouchEvent(MotionEvent ev) {
++            // Every touch belongs to the picker while it is open.
++            return true;
++        }
++
++        @Override
++        public boolean onControllerTouchEvent(MotionEvent ev) {
++            if (ev.getActionMasked() == MotionEvent.ACTION_UP) {
++                LauncherAppWidgetHostView target = findWidgetAt(ev.getX(), ev.getY());
++                close(false);
++                if (target != null && target != mHost) {
++                    mix(mLauncher, mHost, target);
++                }
++            } else if (ev.getActionMasked() == MotionEvent.ACTION_CANCEL) {
++                close(false);
++            }
++            return true;
++        }
++
++        @SuppressLint("ClickableViewAccessibility")
++        @Override
++        public boolean onTouchEvent(MotionEvent ev) {
++            return onControllerTouchEvent(ev);
++        }
++
++        @Nullable
++        private LauncherAppWidgetHostView findWidgetAt(float x, float y) {
++            Workspace<?> workspace = mLauncher.getWorkspace();
++            for (int i = 0; i < workspace.getChildCount(); i++) {
++                if (!(workspace.getChildAt(i) instanceof CellLayout cl)) {
++                    continue;
++                }
++                ViewGroup items = cl.getShortcutsAndWidgets();
++                for (int j = 0; j < items.getChildCount(); j++) {
++                    View child = items.getChildAt(j);
++                    if (child instanceof LauncherAppWidgetHostView w && w.isShown()) {
++                        mLauncher.getDragLayer().getDescendantRectRelativeToSelf(w, mTmp);
++                        if (mTmp.contains((int) x, (int) y)) {
++                            return w;
++                        }
++                    }
++                }
++            }
++            return null;
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            Workspace<?> workspace = mLauncher.getWorkspace();
++            CellLayout cl = workspace.getScreenWithId(
++                    workspace.getScreenIdForPageIndex(workspace.getCurrentPage()));
++            if (cl == null) {
++                return;
++            }
++            ViewGroup items = cl.getShortcutsAndWidgets();
++            for (int j = 0; j < items.getChildCount(); j++) {
++                View child = items.getChildAt(j);
++                if (child instanceof LauncherAppWidgetHostView w && w != mHost
++                        && !(w instanceof PendingAppWidgetHostView)) {
++                    mLauncher.getDragLayer().getDescendantRectRelativeToSelf(w, mTmp);
++                    mTmpF.set(mTmp);
++                    canvas.drawPath(LoxySquircle.rect(mTmpF, mRadius, LoxySquircle.N_CARD),
++                            mOutline);
++                }
++            }
++        }
++    }
++}
+diff --git a/src/com/android/launcher3/model/DatabaseHelper.java b/src/com/android/launcher3/model/DatabaseHelper.java
+index b3ed340..63a13ec 100644
+--- a/src/com/android/launcher3/model/DatabaseHelper.java
++++ b/src/com/android/launcher3/model/DatabaseHelper.java
+@@ -324,7 +324,10 @@ public class DatabaseHelper extends SQLiteOpenHelper implements
+                     "itemType=" + Favorites.ITEM_TYPE_APPWIDGET, null, null));
+             boolean isAnyWidgetRemoved = false;
+             for (int widgetId : allWidgets) {
+-                if (!validWidgets.contains(widgetId)) {
++                // Loxy: widgets mixed into a widget stack are not in the db on purpose.
++                if (!validWidgets.contains(widgetId)
++                        && !com.android.launcher3.loxy.LoxyWidgetStacks.isStackedId(
++                                mContext, widgetId)) {
+                     try {
+                         FileLog.d(TAG, "Deleting widget not found in db: appWidgetId=" + widgetId);
+                         holder.deleteAppWidgetId(widgetId);
+diff --git a/src/com/android/launcher3/model/ModelWriter.kt b/src/com/android/launcher3/model/ModelWriter.kt
+index c9fe979..4d23e9d 100644
+--- a/src/com/android/launcher3/model/ModelWriter.kt
++++ b/src/com/android/launcher3/model/ModelWriter.kt
+@@ -185,6 +185,16 @@ open class ModelWriter(
+             outChangeLog.itemsRemoved.add(info)
+             if (holder != null && !info.isCustomWidget && info.isWidgetIdAllocated) {
+                 holder.deleteAppWidgetId(info.appWidgetId)
++                // Loxy: widgets mixed into this one are deleted with it.
++                try {
++                    com.android.launcher3.loxy.LoxyWidgetStacks.onHostDeleted(
++                        context,
++                        holder,
++                        info.appWidgetId,
++                    )
++                } catch (e: RuntimeException) {
++                    Log.w(TAG, "Unable to clear widget stack", e)
++                }
+             }
+             this.deleteItemFromDatabase(info, reason)
+         }
+diff --git a/src/com/android/launcher3/widget/LauncherAppWidgetHostView.java b/src/com/android/launcher3/widget/LauncherAppWidgetHostView.java
+index 62a466e..9c66c7d 100644
+--- a/src/com/android/launcher3/widget/LauncherAppWidgetHostView.java
++++ b/src/com/android/launcher3/widget/LauncherAppWidgetHostView.java
+@@ -169,6 +169,38 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
+     public void onViewAdded(View child) {
+         super.onViewAdded(child);
+         mReapplyOnResumeUpdates |= isDeferringUpdates();
++        if (mLoxyStack != null) {
++            // Loxy: new widget content joins the page it belongs to.
++            mLoxyStack.applyTransforms();
++        }
++    }
++
++    // ------------------------------------------------------------------ Loxy widget stack
++
++    @Nullable
++    private com.android.launcher3.loxy.LoxyWidgetStack mLoxyStack;
++
++    /** Loxy: the widget stack of this widget, or null when it is not mixed. */
++    @Nullable
++    public com.android.launcher3.loxy.LoxyWidgetStack getLoxyStack() {
++        return mLoxyStack;
++    }
++
++    /** Loxy: the widget stack of this widget, created on demand. */
++    @NonNull
++    public com.android.launcher3.loxy.LoxyWidgetStack getOrCreateLoxyStack() {
++        if (mLoxyStack == null) {
++            mLoxyStack = new com.android.launcher3.loxy.LoxyWidgetStack(this);
++        }
++        return mLoxyStack;
++    }
++
++    @Override
++    protected void dispatchDraw(@NonNull android.graphics.Canvas canvas) {
++        super.dispatchDraw(canvas);
++        if (mLoxyStack != null) {
++            mLoxyStack.drawIndicator(canvas);
++        }
+     }
+ 
+     @Override
+@@ -243,6 +275,11 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
+             }
+             dragLayer.setTouchCompleteListener(this);
+         }
++        if (mLoxyStack != null && mLoxyStack.onInterceptTouchEvent(ev)) {
++            // Loxy: vertical swipe / dot tap switches the stacked widget.
++            cancelLongPress();
++            return true;
++        }
+         if (Flags.enableCursorDrivenWorkflows()) {
+             onDelegateTouchEvent(ev);
+             // Allow widget to keep handling touches, the CustomEventsTouchHandler will monitor
+@@ -266,6 +303,10 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent ev) {
++        if (mLoxyStack != null && mLoxyStack.onTouchEvent(ev)) {
++            cancelLongPress();
++            return true;
++        }
+         if (Flags.enableCursorDrivenWorkflows()) {
+             return onDelegateTouchEvent(ev);
+         }
+@@ -279,6 +320,15 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
+         super.onAttachedToWindow();
+         mIsAttachedToWindow = true;
+         checkIfAutoAdvance();
++        // Loxy: rebuild a mixed widget stack.
++        try {
++            com.android.launcher3.loxy.LoxyWidgetStacks.restore(this);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to restore widget stack", e);
++        }
++        if (mLoxyStack != null) {
++            mLoxyStack.onAttached();
++        }
+     }
+ 
+     @Override
+@@ -289,6 +339,9 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
+         // state is updated. So isAttachedToWindow() will return true until next frame.
+         mIsAttachedToWindow = false;
+         checkIfAutoAdvance();
++        if (mLoxyStack != null) {
++            mLoxyStack.onDetached();
++        }
+     }
+ 
+     @Override
+@@ -319,6 +372,9 @@ public class LauncherAppWidgetHostView extends BaseLauncherAppWidgetHostView
+     protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+         super.onLayout(changed, left, top, right, bottom);
+         mIsScrollable = isTaggedAsScrollable() || checkScrollableRecursively(this);
++        if (mLoxyStack != null) {
++            mLoxyStack.applyTransforms();
++        }
+     }
+ 
+     /**
+-- 
+2.43.0
+

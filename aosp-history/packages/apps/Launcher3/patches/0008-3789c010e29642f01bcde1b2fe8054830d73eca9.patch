@@ -1,0 +1,28 @@
+From 3789c010e29642f01bcde1b2fe8054830d73eca9 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 16 Oct 2026 10:23:49 +0300
+Subject: [PATCH] fix(res): escape apostrophe in loxy_strings.xml
+
+Change-Id: I72c946a52e8a74b1092c837b2e9ad23d68dcbda3
+---
+ res/values-tr/loxy_strings.xml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/res/values-tr/loxy_strings.xml b/res/values-tr/loxy_strings.xml
+index 0b2cdc1..0618103 100644
+--- a/res/values-tr/loxy_strings.xml
++++ b/res/values-tr/loxy_strings.xml
+@@ -12,7 +12,7 @@
+     <string name="loxy_search_no_results">Sonuç yok</string>
+     <string name="loxy_widget_mix">Karıştır</string>
+     <string name="loxy_widget_unmix">Ayır</string>
+-    <string name="loxy_widget_mix_pick">Karıştırmak için başka bir widget'a dokunun</string>
++    <string name="loxy_widget_mix_pick">Karıştırmak için başka bir widget\'a dokunun</string>
+     <string name="loxy_widget_mix_cancel">İptal</string>
+     <string name="loxy_widget_stack_rotate">Otomatik döndür</string>
+-</resources>
++</resources>
+\ No newline at end of file
+-- 
+2.43.0
+

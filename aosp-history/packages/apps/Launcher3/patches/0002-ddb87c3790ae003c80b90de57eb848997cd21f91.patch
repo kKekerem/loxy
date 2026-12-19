@@ -1,0 +1,1018 @@
+From ddb87c3790ae003c80b90de57eb848997cd21f91 Mon Sep 17 00:00:00 2001
+From: Loxy OS <uzem@klu.edu.tr>
+Date: Thu, 15 Oct 2026 17:43:36 +0300
+Subject: [PATCH] Loxy: spring driven app open/close variants 0-9
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I11c819e2cbf5b29e9f7d7a3085b22e89e32f16b2
+---
+ .../launcher3/QuickstepTransitionManager.java | 108 +++-
+ .../launcher3/loxy/LoxyAppTransition.java     | 527 ++++++++++++++++++
+ .../quickstep/LauncherSwipeHandlerV2.java     |  34 ++
+ .../quickstep/util/RectFSpringAnim.java       |  42 +-
+ .../util/ScalingWorkspaceRevealAnim.kt        |  10 +-
+ .../launcher3/loxy/LoxyLauncherStyle.java     | 124 +++++
+ 6 files changed, 827 insertions(+), 18 deletions(-)
+ create mode 100644 quickstep/src/com/android/launcher3/loxy/LoxyAppTransition.java
+ create mode 100644 src/com/android/launcher3/loxy/LoxyLauncherStyle.java
+
+diff --git a/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java b/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+index 8d8722e..e5d52f4 100644
+--- a/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
++++ b/quickstep/src/com/android/launcher3/QuickstepTransitionManager.java
+@@ -132,6 +132,7 @@ import com.android.launcher3.compat.AccessibilityManagerCompat;
+ import com.android.launcher3.desktop.DesktopAppLaunchTransition.AppLaunchType;
+ import com.android.launcher3.dragndrop.DragLayer;
+ import com.android.launcher3.graphics.ThemeManager;
++import com.android.launcher3.loxy.LoxyAppTransition;
+ import com.android.launcher3.loxy.LoxyMotion;
+ import com.android.launcher3.loxy.LoxyUnlockEffects;
+ import com.android.launcher3.model.data.ItemInfo;
+@@ -722,6 +723,12 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+         float[] scales = isAppOpening
+                 ? new float[]{1, mDeviceProfile.getWorkspaceProfile().getWorkspaceContentScale()}
+                 : new float[]{mDeviceProfile.getWorkspaceProfile().getWorkspaceContentScale(), 1};
++        // Loxy: depth push (3) / massive zoom (9) move home further back / towards the user.
++        try {
++            LoxyAppTransition.adjustContentScales(mLauncher, isAppOpening, scales);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Loxy content scale unavailable", e);
++        }
+ 
+         // Pause expensive view updates as they can lead to layer thrashing and skipped frames.
+         mLauncher.pauseExpensiveViewUpdates();
+@@ -964,11 +971,28 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+             }
+         });
+ 
+-        // Loxy: "squircle bloom" (open variant 0) starts the window crop with the corner radius
+-        // of a squircle icon instead of a circle, then relaxes to the display radius.
++        // Loxy: Motion Studio open variants 1..9. The animator above is then only a clock whose
++        // length is the variant's spring settle time; every geometric value follows the spring.
++        // Variant 0 (default) and rotated / inset-cropped launches keep the AOSP path.
++        final RectF loxyIconScreenBounds = new RectF(launcherIconBounds);
++        loxyIconScreenBounds.offset(dragLayerBounds[0], dragLayerBounds[1]);
++        final LoxyAppTransition loxyOpen = (rotationChange == 0 && !cropToInset)
++                ? LoxyAppTransition.forOpen(mLauncher, loxyIconScreenBounds,
++                        getWindowCornerRadius(mLauncher))
++                : null;
++        if (loxyOpen != null) {
++            appAnimator.setDuration(loxyOpen.durationMs());
++        }
++        final RectF loxyIconBounds = new RectF(launcherIconBounds);
++        final float loxyIconRadius =
++                launcherIconBounds.width() * LoxyMotion.SQUIRCLE_ICON_RADIUS_RATIO;
++        final LoxyAppTransition.Frame loxyFrame = new LoxyAppTransition.Frame();
++
++        // Loxy: the window crop starts with the corner radius of a G2 squircle icon instead of
++        // a circle (all variants, unless the icon shape itself is a circle), then relaxes to the
++        // display radius.
+         final boolean loxySquircleBloom =
+-                LoxyMotion.appVariant(mLauncher, true) == LoxyMotion.VARIANT_SQUIRCLE_BLOOM
+-                        && !ThemeManager.INSTANCE.get(mLauncher).getIconState().isCircle();
++                !ThemeManager.INSTANCE.get(mLauncher).getIconState().isCircle();
+         final float initialWindowRadius = supportsRoundedCornersOnWindows(mLauncher.getResources())
+                 ? (loxySquircleBloom
+                         ? Math.max(crop.width(), crop.height())
+@@ -1038,6 +1062,26 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                             prop.initialAppIconScale, prop.finalAppIconScale);
+                 }
+ 
++                if (loxyOpen != null) {
++                    // Loxy: spring driven geometry of the selected open variant (detached
++                    // variants start from the resting placement and transform it below).
++                    float g = loxyOpen.geometryProgress(percent);
++                    mDx.value = prop.dX * loxyOpen.xProgress(percent);
++                    mDy.value = prop.dY * loxyOpen.yProgress(percent);
++                    mIconScaleToFitScreen.value = Utilities.mapRange(g,
++                            prop.initialAppIconScale, prop.finalAppIconScale);
++                    mCropRectCenterX.value = Utilities.mapRange(g,
++                            prop.cropCenterXStart, prop.cropCenterXEnd);
++                    mCropRectCenterY.value = Utilities.mapRange(g,
++                            prop.cropCenterYStart, prop.cropCenterYEnd);
++                    mCropRectWidth.value = Utilities.mapRange(g,
++                            prop.cropWidthStart, prop.cropWidthEnd);
++                    mCropRectHeight.value = Utilities.mapRange(g,
++                            prop.cropHeightStart, prop.cropHeightEnd);
++                    mWindowRadius.value = Utilities.mapRange(g,
++                            initialWindowRadius, getWindowCornerRadius(mLauncher));
++                }
++
+                 // Calculate the size of the scaled icon.
+                 float iconWidth = launcherIconBounds.width() * mIconScaleToFitScreen.value;
+                 float iconHeight = launcherIconBounds.height() * mIconScaleToFitScreen.value;
+@@ -1082,6 +1126,12 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                 floatingIconBounds.right += offsetX;
+                 floatingIconBounds.bottom += offsetY;
+ 
++                if (initOnly && loxyOpen != null && loxyOpen.isDetached()) {
++                    // Loxy: detached variants keep the icon in place while the window appears.
++                    floatingView.update(1f, loxyIconBounds, 0f, 0f, loxyIconRadius,
++                            true /* isOpening */);
++                    return;
++                }
+                 if (initOnly) {
+                     // For the init pass, we want full alpha since the window is not yet ready.
+                     floatingView.update(1f, floatingIconBounds, percent, 0f,
+@@ -1112,6 +1162,23 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+                             matrix.postTranslate(windowTransX0, windowTransY0);
+                         }
+ 
++                        if (loxyOpen != null && loxyOpen.isDetached()) {
++                            // Loxy: centre / sheet / side / grid / zoom variants.
++                            loxyOpen.applyDetached(percent, matrix, crop, loxyFrame);
++                            floatingView.update(loxyFrame.iconAlpha, loxyIconBounds, 0f, 0f,
++                                    loxyIconRadius, true /* isOpening */);
++                            builder.setMatrix(matrix)
++                                    .setWindowCrop(crop)
++                                    .setAlpha(loxyFrame.windowAlpha)
++                                    .setCornerRadius(loxyFrame.cornerRadius)
++                                    .setShadowRadius(mShadowRadius.value);
++                            continue;
++                        }
++                        if (loxyOpen != null) {
++                            // Loxy: variant 2 grows past the screen and settles.
++                            loxyOpen.applyOvershoot(percent, matrix, crop);
++                        }
++
+                         floatingView.update(mIconAlpha.value, floatingIconBounds, percent, 0f,
+                                 mWindowRadius.value * scale, true /* isOpening */);
+                         builder.setMatrix(matrix)
+@@ -1737,8 +1804,29 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+             }
+         }
+ 
++        // Loxy: close variants 4 (centre), 5 (sheet) and 6 (side) do not return into the icon.
++        int loxyCloseVariant = LoxyAppTransition.V_SQUIRCLE_BLOOM;
++        try {
++            loxyCloseVariant = LoxyAppTransition.closeVariant(mLauncher);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Loxy close variant unavailable", e);
++        }
++        final boolean loxyDetachedClose = LoxyAppTransition.isDetachedClose(loxyCloseVariant)
++                && !(launcherView instanceof LauncherAppWidgetHostView);
++
+         // Get floating view and target rect.
+-        if (launcherView instanceof LauncherAppWidgetHostView) {
++        if (loxyDetachedClose) {
++            float anchorX = Float.NaN;
++            if (launcherView != null) {
++                int[] loc = new int[2];
++                launcherView.getLocationOnScreen(loc);
++                anchorX = loc[0] + launcherView.getWidth() / 2f;
++            }
++            targetRect.set(LoxyAppTransition.detachedCloseTarget(loxyCloseVariant,
++                    mDeviceProfile.getDeviceProperties().getWidthPx(),
++                    mDeviceProfile.getDeviceProperties().getHeightPx(),
++                    mDeviceProfile.getWorkspaceProfile().getIconSizePx(), anchorX));
++        } else if (launcherView instanceof LauncherAppWidgetHostView) {
+             Size windowSize = new Size(mDeviceProfile.getDeviceProperties().getWidthPx(),
+                     mDeviceProfile.getDeviceProperties().getHeightPx());
+             int fallbackBackgroundColor =
+@@ -1851,10 +1939,16 @@ public class QuickstepTransitionManager implements OnDeviceProfileChangeListener
+         } else {
+             // If no floating icon or widget is present, animate the to the default window
+             // target rect.
+-            anim.addOnUpdateListener(new SpringAnimRunner(
++            SpringAnimRunner runner = new SpringAnimRunner(
+                     targets, targetRect, closingWindowStartRectF,
+                     mLauncher,
+-                    startWindowCornerRadius));
++                    startWindowCornerRadius);
++            if (loxyDetachedClose
++                    && LoxyAppTransition.keepsWindowRadiusOnClose(loxyCloseVariant)) {
++                // Loxy: the sheet / panel keeps the window corners while it leaves the screen.
++                runner.setWindowCornerRadius(startWindowCornerRadius);
++            }
++            anim.addOnUpdateListener(runner);
+         }
+ 
+         // Use a fixed velocity to start the animation.
+diff --git a/quickstep/src/com/android/launcher3/loxy/LoxyAppTransition.java b/quickstep/src/com/android/launcher3/loxy/LoxyAppTransition.java
+new file mode 100644
+index 0000000..5298450
+--- /dev/null
++++ b/quickstep/src/com/android/launcher3/loxy/LoxyAppTransition.java
+@@ -0,0 +1,527 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import static com.android.launcher3.loxy.LoxyLauncherStyle.ICON_RADIUS_RATIO;
++
++import android.content.Context;
++import android.graphics.Matrix;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.util.Log;
++
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++
++/**
++ * Loxy Motion Studio app open / close variants (loxy_motion_open / loxy_motion_close, 0..9).
++ *
++ * <p>Opening: AOSP drives the launch with a progress animator. For the variants 1..9 the
++ * animator is only used as a clock: its length is the settle time of the variant's spring and
++ * every geometric value is taken from the analytic step response of that spring (no easing
++ * curves, no design durations). Variant 0 keeps the AOSP path (with the squircle start radius).
++ *
++ * <ul>
++ *   <li>0 squircle bloom from the icon (AOSP path)</li>
++ *   <li>1 parabolic rise: separate x / y springs, the window travels on a curve</li>
++ *   <li>2 spring overshoot: under damped, the window grows ~3 % past the screen and settles</li>
++ *   <li>3 depth push: home recedes and shrinks while the app comes forward</li>
++ *   <li>4 magnetic centre: grows from the screen centre instead of the icon</li>
++ *   <li>5 fluid sheet: rises from the bottom edge</li>
++ *   <li>6 side panel: slides in from the side of the icon</li>
++ *   <li>7 digital grid: block by block reveal around the icon</li>
++ *   <li>8 clean: critically damped, no bounce</li>
++ *   <li>9 massive zoom: starts large and zooms down</li>
++ * </ul>
++ *
++ * <p>Closing uses {@code RectFSpringAnim} (already spring based); the variants change the x / y
++ * springs, the target (centre, bottom edge, side), the path quantisation (grid) and the home
++ * reveal scale.
++ */
++public final class LoxyAppTransition {
++
++    private static final String TAG = "LoxyAppTransition";
++
++    public static final int V_SQUIRCLE_BLOOM = 0;
++    public static final int V_PARABOLIC = 1;
++    public static final int V_OVERSHOOT = 2;
++    public static final int V_DEPTH = 3;
++    public static final int V_MAGNETIC = 4;
++    public static final int V_SHEET = 5;
++    public static final int V_SIDE = 6;
++    public static final int V_GRID = 7;
++    public static final int V_CLEAN = 8;
++    public static final int V_ZOOM = 9;
++
++    /** Spring progress is considered settled below this distance to 1. */
++    private static final float SETTLE_EPSILON = 0.002f;
++    private static final long MIN_DURATION_MS = 200L;
++    private static final long MAX_DURATION_MS = 1200L;
++
++    /** Per frame output of a detached (not icon bound) open variant. */
++    public static final class Frame {
++        public float windowAlpha = 1f;
++        public float cornerRadius;
++        public float iconAlpha;
++    }
++
++    private final int mVariant;
++    private final Spring mMain;
++    private final Spring mX;
++    private final Spring mY;
++    private final long mDurationMs;
++    private final float mDurationSec;
++    private final RectF mIconScreen;
++    private final float mDisplayRadius;
++
++    private final RectF mTmpF = new RectF();
++    private final Matrix mTmpMatrix = new Matrix();
++    private final float[] mTmpPt = new float[2];
++
++    private LoxyAppTransition(int variant, float k, float z, @NonNull RectF iconScreen,
++            float displayRadius) {
++        mVariant = variant;
++        mIconScreen = new RectF(iconScreen);
++        mDisplayRadius = displayRadius;
++        switch (variant) {
++            case V_PARABOLIC:
++                mMain = new Spring(k * 0.85f, Math.max(z, 0.8f));
++                mX = new Spring(k * 0.42f, Math.max(z, 0.92f));
++                mY = new Spring(k * 1.5f, Math.max(z, 0.8f));
++                break;
++            case V_OVERSHOOT:
++                mMain = new Spring(k, clamp(z, 0.5f, 0.78f));
++                mX = mMain;
++                mY = mMain;
++                break;
++            case V_DEPTH:
++                mMain = new Spring(k * 0.9f, Math.max(z, 0.8f));
++                mX = mMain;
++                mY = mMain;
++                break;
++            case V_CLEAN:
++                mMain = new Spring(k, 1f);
++                mX = mMain;
++                mY = mMain;
++                break;
++            default:
++                mMain = new Spring(k, z);
++                mX = mMain;
++                mY = mMain;
++                break;
++        }
++        float settle = Math.max(mMain.settleSec(), Math.max(mX.settleSec(), mY.settleSec()));
++        long ms = Math.round(settle * 1000f);
++        mDurationMs = Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, ms));
++        mDurationSec = mDurationMs / 1000f;
++    }
++
++    /**
++     * Returns the open transition for the selected variant, or null for variant 0 / any problem
++     * (the caller then keeps the AOSP path).
++     *
++     * @param iconScreenBounds launcher icon bounds in screen coordinates
++     * @param displayCornerRadius window corner radius at rest
++     */
++    @Nullable
++    public static LoxyAppTransition forOpen(@NonNull Context context,
++            @NonNull RectF iconScreenBounds, float displayCornerRadius) {
++        try {
++            int variant = LoxyMotion.appVariant(context, true);
++            if (variant == V_SQUIRCLE_BLOOM) {
++                return null;
++            }
++            float[] s = LoxyMotion.appSpring(context, true);
++            if (s == null) {
++                return null;
++            }
++            return new LoxyAppTransition(variant, s[0], s[1], iconScreenBounds,
++                    displayCornerRadius);
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Open variant unavailable, using AOSP", e);
++            return null;
++        }
++    }
++
++    public int variant() {
++        return mVariant;
++    }
++
++    /** Length of the clock animator: the settle time of the variant's springs. */
++    public long durationMs() {
++        return mDurationMs;
++    }
++
++    /** True when the window does not grow out of the icon (4, 5, 6, 7, 9). */
++    public boolean isDetached() {
++        return mVariant == V_MAGNETIC || mVariant == V_SHEET || mVariant == V_SIDE
++                || mVariant == V_GRID || mVariant == V_ZOOM;
++    }
++
++    private float time(float fraction) {
++        return fraction * mDurationSec;
++    }
++
++    /** Raw main spring progress (may overshoot 1 for under damped springs). */
++    public float mainProgress(float fraction) {
++        return fraction >= 1f ? 1f : mMain.value(time(fraction));
++    }
++
++    /** Progress for the AOSP icon geometry (size, crop, radius); 1 for detached variants. */
++    public float geometryProgress(float fraction) {
++        if (isDetached()) {
++            return 1f;
++        }
++        return Math.min(1f, mainProgress(fraction));
++    }
++
++    /** Horizontal travel progress (separate spring for the parabolic variant). */
++    public float xProgress(float fraction) {
++        if (isDetached() || fraction >= 1f) {
++            return 1f;
++        }
++        return mX.value(time(fraction));
++    }
++
++    /** Vertical travel progress (separate spring for the parabolic variant). */
++    public float yProgress(float fraction) {
++        if (isDetached() || fraction >= 1f) {
++            return 1f;
++        }
++        return mY.value(time(fraction));
++    }
++
++    /**
++     * Variant 2: scales the window past its final size by the visible part of the spring
++     * overshoot. No-op for the other variants.
++     */
++    public void applyOvershoot(float fraction, @NonNull Matrix matrix, @NonNull Rect crop) {
++        if (mVariant != V_OVERSHOOT) {
++            return;
++        }
++        float p = mainProgress(fraction);
++        if (p <= 1f) {
++            return;
++        }
++        float s = 1f + (p - 1f) * LoxyLauncherStyle.MOTION_OVERSHOOT_GAIN;
++        mTmpF.set(crop);
++        matrix.mapRect(mTmpF);
++        matrix.postScale(s, s, mTmpF.centerX(), mTmpF.centerY());
++    }
++
++    /**
++     * Detached variants: {@code matrix} / {@code crop} hold the final (resting) placement of the
++     * window on entry and the frame's placement on exit.
++     */
++    public void applyDetached(float fraction, @NonNull Matrix matrix, @NonNull Rect crop,
++            @NonNull Frame out) {
++        float p = mainProgress(fraction);
++        float pc = clamp(p, 0f, 1f);
++        mTmpF.set(crop);
++        matrix.mapRect(mTmpF);
++        final float cx = mTmpF.centerX();
++        final float cy = mTmpF.centerY();
++        final float w = mTmpF.width();
++        final float h = mTmpF.height();
++        out.iconAlpha = 1f - clamp(pc / 0.2f, 0f, 1f);
++        out.windowAlpha = 1f;
++        out.cornerRadius = mDisplayRadius;
++        switch (mVariant) {
++            case V_MAGNETIC: {
++                // A square grows out of the screen centre and unfolds to the full window.
++                float side = Math.min(crop.width(), crop.height());
++                float cw = lerp(side, crop.width(), pc);
++                float ch = lerp(side, crop.height(), pc);
++                float ccx = crop.exactCenterX();
++                float ccy = crop.exactCenterY();
++                crop.set(Math.round(ccx - cw / 2f), Math.round(ccy - ch / 2f),
++                        Math.round(ccx + cw / 2f), Math.round(ccy + ch / 2f));
++                float s = Math.min(1.02f,
++                        lerp(LoxyLauncherStyle.MOTION_MAGNETIC_START_SCALE, 1f, p));
++                matrix.postScale(s, s, cx, cy);
++                out.windowAlpha = clamp(pc / 0.15f, 0f, 1f);
++                out.cornerRadius = lerp(side * ICON_RADIUS_RATIO, mDisplayRadius, pc);
++                break;
++            }
++            case V_SHEET: {
++                float s = lerp(LoxyLauncherStyle.MOTION_SHEET_START_SCALE, 1f, pc);
++                matrix.postScale(s, s, cx, mTmpF.bottom);
++                matrix.postTranslate(0f, (1f - pc) * h);
++                out.windowAlpha = clamp(pc / 0.05f, 0f, 1f);
++                out.cornerRadius = lerp(
++                        mDisplayRadius * LoxyLauncherStyle.MOTION_SHEET_RADIUS_FACTOR,
++                        mDisplayRadius, pc);
++                break;
++            }
++            case V_SIDE: {
++                float dir = mIconScreen.centerX() < cx ? -1f : 1f;
++                float s = lerp(LoxyLauncherStyle.MOTION_SIDE_START_SCALE, 1f, pc);
++                matrix.postScale(s, s, cx, cy);
++                matrix.postTranslate(dir * (1f - pc) * w, 0f);
++                out.windowAlpha = clamp(pc / 0.05f, 0f, 1f);
++                out.cornerRadius = lerp(
++                        mDisplayRadius * LoxyLauncherStyle.MOTION_SIDE_RADIUS_FACTOR,
++                        mDisplayRadius, pc);
++                break;
++            }
++            case V_ZOOM: {
++                float s = Math.max(0.97f,
++                        lerp(LoxyLauncherStyle.MOTION_ZOOM_WINDOW_START_SCALE, 1f, p));
++                matrix.postScale(s, s, cx, cy);
++                out.windowAlpha = clamp(pc / 0.3f, 0f, 1f);
++                out.iconAlpha = 1f - clamp(pc / 0.25f, 0f, 1f);
++                break;
++            }
++            case V_GRID: {
++                applyGrid(pc, matrix, crop, out);
++                break;
++            }
++            default:
++                break;
++        }
++    }
++
++    /** Reveals the window block by block, ring after ring around the icon's block. */
++    private void applyGrid(float pc, Matrix matrix, Rect crop, Frame out) {
++        out.iconAlpha = 1f - clamp(pc / 0.15f, 0f, 1f);
++        out.windowAlpha = clamp(pc / 0.06f, 0f, 1f);
++        if (pc >= 0.999f || crop.width() <= 0 || crop.height() <= 0) {
++            return;
++        }
++        float cell = Math.max(1f,
++                crop.width() / (float) LoxyLauncherStyle.MOTION_GRID_COLUMNS);
++        int cols = (int) Math.ceil(crop.width() / cell);
++        int rows = (int) Math.ceil(crop.height() / cell);
++
++        // Icon centre in window (crop) coordinates.
++        mTmpPt[0] = mIconScreen.centerX();
++        mTmpPt[1] = mIconScreen.centerY();
++        if (matrix.invert(mTmpMatrix)) {
++            mTmpMatrix.mapPoints(mTmpPt);
++        }
++        int ic = clampInt((int) Math.floor((mTmpPt[0] - crop.left) / cell), 0, cols - 1);
++        int ir = clampInt((int) Math.floor((mTmpPt[1] - crop.top) / cell), 0, rows - 1);
++        int maxSteps = Math.max(Math.max(ic, cols - 1 - ic), Math.max(ir, rows - 1 - ir)) + 1;
++        int k = (int) Math.floor(pc * maxSteps);
++
++        int left = crop.left + Math.round(Math.max(0, ic - k) * cell);
++        int top = crop.top + Math.round(Math.max(0, ir - k) * cell);
++        int right = Math.min(crop.right,
++                crop.left + Math.round((Math.min(cols - 1, ic + k) + 1) * cell));
++        int bottom = Math.min(crop.bottom,
++                crop.top + Math.round((Math.min(rows - 1, ir + k) + 1) * cell));
++        crop.set(left, top, right, bottom);
++        out.cornerRadius = cell * LoxyLauncherStyle.MOTION_GRID_BLOCK_RADIUS;
++    }
++
++    // ---------------------------------------------------------------------------- home content
++
++    /**
++     * Adjusts the AOSP launcher content scales {from, to} in place for the depth push (3) and
++     * massive zoom (9) variants. Opening changes the end scale, closing the start scale.
++     */
++    public static void adjustContentScales(@NonNull Context context, boolean opening,
++            @NonNull float[] scales) {
++        if (scales.length < 2) {
++            return;
++        }
++        int v = LoxyMotion.appVariant(context, opening);
++        float target;
++        if (v == V_DEPTH) {
++            target = LoxyLauncherStyle.MOTION_DEPTH_HOME_SCALE;
++        } else if (v == V_ZOOM) {
++            target = LoxyLauncherStyle.MOTION_ZOOM_HOME_SCALE;
++        } else {
++            return;
++        }
++        if (opening) {
++            scales[1] = target;
++        } else {
++            scales[0] = target;
++        }
++    }
++
++    /** Start scale of the home reveal when returning home (AOSP 0.85). */
++    public static float homeRevealFromSize(@NonNull Context context, float aospFromSize) {
++        int v = LoxyMotion.appVariant(context, false);
++        if (v == V_DEPTH) {
++            return LoxyLauncherStyle.MOTION_DEPTH_HOME_SCALE * 0.9f;
++        } else if (v == V_ZOOM) {
++            return LoxyLauncherStyle.MOTION_ZOOM_HOME_SCALE;
++        }
++        return aospFromSize;
++    }
++
++    // ---------------------------------------------------------------------------- closing
++
++    /**
++     * Tunes the RectFSpringAnim springs for the selected close variant.
++     *
++     * @param cfg {stiffnessX, dampingX, stiffnessY, dampingY, rectStiffness}, AOSP values on
++     *            entry, modified in place. Untouched when the settings cannot be read.
++     */
++    public static void tuneCloseSprings(@Nullable Context context, @NonNull float[] cfg) {
++        if (context == null || cfg.length < 5 || cfg[2] <= 0f) {
++            return;
++        }
++        float[] s = LoxyMotion.appSpring(context, false);
++        if (s == null) {
++            return;
++        }
++        int v = LoxyMotion.appVariant(context, false);
++        float ratioX = cfg[0] / cfg[2];
++        float ratioRect = cfg[4] / cfg[2];
++        float k = s[0];
++        float z = s[1];
++        float kx = k * ratioX;
++        float ky = k;
++        float kr = k * ratioRect;
++        float zx = z;
++        float zy = z;
++        switch (v) {
++            case V_PARABOLIC:
++                // Slow x, fast y: the window falls into the icon on a curve.
++                kx *= 0.45f;
++                ky *= 1.25f;
++                zx = Math.max(z, 0.9f);
++                break;
++            case V_OVERSHOOT:
++                zx = clamp(z, 0.45f, 0.62f);
++                zy = zx;
++                break;
++            case V_CLEAN:
++                zx = 1f;
++                zy = 1f;
++                break;
++            case V_DEPTH:
++                zx = Math.max(z, 0.8f);
++                zy = zx;
++                break;
++            default:
++                break;
++        }
++        cfg[0] = kx;
++        cfg[1] = zx;
++        cfg[2] = ky;
++        cfg[3] = zy;
++        cfg[4] = kr;
++    }
++
++    /** Close variant 7: path quantisation step in px, 0 when not used. */
++    public static float closeStepPx(@Nullable Context context, @NonNull RectF startRect) {
++        if (context == null) {
++            return 0f;
++        }
++        if (LoxyMotion.appVariant(context, false) != V_GRID) {
++            return 0f;
++        }
++        return Math.max(startRect.width(), startRect.height())
++                / LoxyLauncherStyle.MOTION_GRID_CLOSE_STEPS;
++    }
++
++    /** Close variant id (0..9). */
++    public static int closeVariant(@NonNull Context context) {
++        return LoxyMotion.appVariant(context, false);
++    }
++
++    /** True when the closing window does not return into its icon (4 centre, 5 sheet, 6 side). */
++    public static boolean isDetachedClose(int variant) {
++        return variant == V_MAGNETIC || variant == V_SHEET || variant == V_SIDE;
++    }
++
++    /** True when the detached close target keeps the window corner radius (sheet / side). */
++    public static boolean keepsWindowRadiusOnClose(int variant) {
++        return variant == V_SHEET || variant == V_SIDE;
++    }
++
++    /**
++     * Target rect (launcher / screen coordinates) of a detached close.
++     *
++     * @param anchorX x of the app's launcher icon centre, NaN when unknown
++     */
++    @NonNull
++    public static RectF detachedCloseTarget(int variant, float screenW, float screenH,
++            float iconSize, float anchorX) {
++        switch (variant) {
++            case V_SHEET:
++                return new RectF(screenW * 0.05f, screenH * 1.02f,
++                        screenW * 0.95f, screenH * 1.92f);
++            case V_SIDE: {
++                boolean toLeft = !Float.isNaN(anchorX) && anchorX < screenW / 2f;
++                return toLeft
++                        ? new RectF(-screenW * 0.92f, screenH * 0.05f,
++                                -screenW * 0.02f, screenH * 0.95f)
++                        : new RectF(screenW * 1.02f, screenH * 0.05f,
++                                screenW * 1.92f, screenH * 0.95f);
++            }
++            case V_MAGNETIC:
++            default: {
++                float half = Math.max(1f, iconSize) / 2f;
++                return new RectF(screenW / 2f - half, screenH / 2f - half,
++                        screenW / 2f + half, screenH / 2f + half);
++            }
++        }
++    }
++
++    // ---------------------------------------------------------------------------- helpers
++
++    private static float lerp(float a, float b, float t) {
++        return a + (b - a) * t;
++    }
++
++    private static float clamp(float v, float min, float max) {
++        return Math.max(min, Math.min(max, v));
++    }
++
++    private static int clampInt(int v, int min, int max) {
++        return Math.max(min, Math.min(max, v));
++    }
++
++    /** Unit mass damped spring released from 0 towards 1 with zero velocity. */
++    static final class Spring {
++        final double mOmega;
++        final double mZeta;
++
++        Spring(float stiffness, float dampingRatio) {
++            mOmega = Math.sqrt(Math.max(1f, stiffness));
++            mZeta = Math.max(0.05f, dampingRatio);
++        }
++
++        /** Analytic step response at {@code t} seconds. */
++        float value(float t) {
++            if (t <= 0f) {
++                return 0f;
++            }
++            double w = mOmega;
++            double z = mZeta;
++            double x;
++            if (Math.abs(z - 1d) < 1e-3) {
++                x = 1d - Math.exp(-w * t) * (1d + w * t);
++            } else if (z < 1d) {
++                double wd = w * Math.sqrt(1d - z * z);
++                double e = Math.exp(-z * w * t);
++                x = 1d - e * (Math.cos(wd * t) + (z * w / wd) * Math.sin(wd * t));
++            } else {
++                double r = Math.sqrt(z * z - 1d);
++                double r1 = -w * (z - r);
++                double r2 = -w * (z + r);
++                x = 1d + (r2 * Math.exp(r1 * t) - r1 * Math.exp(r2 * t)) / (r1 - r2);
++            }
++            return (float) x;
++        }
++
++        /** Last time (s) the response is further than SETTLE_EPSILON from rest. */
++        float settleSec() {
++            float last = 0f;
++            for (int i = 1; i <= 750; i++) {
++                float t = i * 0.004f;
++                if (Math.abs(1f - value(t)) > SETTLE_EPSILON) {
++                    last = t;
++                }
++            }
++            return last + 0.004f;
++        }
++    }
++}
+diff --git a/quickstep/src/com/android/quickstep/LauncherSwipeHandlerV2.java b/quickstep/src/com/android/quickstep/LauncherSwipeHandlerV2.java
+index c115d50..9dfc6f7 100644
+--- a/quickstep/src/com/android/quickstep/LauncherSwipeHandlerV2.java
++++ b/quickstep/src/com/android/quickstep/LauncherSwipeHandlerV2.java
+@@ -40,6 +40,7 @@ import com.android.launcher3.Flags;
+ import com.android.launcher3.LauncherAnimUtils;
+ import com.android.launcher3.LauncherState;
+ import com.android.launcher3.anim.AnimatorPlaybackController;
++import com.android.launcher3.loxy.LoxyAppTransition;
+ import com.android.launcher3.model.data.ItemInfo;
+ import com.android.launcher3.statehandlers.DesktopVisibilityController;
+ import com.android.launcher3.states.StateAnimationConfig;
+@@ -58,6 +59,7 @@ import com.android.quickstep.views.FloatingWidgetView;
+ import com.android.quickstep.views.RecentsView;
+ import com.android.quickstep.views.TaskView;
+ import com.android.systemui.shared.recents.model.Task;
++import com.android.systemui.shared.system.QuickStepContract;
+ import com.android.systemui.shared.system.InputConsumerController;
+ import com.android.wm.shell.shared.compat.AnimatedSurfaceUtils;
+ 
+@@ -142,6 +144,38 @@ public class LauncherSwipeHandlerV2 extends AbsSwipeUpHandler<
+                 }
+             };
+         }
++        // Loxy: close variants 4 (centre), 5 (sheet) and 6 (side) leave towards the screen
++        // centre, the bottom edge or the side instead of returning into the icon.
++        int loxyClose = LoxyAppTransition.V_SQUIRCLE_BLOOM;
++        try {
++            loxyClose = LoxyAppTransition.closeVariant(mContainer);
++        } catch (RuntimeException e) {
++            // AOSP behaviour.
++        }
++        if (LoxyAppTransition.isDetachedClose(loxyClose) && targetTaskView == null
++                && !(workspaceView instanceof LauncherAppWidgetHostView)) {
++            final int loxyVariant = loxyClose;
++            int[] loc = new int[2];
++            workspaceView.getLocationOnScreen(loc);
++            final float anchorX = loc[0] + workspaceView.getWidth() / 2f;
++            return new LauncherHomeAnimationFactory() {
++                @NonNull
++                @Override
++                public RectF getWindowTargetRect() {
++                    return LoxyAppTransition.detachedCloseTarget(loxyVariant,
++                            mDp.getDeviceProperties().getWidthPx(),
++                            mDp.getDeviceProperties().getHeightPx(),
++                            mDp.getWorkspaceProfile().getIconSizePx(), anchorX);
++                }
++
++                @Override
++                public float getEndRadius(RectF cropRectF) {
++                    return LoxyAppTransition.keepsWindowRadiusOnClose(loxyVariant)
++                            ? QuickStepContract.getWindowCornerRadius(mContainer)
++                            : super.getEndRadius(cropRectF);
++                }
++            };
++        }
+         if (workspaceView instanceof LauncherAppWidgetHostView) {
+             return createWidgetHomeAnimationFactory((LauncherAppWidgetHostView) workspaceView,
+                     isTargetTranslucent, runningTaskTarget);
+diff --git a/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java b/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java
+index 1fdf3dd..c6c9b5f 100644
+--- a/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java
++++ b/quickstep/src/com/android/quickstep/util/RectFSpringAnim.java
+@@ -129,6 +129,9 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
+     protected final float mDampingX;
+     protected final float mDampingY;
+     protected final float mRectStiffness;
++    // Loxy: digital (stepped) close path, see SpringConfig#loxyStepPx.
++    private final float mLoxyStepPx;
++    private final RectF mLoxyHeldRect = new RectF();
+ 
+     public RectFSpringAnim(SpringConfig config) {
+         mStartRect = config.startRect;
+@@ -143,6 +146,7 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
+         mDampingX = config.dampingX;
+         mDampingY = config.dampingY;
+         mRectStiffness = config.rectStiffness;
++        mLoxyStepPx = config.loxyStepPx;
+ 
+         mCurrentY = getTrackedYFromRect(mStartRect);
+     }
+@@ -346,6 +350,19 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
+                             mCurrentY + currentHeight / 2);
+                     break;
+             }
++            if (mLoxyStepPx > 0f) {
++                // Loxy: hold the rect until it moved a whole step (stop motion "digital" path),
++                // continuous again for the final morph into the icon.
++                float moved = Math.abs(mCurrentRect.centerX() - mLoxyHeldRect.centerX())
++                        + Math.abs(mCurrentRect.centerY() - mLoxyHeldRect.centerY())
++                        + Math.abs(mCurrentRect.width() - mLoxyHeldRect.width());
++                if (mLoxyHeldRect.isEmpty() || mCurrentScaleProgress >= 0.97f
++                        || moved >= mLoxyStepPx) {
++                    mLoxyHeldRect.set(mCurrentRect);
++                } else {
++                    mCurrentRect.set(mLoxyHeldRect);
++                }
++            }
+             for (OnUpdateListener onUpdateListener : mOnUpdateListeners) {
+                 onUpdateListener.onUpdate(mCurrentRect, mCurrentScaleProgress);
+             }
+@@ -419,6 +436,8 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
+         protected float rectStiffness;
+         protected float minVisChange;
+         protected int maxVelocityPxPerS;
++        /** Loxy close variant 7: path quantisation step in px, 0 = continuous (AOSP). */
++        protected float loxyStepPx;
+ 
+         private SpringConfig(Context context, RectF start, RectF target) {
+             startRect = start;
+@@ -448,17 +467,20 @@ public class RectFSpringAnim extends SurfaceReleaseCheck {
+             rectStiffness = rp.getFloat(R.dimen.swipe_up_rect_scale_stiffness_v2);
+ 
+             // Loxy: Motion Studio close variant (loxy_motion_close + speed/bounce). The AOSP
+-            // ratios between the x, y and scale springs are kept, only their scale changes.
+-            float[] loxy = context == null ? null
+-                    : com.android.launcher3.loxy.LoxyMotion.appSpring(context, false);
+-            if (loxy != null && stiffnessY > 0f) {
+-                float ratioX = stiffnessX / stiffnessY;
+-                float ratioRect = rectStiffness / stiffnessY;
+-                stiffnessY = loxy[0];
+-                stiffnessX = loxy[0] * ratioX;
+-                rectStiffness = loxy[0] * ratioRect;
++            // ratios between the x, y and scale springs are kept and shaped per variant
++            // (parabolic: slow x / fast y, overshoot: low damping, clean: critical...).
++            try {
++                float[] loxy = {stiffnessX, dampingX, stiffnessY, dampingY, rectStiffness};
++                com.android.launcher3.loxy.LoxyAppTransition.tuneCloseSprings(context, loxy);
++                stiffnessX = loxy[0];
+                 dampingX = loxy[1];
+-                dampingY = loxy[1];
++                stiffnessY = loxy[2];
++                dampingY = loxy[3];
++                rectStiffness = loxy[4];
++                loxyStepPx = com.android.launcher3.loxy.LoxyAppTransition.closeStepPx(
++                        context, startRect);
++            } catch (RuntimeException e) {
++                // Keep the AOSP springs.
+             }
+ 
+             this.startRect = startRect;
+diff --git a/quickstep/src/com/android/quickstep/util/ScalingWorkspaceRevealAnim.kt b/quickstep/src/com/android/quickstep/util/ScalingWorkspaceRevealAnim.kt
+index b138570..061e208 100644
+--- a/quickstep/src/com/android/quickstep/util/ScalingWorkspaceRevealAnim.kt
++++ b/quickstep/src/com/android/quickstep/util/ScalingWorkspaceRevealAnim.kt
+@@ -124,7 +124,15 @@ class ScalingWorkspaceRevealAnim(
+             if (workspace.scaleX != MAX_SIZE) {
+                 workspace.scaleX
+             } else {
+-                MIN_SIZE
++                // Loxy: depth push (3) starts further back, massive zoom (9) starts large.
++                try {
++                    com.android.launcher3.loxy.LoxyAppTransition.homeRevealFromSize(
++                        launcher,
++                        MIN_SIZE,
++                    )
++                } catch (e: RuntimeException) {
++                    MIN_SIZE
++                }
+             }
+ 
+         // Scale the Workspace and Hotseat around the same pivot.
+diff --git a/src/com/android/launcher3/loxy/LoxyLauncherStyle.java b/src/com/android/launcher3/loxy/LoxyLauncherStyle.java
+new file mode 100644
+index 0000000..1d1173b
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyLauncherStyle.java
+@@ -0,0 +1,124 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import android.content.Context;
++import android.graphics.Typeface;
++
++import com.loxy.common.LoxyDesign;
++
++/**
++ * Launcher specific values of the Loxy Design Language (LTD). Colours, radii, type, spacing and
++ * the press / baseline springs come from {@link LoxyDesign}; this class only adds the launcher
++ * only amounts (transition amplitudes, grid sizes) and maps LTD tokens onto launcher surfaces so
++ * that no other Loxy launcher file hard codes a colour, radius or font.
++ */
++public final class LoxyLauncherStyle {
++
++    private LoxyLauncherStyle() { }
++
++    // ------------------------------------------------------------------ geometry (G2 squircle)
++
++    /** Superellipse exponent for icon sized shapes (LoxySquircle.N_ICON). */
++    public static final float SQUIRCLE_N_ICON = 4.0f;
++    /** Superellipse exponent for cards / widget stacks (LoxySquircle.N_CARD). */
++    public static final float SQUIRCLE_N_CARD = 3.8f;
++    /** Corner radius / size ratio of a G2 squircle icon. */
++    public static final float ICON_RADIUS_RATIO = 0.29f;
++
++    // ------------------------------------------------------------------ app transitions
++
++    /** Variant 3 "depth push": home content scale while an app is in front. */
++    public static final float MOTION_DEPTH_HOME_SCALE = 0.80f;
++    /** Variant 9 "massive zoom": home content scale while an app is in front. */
++    public static final float MOTION_ZOOM_HOME_SCALE = 1.10f;
++    /** Variant 9: the app window starts at this scale and zooms down to 1. */
++    public static final float MOTION_ZOOM_WINDOW_START_SCALE = 1.32f;
++    /** Variant 4: the app window starts at this scale of the screen centre square. */
++    public static final float MOTION_MAGNETIC_START_SCALE = 0.14f;
++    /** Variant 5: start scale of the rising sheet. */
++    public static final float MOTION_SHEET_START_SCALE = 0.94f;
++    /** Variant 5: start corner radius as a multiple of the display corner radius. */
++    public static final float MOTION_SHEET_RADIUS_FACTOR = 2.2f;
++    /** Variant 6: start scale of the sliding panel. */
++    public static final float MOTION_SIDE_START_SCALE = 0.92f;
++    /** Variant 6: start corner radius as a multiple of the display corner radius. */
++    public static final float MOTION_SIDE_RADIUS_FACTOR = 1.6f;
++    /** Variant 2: visible share of the spring overshoot (spring overshoot ~7 % -> ~3 %). */
++    public static final float MOTION_OVERSHOOT_GAIN = 0.4f;
++    /** Variant 7: number of grid columns of the block reveal. */
++    public static final int MOTION_GRID_COLUMNS = 6;
++    /** Variant 7: block corner radius as a share of the block size. */
++    public static final float MOTION_GRID_BLOCK_RADIUS = 0.18f;
++    /** Variant 7 close: steps the closing window path is quantised into. */
++    public static final int MOTION_GRID_CLOSE_STEPS = 14;
++
++    // ------------------------------------------------------------------ press feedback
++
++    /** LTD press feedback: spring to 0.97. */
++    public static final float PRESS_SCALE = LoxyDesign.PRESS_SCALE;
++    /** Spring of the press (towards {@link #PRESS_SCALE}). */
++    public static final float[] PRESS_SPRING = LoxyDesign.SPRING_PRESS;
++    /** Spring of the release (back to 1, Madde 24 baseline). */
++    public static final float[] RELEASE_SPRING = LoxyDesign.SPRING;
++
++    // ------------------------------------------------------------------ drawer section headers
++
++    /** Section letter: LTD group header type. */
++    public static float drawerHeaderTextSp() {
++        return LoxyDesign.TYPE_GROUP_HEADER + 2f;
++    }
++
++    public static Typeface drawerHeaderTypeface() {
++        Typeface base = Typeface.create(LoxyDesign.FONT_FAMILY, Typeface.NORMAL);
++        return Typeface.create(base, LoxyDesign.WEIGHT_TITLE, false);
++    }
++
++    /** Section letters use the accent (LTD: active / highlighted text). */
++    public static int drawerHeaderColor(Context context) {
++        return LoxyDesign.accent(context);
++    }
++
++    /** Paged drawer indicator colours. */
++    public static int pageDotActive(Context context) {
++        return LoxyDesign.accent(context);
++    }
++
++    public static int pageDotInactive(Context context) {
++        return LoxyDesign.textTertiary(context);
++    }
++
++    /** Paged drawer: dot size / gap (dp). */
++    public static final float PAGE_DOT_DP = 6f;
++    public static final float PAGE_DOT_GAP_DP = LoxyDesign.GROUP_HEADER_GAP + 2f;
++
++    // ------------------------------------------------------------------ widget stack (mixer)
++
++    /** Widget stack corner radius (dp): LTD large radius. */
++    public static final float WIDGET_STACK_RADIUS_DP = LoxyDesign.RADIUS_L;
++    /** Widget stack page indicator: dot size / gap / margin (dp). */
++    public static final float WIDGET_STACK_DOT_DP = 4f;
++    public static final float WIDGET_STACK_DOT_GAP_DP = 4f;
++    public static final float WIDGET_STACK_INDICATOR_MARGIN_DP = LoxyDesign.GROUP_HEADER_GAP;
++    /** Widget stack page switch spring (LTD baseline). */
++    public static final float[] WIDGET_STACK_SPRING = LoxyDesign.SPRING;
++    /** Widget stack auto rotate period. */
++    public static final long WIDGET_STACK_ROTATE_MS = 12_000L;
++
++    public static int stackDotActive(Context context) {
++        return LoxyDesign.accent(context);
++    }
++
++    public static int stackDotInactive(Context context) {
++        return LoxyDesign.textTertiary(context);
++    }
++
++    /** Mixer picker: selection outline = accent, stroke (dp). */
++    public static int mixerPickColor(Context context) {
++        return LoxyDesign.accent(context);
++    }
++
++    public static final float MIXER_PICK_STROKE_DP = 2f;
++}
+-- 
+2.43.0
+

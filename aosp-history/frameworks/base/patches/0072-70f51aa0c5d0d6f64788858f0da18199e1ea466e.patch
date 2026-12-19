@@ -1,0 +1,253 @@
+From 70f51aa0c5d0d6f64788858f0da18199e1ea466e Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Sat, 14 Nov 2026 04:37:56 +0300
+Subject: [PATCH] =?UTF-8?q?Panel=20ve=20kilit=20ekran=C4=B1=20animasyonlar?=
+ =?UTF-8?q?=C4=B1=20ilk=20karede=20tak=C4=B1l=C4=B1yordu=20(madde=20121b)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Ölçüm (flash/shade_1114g, perfetto sched + cpufreq; flash/prof_1114a, simpleperf):
+parmakla açılmayan her geçişte (panelin kendiliğinden kapanması, parmak izi açılışı, ekran
+açılınca kilit ekranı, komutla açılış) ilk kareler A55 çekirdeklerinde ya da A76'larda en
+düşük saatte (774-917 MHz) çalıştı: panel açılışı 86-116 ms, hızlı ayarlar 136-170 ms,
+kapanış 50 ms. Parmakla aynı kare 34-39 ms. Güç HAL'inin dokunma değerleri elle yazılınca
+(flash/shade_1114i) açılış 49-58, hızlı ayarlar 65-70, kapanış 25-28 ms.
+
+- LoxyPerfBoost: kullanıcı girişi olmadan başlayan sahne geçişlerinde ve uyku dışındaki
+  animasyonlu kilit ekranı geçişlerinde güç HAL'inden INTERACTION istenir
+  (IPowerManager.setPowerBoost, oneway).
+- Panel başlığındaki durum simgeleri her açılışta yeniden yaratılıyordu (simge grubu
+  StatusBarIconController'dan çıkarılıp yeniden ekleniyor, her simge çizimi yeniden
+  yükleniyordu; ilk açılış karesinin ~%14'ü). StatusIconContext'in sahne kapsayıcısı ömrü
+  boyunca sakladığı simge yöneticileri artık kayıtlı kalıyor.
+- Hızlı ayar kutucuklarında ipucu (tooltip) yok: yalnız fare üzerine gelince açılıyordu,
+  her kutucuğun TooltipBox'ı ilk hızlı ayar karesinin ~%10'uydu.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I88ea70e249d85323b2f87b8da4fc2bdb5d6767fd
+---
+ .../scene/ui/composable/SceneContainer.kt     |  6 ++
+ .../ui/composable/LocalStatusIconContext.kt   |  7 +-
+ .../KeyguardTransitionRepository.kt           | 14 ++++
+ .../systemui/loxy/perf/LoxyPerfBoost.kt       | 65 +++++++++++++++++++
+ .../qs/panels/ui/compose/infinitegrid/Tile.kt |  5 +-
+ .../ui/compose/SystemStatusIconsLegacy.kt     | 24 ++++++-
+ 6 files changed, 115 insertions(+), 6 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/systemui/loxy/perf/LoxyPerfBoost.kt
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt
+index 414b1c157..207761c29 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/scene/ui/composable/SceneContainer.kt
+@@ -186,6 +186,12 @@ private fun InternalSceneContainer(
+             },
+             transitions = sceneTransitions,
+             onTransitionStart = { transition ->
++                // Loxy (item 121b): a finger already got the power HAL's interaction boost; a
++                // transition nothing drives (fingerprint unlock, the shade closing by itself,
++                // programmatic expand) ran its first frames at the lowest CPU clocks.
++                if (!transition.isInitiatedByUserInput) {
++                    com.android.systemui.loxy.perf.LoxyPerfBoost.interaction(700)
++                }
+                 onTransitionStart(transition, coroutineScope)
+ 
+                 sceneJankMonitor.onTransitionStart(
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/LocalStatusIconContext.kt b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/LocalStatusIconContext.kt
+index 285aeb10d..9ada9d913 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/LocalStatusIconContext.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/shade/ui/composable/LocalStatusIconContext.kt
+@@ -114,7 +114,12 @@ fun rememberStatusIconContext(
+                 tintedIconManager: TintedIconManager
+             ): MovableSystemStatusIconLegacy {
+                 return movableContentByIconManager.getOrPut(tintedIconManager) {
+-                    movableSystemStatusIconsLegacyAndroidView(tintedIconManager)
++                    // Loxy (item 121b): the manager and its container are cached here for the
++                    // scene container's lifetime, so their icon group stays registered.
++                    movableSystemStatusIconsLegacyAndroidView(
++                        tintedIconManager,
++                        keepRegistered = true,
++                    )
+                 }
+             }
+         }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt b/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt
+index f916b066b..f7aa2771f 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/data/repository/KeyguardTransitionRepository.kt
+@@ -180,6 +180,20 @@ constructor(
+ 
+     override suspend fun startTransition(info: TransitionInfo): UUID? {
+         currentTransitionInfo = info
++        // Loxy (item 121b): screen on, unlock, occlusion: the power HAL's interaction boost for
++        // the animation (nothing asked for it without a touch). Going to sleep needs none.
++        val loxyAnimator = info.animator
++        if (
++            loxyAnimator != null &&
++                info.to != KeyguardState.OFF &&
++                info.to != KeyguardState.DOZING &&
++                info.to != KeyguardState.AOD &&
++                info.to != KeyguardState.DREAMING
++        ) {
++            com.android.systemui.loxy.perf.LoxyPerfBoost.interaction(
++                (loxyAnimator.duration + 150L).coerceIn(300L, 1500L).toInt()
++            )
++        }
+ 
+         // There is no fairness guarantee with 'withContext', which means that transitions could
+         // be processed out of order. Use a Mutex to guarantee ordering. [updateTransition]
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/perf/LoxyPerfBoost.kt b/packages/SystemUI/src/com/android/systemui/loxy/perf/LoxyPerfBoost.kt
+new file mode 100644
+index 000000000..c581584cd
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/loxy/perf/LoxyPerfBoost.kt
+@@ -0,0 +1,65 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.loxy.perf
++
++import android.content.Context
++import android.os.IPowerManager
++import android.os.ServiceManager
++import android.os.SystemClock
++import android.util.Log
++
++/**
++ * Loxy (item 121b): the power HAL's INTERACTION boost for SystemUI animations that no finger
++ * drives.
++ *
++ * A touch makes PowerManagerService send INTERACTION (begonia power HAL: A55 floor 1275 MHz, A76
++ * floor 1619 MHz, top-app schedtune 40, uclamp min 50, GPU 806 MHz). Animations without a touch
++ * got nothing: the shade closing by itself, the fingerprint unlock, the screen-on lock screen,
++ * programmatic expand. Their first frames ran on the A55 cores or on the A76 cores at their
++ * lowest clocks and took 50-170 ms instead of 25-70 ms.
++ */
++object LoxyPerfBoost {
++    private const val TAG = "LoxyPerfBoost"
++
++    /** android.hardware.power.Boost.INTERACTION */
++    private const val BOOST_INTERACTION = 0
++
++    /** Back-to-back transitions (a scene change and its lock screen transition) ask once. */
++    private const val MIN_GAP_MS = 150L
++
++    @Volatile private var lastUptimeMs = -MIN_GAP_MS
++    @Volatile private var power: IPowerManager? = null
++
++    /** Asks for the interaction boost for [durationMs]; cheap (oneway binder call). */
++    @JvmStatic
++    fun interaction(durationMs: Int) {
++        val now = SystemClock.uptimeMillis()
++        if (now - lastUptimeMs < MIN_GAP_MS) return
++        lastUptimeMs = now
++        try {
++            val pm =
++                power
++                    ?: IPowerManager.Stub.asInterface(
++                            ServiceManager.getService(Context.POWER_SERVICE)
++                        )
++                        .also { power = it }
++            pm?.setPowerBoost(BOOST_INTERACTION, durationMs.coerceIn(100, 2000))
++        } catch (e: Exception) {
++            Log.w(TAG, "setPowerBoost failed", e)
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
+index 2ccd2d39a..a1d832b5f 100644
+--- a/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
++++ b/packages/SystemUI/src/com/android/systemui/qs/panels/ui/compose/infinitegrid/Tile.kt
+@@ -79,7 +79,6 @@ import com.android.compose.theme.LocalAndroidColorScheme
+ import com.android.mechanics.compose.modifier.verticalFadeContentReveal
+ import com.android.mechanics.compose.modifier.verticalTactileSurfaceReveal
+ import com.android.mechanics.effects.VerticalTactileSurfaceRevealEffect
+-import com.android.systemui.Flags
+ import com.android.systemui.animation.Expandable
+ import com.android.systemui.animation.TransitionAnimator.Companion.dynamicTargetResolutionEnabled
+ import com.android.systemui.common.shared.model.Icon
+@@ -218,7 +217,9 @@ fun ContentScope.Tile(
+         Tooltip(
+             text = uiState.label,
+             modifier = modifier,
+-            enabled = Flags.enableQsTileTooltips(),
++            // Loxy (item 121b): no tooltips on a phone (they open only on a mouse hover); the
++            // TooltipBox of every tile cost ~10 % of the first quick settings frame.
++            enabled = false,
+         ) { modifier ->
+             TileExpandable(
+                 expandable = expandable,
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/systemstatusicons/ui/compose/SystemStatusIconsLegacy.kt b/packages/SystemUI/src/com/android/systemui/statusbar/systemstatusicons/ui/compose/SystemStatusIconsLegacy.kt
+index 9ccf8994d..8281ff551 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/systemstatusicons/ui/compose/SystemStatusIconsLegacy.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/systemstatusicons/ui/compose/SystemStatusIconsLegacy.kt
+@@ -130,7 +130,8 @@ typealias MovableSystemStatusIconLegacy =
+  */
+ @RememberInComposition
+ fun movableSystemStatusIconsLegacyAndroidView(
+-    iconManager: TintedIconManager
++    iconManager: TintedIconManager,
++    keepRegistered: Boolean = false,
+ ): MovableSystemStatusIconLegacy {
+     return movableContentOf {
+         statusBarIconController: StatusBarIconController,
+@@ -143,10 +144,20 @@ fun movableSystemStatusIconsLegacyAndroidView(
+             iconContainer,
+             update,
+             modifier,
++            keepRegistered,
+         )
+     }
+ }
+ 
++/**
++ * Loxy (item 121b): icon managers whose group stays registered with [StatusBarIconController]
++ * after their view leaves composition (only managers cached for the container's lifetime, see
++ * StatusIconContext). Removing and adding the group again on every shade open re-created every
++ * StatusBarIconView and loaded every icon drawable again (~14 % of the first open frame).
++ */
++private val keptIconManagers =
++    java.util.Collections.newSetFromMap(java.util.WeakHashMap<TintedIconManager, Boolean>())
++
+ @Composable
+ private fun SystemStatusIconsLegacyAndroidView(
+     statusBarIconController: StatusBarIconController,
+@@ -154,13 +165,20 @@ private fun SystemStatusIconsLegacyAndroidView(
+     iconContainer: StatusIconContainer,
+     update: (StatusIconContainer) -> Unit,
+     modifier: Modifier = Modifier,
++    keepRegistered: Boolean = false,
+ ) {
+     AndroidView(
+         factory = {
+-            statusBarIconController.addIconGroup(iconManager)
++            if (!keepRegistered || keptIconManagers.add(iconManager)) {
++                statusBarIconController.addIconGroup(iconManager)
++            }
+             iconContainer
+         },
+-        onRelease = { statusBarIconController.removeIconGroup(iconManager) },
++        onRelease = {
++            if (!keepRegistered) {
++                statusBarIconController.removeIconGroup(iconManager)
++            }
++        },
+         update = update,
+         modifier = modifier,
+     )
+-- 
+2.43.0
+

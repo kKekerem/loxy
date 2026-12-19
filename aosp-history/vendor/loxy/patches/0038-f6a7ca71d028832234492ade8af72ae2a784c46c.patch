@@ -1,0 +1,717 @@
+From f6a7ca71d028832234492ade8af72ae2a784c46c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 21:25:11 +0300
+Subject: [PATCH] Island: the user's own controls in the half and full capsule
+
+loxy_island_controls (LoxyCommon LoxyIslandControls): system controls, apps
+and app actions in the user's order; ten system controls (Wi-Fi, Bluetooth,
+flashlight, ringer, DND, rotation, location, dark mode, battery saver,
+airplane mode).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../com/loxy/common/LoxyIslandControls.java   |  70 +++++++
+ packages/LoxyServices/AndroidManifest.xml     |   2 +
+ .../res/drawable/ic_island_airplane.xml       |  11 ++
+ .../res/drawable/ic_island_dark.xml           |  11 ++
+ .../res/drawable/ic_island_location.xml       |  11 ++
+ .../res/drawable/ic_island_rotation.xml       |  11 ++
+ .../res/drawable/ic_island_saver.xml          |  11 ++
+ .../res/layout/island_shortcut_button.xml     |  11 ++
+ .../res/layout/island_shortcut_cell.xml       |  31 +++
+ .../com/loxy/services/IslandController.java   |  14 ++
+ .../src/com/loxy/services/IslandControls.java |  89 +++++++++
+ .../src/com/loxy/services/IslandPanel.java    | 104 +++++++++++
+ .../com/loxy/services/IslandShortcuts.java    | 176 ++++++++++++++++++
+ 13 files changed, 552 insertions(+)
+ create mode 100644 lib/LoxyCommon/src/com/loxy/common/LoxyIslandControls.java
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_airplane.xml
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_dark.xml
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_location.xml
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_rotation.xml
+ create mode 100644 packages/LoxyServices/res/drawable/ic_island_saver.xml
+ create mode 100644 packages/LoxyServices/res/layout/island_shortcut_button.xml
+ create mode 100644 packages/LoxyServices/res/layout/island_shortcut_cell.xml
+ create mode 100644 packages/LoxyServices/src/com/loxy/services/IslandShortcuts.java
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyIslandControls.java b/lib/LoxyCommon/src/com/loxy/common/LoxyIslandControls.java
+new file mode 100644
+index 0000000..b1619ac
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyIslandControls.java
+@@ -0,0 +1,70 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++/**
++ * Contract of the user's own island controls (user decision 23 Oct: arranged like the home
++ * screen), shared by LoxyServices (IslandShortcuts, IslandPanel) and Settings
++ * (LoxyIslandControlsFragment). Settings.Secure {@link #KEY}:
++ * <pre>
++ * {"half": [item, ...], "full": [item, ...]}
++ * item = {"t": "tile",   "id": "wifi"}                    system control
++ *      | {"t": "app",    "c": "pkg/cls"}                   open an app
++ *      | {"t": "action", "p": "pkg", "id": "shortcutId"}   an app's own action (app shortcut)
++ * </pre>
++ * The order is the order on screen. Without the key the island keeps its stock layout, which
++ * is {@link #DEFAULT_HALF} / {@link #DEFAULT_FULL}.
++ */
++public final class LoxyIslandControls {
++    public static final String KEY = "loxy_island_controls";
++    public static final String HALF = "half";
++    public static final String FULL = "full";
++
++    public static final String TYPE_TILE = "tile";
++    public static final String TYPE_APP = "app";
++    public static final String TYPE_ACTION = "action";
++
++    /** System controls the island can switch, in their default order. */
++    public static final String[] TILES = {"wifi", "bluetooth", "flashlight", "ringer", "dnd",
++            "rotation", "location", "dark", "saver", "airplane"};
++
++    /** The stock layouts (island_controls_half.xml / island_controls_full.xml). */
++    public static final String[] DEFAULT_HALF = {"wifi", "bluetooth", "flashlight", "ringer"};
++    public static final String[] DEFAULT_FULL = {"wifi", "bluetooth", "dnd", "flashlight",
++            "ringer"};
++
++    /** Half capsule: three on each side of the camera. Full capsule: two rows of five. */
++    public static final int MAX_HALF = 6;
++    public static final int MAX_FULL = 10;
++    public static final int FULL_COLUMNS = 5;
++
++    private LoxyIslandControls() {}
++
++    public static boolean isTile(String id) {
++        for (String t : TILES) if (t.equals(id)) return true;
++        return false;
++    }
++
++    public static String tileLabel(String id) {
++        switch (id) {
++            case "wifi": return "Wi-Fi";
++            case "bluetooth": return "Bluetooth";
++            case "flashlight": return "Fener";
++            case "ringer": return "Zil";
++            case "dnd": return "Rahatsız etme";
++            case "rotation": return "Döndürme";
++            case "location": return "Konum";
++            case "dark": return "Koyu mod";
++            case "saver": return "Pil tasarrufu";
++            case "airplane": return "Uçak modu";
++            default: return id;
++        }
++    }
++
++    /** LoxyServices drawable of a tile (Settings loads it from com.loxy.services). */
++    public static String tileIconName(String id) {
++        return isTile(id) ? "ic_island_" + id : "ic_island_open";
++    }
++}
+diff --git a/packages/LoxyServices/AndroidManifest.xml b/packages/LoxyServices/AndroidManifest.xml
+index 6ded9a7..e9787e8 100644
+--- a/packages/LoxyServices/AndroidManifest.xml
++++ b/packages/LoxyServices/AndroidManifest.xml
+@@ -18,6 +18,8 @@
+ 
+     <uses-permission android:name="com.loxy.permission.READ_ACTIVITY_LOG" />
+     <uses-permission android:name="com.loxy.permission.SHORTCUTS" />
++    <!-- Island controls: the app actions (shortcuts) the user put on the island. -->
++    <uses-permission android:name="android.permission.ACCESS_SHORTCUTS" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+     <uses-permission android:name="android.permission.MODIFY_DAY_NIGHT_MODE" />
+diff --git a/packages/LoxyServices/res/drawable/ic_island_airplane.xml b/packages/LoxyServices/res/drawable/ic_island_airplane.xml
+new file mode 100644
+index 0000000..2dd35b8
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_airplane.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Material Icons (airplanemode_active), Apache-2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M21,16v-2l-8,-5V3.5c0,-0.83 -0.67,-1.5 -1.5,-1.5S10,2.67 10,3.5V9l-8,5v2l8,-2.5V19l-2,1.5V22l3.5,-1 3.5,1v-1.5L13,19v-5.5l8,2.5z" />
++</vector>
+diff --git a/packages/LoxyServices/res/drawable/ic_island_dark.xml b/packages/LoxyServices/res/drawable/ic_island_dark.xml
+new file mode 100644
+index 0000000..d560256
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_dark.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Material Icons (dark_mode), Apache-2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M12,3c-4.97,0 -9,4.03 -9,9s4.03,9 9,9 9,-4.03 9,-9c0,-0.46 -0.04,-0.92 -0.1,-1.36 -0.98,1.37 -2.58,2.26 -4.4,2.26 -2.98,0 -5.4,-2.42 -5.4,-5.4 0,-1.81 0.89,-3.42 2.26,-4.4C12.92,3.04 12.46,3 12,3z" />
++</vector>
+diff --git a/packages/LoxyServices/res/drawable/ic_island_location.xml b/packages/LoxyServices/res/drawable/ic_island_location.xml
+new file mode 100644
+index 0000000..d376649
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_location.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Material Icons (location_on), Apache-2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,11.5c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5 2.5,1.12 2.5,2.5 -1.12,2.5 -2.5,2.5z" />
++</vector>
+diff --git a/packages/LoxyServices/res/drawable/ic_island_rotation.xml b/packages/LoxyServices/res/drawable/ic_island_rotation.xml
+new file mode 100644
+index 0000000..0b7eae4
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_rotation.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Material Icons (screen_rotation), Apache-2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M16.48,2.52c3.27,1.55 5.61,4.72 5.97,8.48h1.5C23.44,4.84 18.29,0 12,0l-0.66,0.03 3.81,3.81 1.33,-1.32zM10.23,1.75c-0.59,-0.59 -1.54,-0.59 -2.12,0L1.75,8.11c-0.59,0.59 -0.59,1.54 0,2.12l12.02,12.02c0.59,0.59 1.54,0.59 2.12,0l6.36,-6.36c0.59,-0.59 0.59,-1.54 0,-2.12L10.23,1.75zM14.83,21.19L2.81,9.17l6.36,-6.36 12.02,12.02 -6.36,6.36zM7.52,21.48C4.25,19.94 1.91,16.76 1.55,13H0.05C0.56,19.16 5.71,24 12,24l0.66,-0.03 -3.81,-3.81 -1.33,1.32z" />
++</vector>
+diff --git a/packages/LoxyServices/res/drawable/ic_island_saver.xml b/packages/LoxyServices/res/drawable/ic_island_saver.xml
+new file mode 100644
+index 0000000..c06bdf3
+--- /dev/null
++++ b/packages/LoxyServices/res/drawable/ic_island_saver.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Material Icons (battery_saver), Apache-2.0. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="@android:color/white"
++        android:pathData="M15.67,4H14V2h-4v2H8.33C7.6,4 7,4.6 7,5.33v15.33C7,21.4 7.6,22 8.33,22h7.33c0.74,0 1.34,-0.6 1.34,-1.33V5.33C17,4.6 16.4,4 15.67,4zM15,13h-2v2h-2v-2H9v-2h2V9h2v2h2v2z" />
++</vector>
+diff --git a/packages/LoxyServices/res/layout/island_shortcut_button.xml b/packages/LoxyServices/res/layout/island_shortcut_button.xml
+new file mode 100644
+index 0000000..943cd00
+--- /dev/null
++++ b/packages/LoxyServices/res/layout/island_shortcut_button.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  One user chosen control of the half capsule (loxy_island_controls).
++-->
++<com.google.android.material.button.MaterialButton xmlns:android="http://schemas.android.com/apk/res/android"
++    style="@style/Widget.LoxyIsland.IconButton.Tonal"
++    android:layout_width="wrap_content"
++    android:layout_height="wrap_content" />
+diff --git a/packages/LoxyServices/res/layout/island_shortcut_cell.xml b/packages/LoxyServices/res/layout/island_shortcut_cell.xml
+new file mode 100644
+index 0000000..fba9a34
+--- /dev/null
++++ b/packages/LoxyServices/res/layout/island_shortcut_cell.xml
+@@ -0,0 +1,31 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  Copyright (C) 2026 Loxy OS
++  SPDX-License-Identifier: Apache-2.0
++
++  One user chosen control of the full capsule (loxy_island_controls): button and label.
++-->
++<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="0dp"
++    android:layout_height="wrap_content"
++    android:layout_weight="1"
++    android:gravity="center_horizontal"
++    android:orientation="vertical"
++    android:paddingBottom="6dp">
++
++    <com.google.android.material.button.MaterialButton
++        android:id="@+id/island_shortcut_button"
++        style="@style/Widget.LoxyIsland.IconButton.Tonal.Medium"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content" />
++
++    <TextView
++        android:id="@+id/island_shortcut_label"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_marginTop="6dp"
++        android:ellipsize="end"
++        android:importantForAccessibility="no"
++        android:maxLines="1"
++        android:textAppearance="@style/TextAppearance.LoxyIsland.Label" />
++</LinearLayout>
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandController.java b/packages/LoxyServices/src/com/loxy/services/IslandController.java
+index 34b26bf..5962b99 100644
+--- a/packages/LoxyServices/src/com/loxy/services/IslandController.java
++++ b/packages/LoxyServices/src/com/loxy/services/IslandController.java
+@@ -328,6 +328,14 @@ final class IslandController implements LiveActivityListener.Callback,
+                 }, UserHandle.USER_ALL);
+         // Per-app capsule modes also apply to the media session.
+         IslandRules.get(mContext).addListener(this::update);
++        // The user's own island controls: rebuild the capsule with them.
++        mResolver.registerContentObserver(Settings.Secure.getUriFor(IslandShortcuts.KEY), false,
++                new ContentObserver(mHandler) {
++                    @Override
++                    public void onChange(boolean selfChange) {
++                        rebuild();
++                    }
++                }, UserHandle.USER_ALL);
+         // Settings > Loxy UI > Notifications and panels > Island: what the island shows.
+         ContentObserver showObserver = new ContentObserver(mHandler) {
+             @Override
+@@ -1090,6 +1098,12 @@ final class IslandController implements LiveActivityListener.Callback,
+         return mControls;
+     }
+ 
++    @Override
++    public void launchItem(IslandShortcuts.Item item) {
++        IslandShortcuts.launch(mContext, item);
++        collapseAll();
++    }
++
+     private void collapseAll() {
+         IslandView v = mView;
+         if (v != null) v.setStage(STAGE_IDLE);
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandControls.java b/packages/LoxyServices/src/com/loxy/services/IslandControls.java
+index 2e9f375..129d63c 100644
+--- a/packages/LoxyServices/src/com/loxy/services/IslandControls.java
++++ b/packages/LoxyServices/src/com/loxy/services/IslandControls.java
+@@ -183,6 +183,95 @@ final class IslandControls {
+         mListener.onControlsChanged();
+     }
+ 
++    // ------------------------------------------------- user chosen tiles (IslandShortcuts)
++
++    /** State of a tile of loxy_island_controls. */
++    boolean tileOn(String id) {
++        switch (id) {
++            case "wifi": return wifiOn();
++            case "bluetooth": return bluetoothOn();
++            case "flashlight": return torchOn();
++            case "ringer": return ringerMode() != AudioManager.RINGER_MODE_SILENT;
++            case "dnd": return dndOn();
++            case "rotation":
++                return Settings.System.getInt(mResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
++                        != 0;
++            case "location": {
++                android.location.LocationManager lm =
++                        mContext.getSystemService(android.location.LocationManager.class);
++                return lm != null && lm.isLocationEnabled();
++            }
++            case "dark":
++                return (mContext.getResources().getConfiguration().uiMode
++                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
++                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
++            case "saver": {
++                android.os.PowerManager pm = mContext.getSystemService(android.os.PowerManager.class);
++                return pm != null && pm.isPowerSaveMode();
++            }
++            case "airplane":
++                return Settings.Global.getInt(mResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
++            default: return false;
++        }
++    }
++
++    boolean tileAvailable(String id) {
++        switch (id) {
++            case "wifi": return wifiAvailable();
++            case "bluetooth": return bluetoothAvailable();
++            case "flashlight": return torchAvailable();
++            default: return true;
++        }
++    }
++
++    void toggleTile(String id) {
++        try {
++            switch (id) {
++                case "wifi": toggleWifi(); return;
++                case "bluetooth": toggleBluetooth(); return;
++                case "flashlight": toggleTorch(); return;
++                case "ringer": cycleRinger(); return;
++                case "dnd": toggleDnd(); return;
++                case "rotation":
++                    Settings.System.putInt(mResolver, Settings.System.ACCELEROMETER_ROTATION,
++                            tileOn(id) ? 0 : 1);
++                    break;
++                case "location": {
++                    android.location.LocationManager lm =
++                            mContext.getSystemService(android.location.LocationManager.class);
++                    if (lm != null) {
++                        lm.setLocationEnabledForUser(!lm.isLocationEnabled(),
++                                UserHandle.of(android.app.ActivityManager.getCurrentUser()));
++                    }
++                    break;
++                }
++                case "dark":
++                    // Loxy's theme mode drives night mode (ThemeController); an explicit choice.
++                    Settings.Secure.putString(mResolver, com.loxy.common.LoxyKeys.THEME_MODE,
++                            tileOn(id) ? "light" : "dark");
++                    break;
++                case "saver": {
++                    android.os.PowerManager pm =
++                            mContext.getSystemService(android.os.PowerManager.class);
++                    if (pm != null) pm.setPowerSaveModeEnabled(!pm.isPowerSaveMode());
++                    break;
++                }
++                case "airplane": {
++                    android.net.ConnectivityManager cm =
++                            mContext.getSystemService(android.net.ConnectivityManager.class);
++                    if (cm != null) cm.setAirplaneMode(!tileOn(id));
++                    break;
++                }
++                default:
++                    return;
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to switch " + id, e);
++        }
++        // Not every one of these has a listener: show the new state right away.
++        mHandler.postDelayed(this::changed, 250);
++    }
++
+     // ------------------------------------------------------------------ toggles
+ 
+     boolean torchAvailable() {
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandPanel.java b/packages/LoxyServices/src/com/loxy/services/IslandPanel.java
+index 0d87cc4..3538135 100644
+--- a/packages/LoxyServices/src/com/loxy/services/IslandPanel.java
++++ b/packages/LoxyServices/src/com/loxy/services/IslandPanel.java
+@@ -82,6 +82,9 @@ final class IslandPanel {
+         void sendLiveAction(PendingIntent intent);
+ 
+         IslandControls controls();
++
++        /** Opens an app or runs an app action the user put on the island. */
++        void launchItem(IslandShortcuts.Item item);
+     }
+ 
+     /** The half capsule offers this many notification actions; the full one all of them. */
+@@ -268,6 +271,7 @@ final class IslandPanel {
+         wireMedia();
+         wireLive();
+         wireControls();
++        populateShortcuts();
+     }
+ 
+     // ---------------------------------------------------------------- wiring
+@@ -1101,6 +1105,7 @@ final class IslandPanel {
+ 
+     private void bindControls() {
+         IslandControls ctl = mHost.controls();
++        bindShortcuts(ctl);
+         if (mWifi != null) {
+             mWifi.setEnabled(ctl.wifiAvailable());
+             mWifi.setChecked(ctl.wifiOn());
+@@ -1152,6 +1157,105 @@ final class IslandPanel {
+         }
+     }
+ 
++    // --------------------------------- user chosen controls (loxy_island_controls)
++
++    private final java.util.List<android.util.Pair<IslandShortcuts.Item, MaterialButton>>
++            mShortcuts = new java.util.ArrayList<>();
++
++    /** Replaces the stock toggles with the user's controls, in the user's order. */
++    private void populateShortcuts() {
++        if (kind != IslandController.KIND_CONTROLS) return;
++        boolean half = stage == IslandController.STAGE_HALF;
++        java.util.List<IslandShortcuts.Item> items = IslandShortcuts.load(
++                mCtx.getContentResolver(), half ? IslandShortcuts.HALF : IslandShortcuts.FULL);
++        if (items == null) return; // not customised: the stock layout stays
++        LayoutInflater inf = LayoutInflater.from(mCtx);
++        if (half) {
++            if (!(mStart instanceof ViewGroup) || !(mEnd instanceof ViewGroup)) return;
++            ViewGroup start = (ViewGroup) mStart;
++            ViewGroup end = (ViewGroup) mEnd;
++            start.removeAllViews();
++            end.removeAllViews();
++            // Around the camera: the first half of the controls left of it, the rest right.
++            int split = (items.size() + 1) / 2;
++            for (int i = 0; i < items.size(); i++) {
++                ViewGroup parent = i < split ? start : end;
++                MaterialButton b = (MaterialButton) inf.inflate(
++                        R.layout.island_shortcut_button, parent, false);
++                setupShortcut(b, items.get(i));
++                parent.addView(b);
++            }
++            bindShortcuts(mHost.controls());
++            return;
++        }
++        View toggles = root.findViewById(R.id.island_toggles);
++        if (toggles == null || !(toggles.getParent() instanceof ViewGroup)) return;
++        ViewGroup parent = (ViewGroup) toggles.getParent();
++        int index = parent.indexOfChild(toggles);
++        parent.removeView(toggles);
++        final int perRow = 5;
++        for (int r = 0; r * perRow < items.size(); r++) {
++            android.widget.LinearLayout row = new android.widget.LinearLayout(mCtx);
++            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
++            for (int i = r * perRow; i < r * perRow + perRow; i++) {
++                if (i >= items.size()) {
++                    // Keep the cells of a short last row the same width as above.
++                    row.addView(new View(mCtx), new android.widget.LinearLayout.LayoutParams(
++                            0, 1, 1f));
++                    continue;
++                }
++                View cell = inf.inflate(R.layout.island_shortcut_cell, row, false);
++                MaterialButton b = cell.findViewById(R.id.island_shortcut_button);
++                TextView label = cell.findViewById(R.id.island_shortcut_label);
++                setupShortcut(b, items.get(i));
++                label.setText(IslandShortcuts.label(mCtx, items.get(i)));
++                row.addView(cell);
++            }
++            parent.addView(row, index + r, new ViewGroup.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        }
++        bindShortcuts(mHost.controls());
++    }
++
++    private void setupShortcut(MaterialButton b, IslandShortcuts.Item item) {
++        if (IslandShortcuts.TYPE_TILE.equals(item.type)) {
++            b.setIconResource(IslandShortcuts.tileIcon(item.id));
++            b.setCheckable(true);
++            b.setContentDescription(IslandShortcuts.tileLabel(item.id));
++            toggle(b, v -> mHost.controls().toggleTile(item.id));
++        } else {
++            android.graphics.drawable.Drawable d = IslandShortcuts.icon(mCtx, item);
++            if (d != null) {
++                b.setIcon(d);
++                b.setIconTint(null); // the app's own colours
++                b.setIconSize(Math.round(28 * mDensity));
++            } else {
++                b.setIconResource(R.drawable.ic_island_open);
++            }
++            b.setContentDescription(IslandShortcuts.label(mCtx, item));
++            button(b, v -> mHost.launchItem(item));
++        }
++        mShortcuts.add(new android.util.Pair<>(item, b));
++    }
++
++    private void bindShortcuts(IslandControls ctl) {
++        for (android.util.Pair<IslandShortcuts.Item, MaterialButton> p : mShortcuts) {
++            IslandShortcuts.Item item = p.first;
++            if (!IslandShortcuts.TYPE_TILE.equals(item.type)) continue;
++            MaterialButton b = p.second;
++            b.setEnabled(ctl.tileAvailable(item.id));
++            b.setChecked(ctl.tileOn(item.id));
++            if ("ringer".equals(item.id)) {
++                int mode = ctl.ringerMode();
++                b.setIconResource(mode == AudioManager.RINGER_MODE_SILENT
++                        ? R.drawable.ic_island_ringer_mute
++                        : mode == AudioManager.RINGER_MODE_VIBRATE
++                                ? R.drawable.ic_island_ringer_vibrate
++                                : R.drawable.ic_island_ringer);
++            }
++        }
++    }
++
+     // ---------------------------------------------------------------- helpers
+ 
+     private void setIcon(ImageView v, int res, int tint) {
+diff --git a/packages/LoxyServices/src/com/loxy/services/IslandShortcuts.java b/packages/LoxyServices/src/com/loxy/services/IslandShortcuts.java
+new file mode 100644
+index 0000000..6c327c5
+--- /dev/null
++++ b/packages/LoxyServices/src/com/loxy/services/IslandShortcuts.java
+@@ -0,0 +1,176 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.services;
++
++import android.content.ComponentName;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.LauncherApps;
++import android.content.pm.PackageManager;
++import android.content.pm.ShortcutInfo;
++import android.graphics.drawable.Drawable;
++import android.os.Process;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.util.Log;
++
++import com.loxy.common.LoxyIslandControls;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * The user's own island controls (user decision 23 Oct: arranged like the home screen). The
++ * Settings.Secure format is {@link LoxyIslandControls}, shared with Settings
++ * (LoxyIslandControlsFragment).
++ */
++final class IslandShortcuts {
++    private static final String TAG = "LoxyIslandShortcuts";
++    static final String KEY = LoxyIslandControls.KEY;
++    static final String HALF = LoxyIslandControls.HALF;
++    static final String FULL = LoxyIslandControls.FULL;
++
++    static final String TYPE_TILE = LoxyIslandControls.TYPE_TILE;
++    static final String TYPE_APP = LoxyIslandControls.TYPE_APP;
++    static final String TYPE_ACTION = LoxyIslandControls.TYPE_ACTION;
++
++    static final class Item {
++        final String type;
++        final String id;        // tile id or shortcut id
++        final String pkg;       // action package
++        final ComponentName component; // app
++
++        Item(String type, String id, String pkg, ComponentName component) {
++            this.type = type;
++            this.id = id;
++            this.pkg = pkg;
++            this.component = component;
++        }
++    }
++
++    private IslandShortcuts() {}
++
++    /** The stage's items, or null when the user has not customised the island. */
++    static List<Item> load(ContentResolver cr, String stage) {
++        String raw = Settings.Secure.getString(cr, KEY);
++        if (TextUtils.isEmpty(raw)) return null;
++        try {
++            JSONArray arr = new JSONObject(raw).optJSONArray(stage);
++            if (arr == null) return null;
++            List<Item> out = new ArrayList<>();
++            int max = HALF.equals(stage) ? LoxyIslandControls.MAX_HALF
++                    : LoxyIslandControls.MAX_FULL;
++            for (int i = 0; i < arr.length() && out.size() < max; i++) {
++                JSONObject o = arr.optJSONObject(i);
++                if (o == null) continue;
++                String t = o.optString("t");
++                if (TYPE_TILE.equals(t) && LoxyIslandControls.isTile(o.optString("id"))) {
++                    out.add(new Item(TYPE_TILE, o.optString("id"), null, null));
++                } else if (TYPE_APP.equals(t)) {
++                    ComponentName cn = ComponentName.unflattenFromString(o.optString("c"));
++                    if (cn != null) out.add(new Item(TYPE_APP, null, cn.getPackageName(), cn));
++                } else if (TYPE_ACTION.equals(t) && !TextUtils.isEmpty(o.optString("p"))
++                        && !TextUtils.isEmpty(o.optString("id"))) {
++                    out.add(new Item(TYPE_ACTION, o.optString("id"), o.optString("p"), null));
++                }
++            }
++            return Collections.unmodifiableList(out);
++        } catch (JSONException e) {
++            Log.w(TAG, "Bad " + KEY, e);
++            return null;
++        }
++    }
++
++    static int tileIcon(String id) {
++        switch (id) {
++            case "wifi": return R.drawable.ic_island_wifi;
++            case "bluetooth": return R.drawable.ic_island_bluetooth;
++            case "flashlight": return R.drawable.ic_island_flashlight;
++            case "ringer": return R.drawable.ic_island_ringer;
++            case "dnd": return R.drawable.ic_island_dnd;
++            case "rotation": return R.drawable.ic_island_rotation;
++            case "location": return R.drawable.ic_island_location;
++            case "dark": return R.drawable.ic_island_dark;
++            case "saver": return R.drawable.ic_island_saver;
++            case "airplane": return R.drawable.ic_island_airplane;
++            default: return R.drawable.ic_island_open;
++        }
++    }
++
++    static String tileLabel(String id) {
++        return LoxyIslandControls.tileLabel(id);
++    }
++
++    /** App icon / action icon, or null. */
++    static Drawable icon(Context ctx, Item item) {
++        try {
++            if (TYPE_APP.equals(item.type)) {
++                return ctx.getPackageManager().getActivityIcon(item.component);
++            }
++            if (TYPE_ACTION.equals(item.type)) {
++                ShortcutInfo si = shortcut(ctx, item);
++                if (si == null) return null;
++                LauncherApps la = ctx.getSystemService(LauncherApps.class);
++                return la.getShortcutIconDrawable(si,
++                        ctx.getResources().getDisplayMetrics().densityDpi);
++            }
++        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
++            Log.w(TAG, "No icon for " + item.type + " " + item.pkg, e);
++        }
++        return null;
++    }
++
++    static CharSequence label(Context ctx, Item item) {
++        try {
++            if (TYPE_TILE.equals(item.type)) return tileLabel(item.id);
++            if (TYPE_APP.equals(item.type)) {
++                PackageManager pm = ctx.getPackageManager();
++                return pm.getActivityInfo(item.component, 0).loadLabel(pm);
++            }
++            ShortcutInfo si = shortcut(ctx, item);
++            if (si != null && si.getShortLabel() != null) return si.getShortLabel();
++        } catch (PackageManager.NameNotFoundException | RuntimeException e) {
++            // gone
++        }
++        return "";
++    }
++
++    private static ShortcutInfo shortcut(Context ctx, Item item) {
++        LauncherApps la = ctx.getSystemService(LauncherApps.class);
++        LauncherApps.ShortcutQuery q = new LauncherApps.ShortcutQuery()
++                .setPackage(item.pkg)
++                .setShortcutIds(Collections.singletonList(item.id))
++                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC
++                        | LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
++                        | LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED);
++        List<ShortcutInfo> list = la.getShortcuts(q, Process.myUserHandle());
++        return list == null || list.isEmpty() ? null : list.get(0);
++    }
++
++    /** Opens the app or runs the app's action. */
++    static void launch(Context ctx, Item item) {
++        try {
++            if (TYPE_APP.equals(item.type)) {
++                Intent i = new Intent(Intent.ACTION_MAIN)
++                        .addCategory(Intent.CATEGORY_LAUNCHER)
++                        .setComponent(item.component)
++                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
++                                | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
++                ctx.startActivity(i);
++            } else if (TYPE_ACTION.equals(item.type)) {
++                ctx.getSystemService(LauncherApps.class).startShortcut(item.pkg, item.id, null,
++                        null, Process.myUserHandle());
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Unable to start " + item.type + " " + item.pkg, e);
++        }
++    }
++}
+-- 
+2.43.0
+

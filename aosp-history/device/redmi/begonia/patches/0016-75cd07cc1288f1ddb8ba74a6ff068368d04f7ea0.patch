@@ -1,0 +1,27 @@
+From 75cd07cc1288f1ddb8ba74a6ff068368d04f7ea0 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 21:34:18 +0300
+Subject: [PATCH] =?UTF-8?q?begonia:=20Google=20Chrome=20ve=20Trichrome=20k?=
+ =?UTF-8?q?=C3=BCt=C3=BCphanesi?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ loxy_begonia.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/loxy_begonia.mk b/loxy_begonia.mk
+index b8a23a0..87db76f 100644
+--- a/loxy_begonia.mk
++++ b/loxy_begonia.mk
+@@ -54,4 +54,4 @@ $(call inherit-product-if-exists, vendor/gapps/arm64/arm64-vendor.mk)
+ PRODUCT_DEFAULT_APEX_PAYLOAD_TYPE := ext4
+ 
+ # YouTube (arm64 build of Google's Play image; vendor/loxy/prebuilt/google/arm64).
+-PRODUCT_PACKAGES += GoogleYouTube
++PRODUCT_PACKAGES += GoogleYouTube GoogleChrome GoogleTrichromeLibrary
+-- 
+2.43.0
+

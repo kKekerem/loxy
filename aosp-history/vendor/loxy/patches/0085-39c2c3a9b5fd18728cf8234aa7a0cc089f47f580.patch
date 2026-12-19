@@ -1,0 +1,32 @@
+From 39c2c3a9b5fd18728cf8234aa7a0cc089f47f580 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 21:34:48 +0300
+Subject: [PATCH] Chrome, AOSP Browser2 (WebView Browser Tester) yerine
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Kullanıcı 11 Kasım: WebView test kaldırılsın, Chrome eklensin. GoogleChrome overrides
+Browser2.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ Android.bp | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/Android.bp b/Android.bp
+index fbbc90d..ee439c0 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -642,6 +642,8 @@ android_app_import {
+     product_specific: true,
+     enforce_uses_libs: false,
+     required: ["GoogleTrichromeLibrary"],
++    // AOSP Browser2 is the "WebView Browser Tester" (user, 11 Nov: remove "WebView test").
++    overrides: ["Browser2"],
+     dex_preopt: {
+         enabled: false,
+     },
+-- 
+2.43.0
+

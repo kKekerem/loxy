@@ -1,0 +1,154 @@
+From 4ff11e1b5227953ba41caf0cf306ec623181f9eb Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 13:16:57 +0300
+Subject: [PATCH] =?UTF-8?q?Cam=20paneller:=20h=C4=B1zl=C4=B1=20ayar/panel/?=
+ =?UTF-8?q?=C3=A7ekmece=20her=20zaman=20=C5=9Feffaf,=20karolar=20cam?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- system_server tema: surface_effect_0 nötr %20 örtü (bulanık duvar kağıdı
+  üstünde), blur kapalıyken %55 yarı saydam; vurgu rengi ve siyah yok
+- Loxy hızlı ayar karoları ve bağlantı modülü opak kart yerine cam
+  (koyu temada %14 beyaz, açıkta %7 siyah); vurgu yalnız açık karoda
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ic2b5b503de8afa7c5423212044749d1d7574ccd2
+---
+ .../android/systemui/loxy/qs/LoxyQsPanel.kt    |  5 ++---
+ .../android/systemui/loxy/qs/LoxyQsTiles.kt    |  6 +++---
+ .../src/com/android/systemui/loxy/ui/LoxyUi.kt | 16 ++++++++++++++++
+ .../server/theming/ThemeOverlayHelper.java     | 18 +++++++++---------
+ 4 files changed, 30 insertions(+), 15 deletions(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsPanel.kt b/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsPanel.kt
+index b5fd98fd2..ed86deedf 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsPanel.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsPanel.kt
+@@ -302,7 +302,6 @@ object LoxyQsPanel {
+     ) {
+         TileListener(tiles, listening)
+         val colors = rememberLoxyColors()
+-        val alpha = rememberLoxyFillAlpha(LoxyMaterial.BUTTON)
+         val shape = remember { LoxySquircleShape(LoxyDesign.RADIUS_L.dp) }
+         Column(
+             verticalArrangement = spacedBy(6.dp),
+@@ -310,7 +309,7 @@ object LoxyQsPanel {
+                 modifier
+                     .fillMaxWidth()
+                     .clip(shape)
+-                    .background(colors.card.copy(alpha = alpha))
++                    .background(colors.glass)
+                     .padding(horizontal = 12.dp, vertical = 10.dp),
+         ) {
+             tiles.chunked(2).forEach { row ->
+@@ -330,7 +329,7 @@ object LoxyQsPanel {
+         val unavailable = state.state == Tile.STATE_UNAVAILABLE
+         val circle by
+             animateColorAsState(
+-                if (active) colors.accent else colors.cardPressed,
++                if (active) colors.accent else colors.glassPressed,
+                 loxySpring(),
+                 label = "LoxyConnectivityCircle",
+             )
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsTiles.kt b/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsTiles.kt
+index 3f08ad3f9..5fb96c5b9 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsTiles.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/qs/LoxyQsTiles.kt
+@@ -100,8 +100,8 @@ object LoxyQsTiles {
+     @Composable
+     fun tileColors(stock: TileColors, visualState: Int, dualTarget: Boolean): TileColors {
+         val c = rememberLoxyColors()
+-        val alpha = rememberLoxyFillAlpha(LoxyMaterial.BUTTON)
+-        val card = c.card.copy(alpha = alpha)
++        // Glass tiles on the transparent panel (11 Nov); the accent only marks "on".
++        val card = c.glass
+         return when (visualState) {
+             Tile.STATE_ACTIVE ->
+                 if (dualTarget) {
+@@ -124,7 +124,7 @@ object LoxyQsTiles {
+             Tile.STATE_INACTIVE ->
+                 TileColors(
+                     background = card,
+-                    iconBackground = if (dualTarget) c.cardPressed else Color.Transparent,
++                    iconBackground = if (dualTarget) c.glassPressed else Color.Transparent,
+                     label = c.text1,
+                     secondaryLabel = c.text2,
+                     icon = c.text1,
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/ui/LoxyUi.kt b/packages/SystemUI/src/com/android/systemui/loxy/ui/LoxyUi.kt
+index 177ab60cc..71a9cdea0 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/ui/LoxyUi.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/ui/LoxyUi.kt
+@@ -149,6 +149,9 @@ data class LoxyColors(
+     val switchOff: Color,
+     val text1: Color,
+     val text2: Color,
++    /** Clear glass over the blurred wallpaper (quick settings tiles); never the accent. */
++    val glass: Color = Color.Transparent,
++    val glassPressed: Color = Color.Transparent,
+ )
+ 
+ fun loxyColorsOf(context: Context): LoxyColors {
+@@ -161,9 +164,22 @@ fun loxyColorsOf(context: Context): LoxyColors {
+         switchOff = Color(LoxyTheme.switchOff(context)),
+         text1 = Color(LoxyTheme.textPrimary(context)),
+         text2 = Color(LoxyTheme.textSecondary(context)),
++        glass = loxyGlass(context, pressed = false),
++        glassPressed = loxyGlass(context, pressed = true),
+     )
+ }
+ 
++/**
++ * Glass fill of the quick settings tiles (user, 11 Nov: the panels are always transparent, no
++ * black and no accent): a veil of the text colour, white on the dark theme, black on the light.
++ */
++private fun loxyGlass(context: Context, pressed: Boolean): Color {
++    val text = Color(LoxyTheme.textPrimary(context))
++    val dark = text.red + text.green + text.blue > 1.5f
++    val a = if (dark) (if (pressed) 0.24f else 0.14f) else (if (pressed) 0.13f else 0.07f)
++    return text.copy(alpha = a)
++}
++
+ /** LTD colours; recomposes when the theme, Monet overlay, accent or extra-dark flag change. */
+ @Composable
+ fun rememberLoxyColors(): LoxyColors {
+diff --git a/services/core/java/com/android/server/theming/ThemeOverlayHelper.java b/services/core/java/com/android/server/theming/ThemeOverlayHelper.java
+index 362f2b151..dcc1ba35c 100644
+--- a/services/core/java/com/android/server/theming/ThemeOverlayHelper.java
++++ b/services/core/java/com/android/server/theming/ThemeOverlayHelper.java
+@@ -375,23 +375,23 @@ public class ThemeOverlayHelper {
+         }
+     }
+ 
+-    /** Opaque stand-in of the dark blur surface (no blur on the device), see loxyEffect. */
+-    private static final int LOXY_EFFECT_FALLBACK_DARK = 0xFF0A0A0A;
++    /** Stand-in of the dark blur surface when blur is off (battery saver), see loxyEffect. */
++    private static final int LOXY_EFFECT_FALLBACK_DARK = 0x8C000000;
+ 
+     /**
+-     * Loxy three colours (user decision 10 Nov): the blur surfaces of the shade, quick settings
+-     * and the launcher's app drawer (surface_effect_N). AOSP takes 0, 2, 3 and the fallback from
+-     * the accent palette, so with the blue accent those panels were a solid deep blue (user, 11
+-     * Nov). Loxy: black (white) glass at the same opacity, an opaque near-black (near-white)
+-     * fallback where the device cannot blur, the other effects without chroma.
++     * The blur surfaces of the shade, quick settings and the launcher's app drawer
++     * (surface_effect_N). AOSP takes 0, 2, 3 and the fallback from the accent palette, so with
++     * the blue accent those panels were a solid deep blue. User, 11 Nov: these panels are always
++     * transparent, no accent and no black: a light neutral veil over the blurred wallpaper, a
++     * translucent one when blur is off, the other effects without chroma.
+      */
+     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+     static int loxyEffect(String name, int argb, boolean dark) {
+         switch (name) {
+             case "surface_effect_0":
+-                return (argb & 0xFF000000) | (dark ? 0x000000 : 0xFFFFFF);
++                return dark ? 0x33000000 : 0x33FFFFFF;
+             case "surface_effect_0_fallback":
+-                return dark ? LOXY_EFFECT_FALLBACK_DARK : 0xFFF3F3F3;
++                return dark ? LOXY_EFFECT_FALLBACK_DARK : 0x8CFFFFFF;
+             default: {
+                 int a = (argb >>> 24) & 0xFF;
+                 int y = Math.round(0.2126f * ((argb >> 16) & 0xFF)
+-- 
+2.43.0
+

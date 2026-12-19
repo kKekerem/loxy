@@ -1,0 +1,163 @@
+From 6c4ed9438574fdcaaac26a992d812f4cb70ad401 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 20:51:26 +0300
+Subject: [PATCH] =?UTF-8?q?Ayarlar:=20Android=20sayfalar=C4=B1ndaki=20eski?=
+ =?UTF-8?q?=20elle=20eklenmi=C5=9F=20Loxy=20kategorileri=20kald=C4=B1r?=
+ =?UTF-8?q?=C4=B1ld=C4=B1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+10 Kasım'dan kalma loxy_*_integrated kategorileri ve lx_disp_* bağlantıları (Bildirimler:
+bildirim/ada/durum çubuğu; Ekran: tema/ölçek/malzeme/ana ekran; Kilit ekranı; Ses: ses
+teması/ses paneli) Loxy UI ile ikinci kopyaydı ve kaldırılan sayfaların metinlerine bağlı
+olduğu için 8. derlemeyi kırdı (aapt2: string not found). Tek kaynak artık
+gen_loxy_settings_xml.py AOSP_ENTRIES (loxy:begin/end).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ieba054498baab2f2b26b8c6c7c7434cc8f5c9a0d
+---
+ res/xml/configure_notification_settings.xml | 26 -----------------
+ res/xml/display_settings.xml                | 32 ---------------------
+ res/xml/security_lockscreen_settings.xml    | 13 ---------
+ res/xml/sound_settings.xml                  | 20 -------------
+ 4 files changed, 91 deletions(-)
+
+diff --git a/res/xml/configure_notification_settings.xml b/res/xml/configure_notification_settings.xml
+index 27b8c24..1aba608 100644
+--- a/res/xml/configure_notification_settings.xml
++++ b/res/xml/configure_notification_settings.xml
+@@ -19,32 +19,6 @@
+                   android:title="@string/configure_notification_settings"
+                   android:key="configure_notification_settings">
+ 
+-        <PreferenceCategory
+-        android:key="loxy_notif_integrated_category"
+-        android:title="@string/lxs_cat_panels">
+-        <Preference
+-            android:key="lx_ntf_style_entry"
+-            android:title="@string/lxs_lx_p_notif_t"
+-            android:summary="@string/lxs_lx_p_notif_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_notifications" />
+-        </Preference>
+-        <Preference
+-            android:key="lx_ntf_island_entry"
+-            android:title="@string/lxs_lx_p_island_t"
+-            android:summary="@string/lxs_lx_p_island_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_island" />
+-        </Preference>
+-        <Preference
+-            android:key="lx_ntf_statusbar_entry"
+-            android:title="@string/lxs_lx_p_sb_t"
+-            android:summary="@string/lxs_lx_p_sb_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_statusbar" />
+-        </Preference>
+-    </PreferenceCategory>
+-
+     <PreferenceCategory
+         android:key="general_notifications_category"
+         android:title="@string/general_notification_header">
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 15049fa..3c856d1 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -93,38 +93,6 @@
+         android:title="@string/category_name_appearance"
+         android:order="-180">
+ 
+-        <Preference
+-            android:key="lx_disp_theme_mode"
+-            android:title="@string/lxs_lx_p_appearance_t"
+-            android:summary="@string/lxs_lx_p_appearance_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_appearance" />
+-        </Preference>
+-
+-        <Preference
+-            android:key="lx_disp_scale_font"
+-            android:title="@string/lxs_lx_p_display_t"
+-            android:summary="@string/lxs_lx_p_display_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_display" />
+-        </Preference>
+-
+-        <Preference
+-            android:key="lx_disp_materials"
+-            android:title="@string/lxs_lx_p_materials_t"
+-            android:summary="@string/lxs_lx_p_materials_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_materials" />
+-        </Preference>
+-
+-        <Preference
+-            android:key="lx_disp_home_screen"
+-            android:title="@string/lxs_page_loxy_page_home"
+-            android:summary="@string/lxs_lx_p_home_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_home" />
+-        </Preference>
+-
+         <Preference
+             android:fragment="com.android.settings.accessibility.TextReadingPreferenceFragment"
+             android:key="text_reading_options"
+diff --git a/res/xml/security_lockscreen_settings.xml b/res/xml/security_lockscreen_settings.xml
+index 99e0778..1c9710f 100644
+--- a/res/xml/security_lockscreen_settings.xml
++++ b/res/xml/security_lockscreen_settings.xml
+@@ -20,19 +20,6 @@
+     android:key="lockscreen_from_display_settings"
+     android:title="@string/lockscreen_settings_title">
+ 
+-    <PreferenceCategory
+-        android:key="loxy_lockscreen_integrated_category"
+-        android:title="@string/lxs_page_loxy_page_lockscreen"
+-        android:order="-200">
+-        <Preference
+-            android:key="lx_lockscreen_customization"
+-            android:title="@string/lxs_page_loxy_page_lockscreen"
+-            android:summary="@string/lxs_lx_p_lock_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_lockscreen" />
+-        </Preference>
+-    </PreferenceCategory>
+-
+     <PreferenceCategory
+         android:key="lockscreen_what_to_show"
+         android:title="@string/lockscreen_settings_what_to_show_category">
+diff --git a/res/xml/sound_settings.xml b/res/xml/sound_settings.xml
+index 1fde6d3..90796b8 100644
+--- a/res/xml/sound_settings.xml
++++ b/res/xml/sound_settings.xml
+@@ -22,26 +22,6 @@
+     settings:keywords="@string/keywords_sounds">
+ 
+     <!-- Remote volume group -->
+-        <PreferenceCategory
+-        android:key="loxy_sound_integrated_category"
+-        android:title="@string/lxs_page_loxy_page_sound"
+-        android:order="-200">
+-        <Preference
+-            android:key="lx_snd_theme_entry"
+-            android:title="@string/lxs_lx_p_sound_t"
+-            android:summary="@string/lxs_lx_p_sound_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_sound" />
+-        </Preference>
+-        <Preference
+-            android:key="lx_snd_volpanel_entry"
+-            android:title="@string/lxs_lx_p_volpow_t"
+-            android:summary="@string/lxs_lx_p_volpow_s"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_volume_power" />
+-        </Preference>
+-    </PreferenceCategory>
+-
+     <PreferenceCategory
+         android:key="remote_media_group"
+         android:title=""
+-- 
+2.43.0
+

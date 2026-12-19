@@ -1,0 +1,38 @@
+From 28469f3f3cee43009522140009c34945b5e29e5c Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 29 Oct 2026 22:57:38 +0300
+Subject: [PATCH] ClatCoordinator: accept generic bpffs labels on the begonia
+ 4.14 kernel
+
+verifyClatPerms() aborted system_server because the clatd BPF objects
+are labeled fs_bpf instead of fs_bpf_net_shared: the 4.14 bpffs has no
+path-based labels and refuses relabeling. Below 4.19 the generic label
+is accepted; mode, owner, group and access checks stay.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Id7b9ed8e378706662b3d90bdfa348102fa989e5d
+---
+ .../com_android_server_connectivity_ClatCoordinator.cpp    | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+index 70991eb..2f7764c 100644
+--- a/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
++++ b/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+@@ -71,7 +71,12 @@ static void verifyPerms(const char * const path,
+     char b[255] = {};
+     int v = lgetxattr(path, "security.selinux", &b, sizeof(b));
+     if (v < 0) ALOGF("lgetxattr '%s' errno=%d", path, errno);
+-    if (strncmp(ctxt, b, sizeof(b))) ALOGF("context of '%s' is '%s' != '%s'", path, b, ctxt);
++    // Loxy legacy kernel: 4.14 bpffs has no path-based labels (all fs_bpf) and refuses
++    // relabeling; accept the generic label there instead of aborting system_server.
++    const bool legacyBpfLabel = !bpf::isAtLeastKernelVersion(4, 19) &&
++            !strncmp(path, "/sys/fs/bpf", 11) && !strcmp(b, "u:object_r:fs_bpf:s0");
++    if (strncmp(ctxt, b, sizeof(b)) && !legacyBpfLabel)
++        ALOGF("context of '%s' is '%s' != '%s'", path, b, ctxt);
+ 
+     int fd = -1;
+ 
+-- 
+2.43.0
+

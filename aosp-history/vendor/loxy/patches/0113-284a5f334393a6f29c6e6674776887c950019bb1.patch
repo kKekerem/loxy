@@ -1,0 +1,1223 @@
+From 284a5f334393a6f29c6e6674776887c950019bb1 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Thu, 3 Dec 2026 21:38:37 +0300
+Subject: [PATCH] =?UTF-8?q?153:=20cam=20panel=20(arka=20plan=20kopyas?=
+ =?UTF-8?q?=C4=B1=20+=20bulan=C4=B1kl=C4=B1k),=20Loxy=20simge=20seti,=20Lo?=
+ =?UTF-8?q?xy=20Galeri=20prototip=20uygulamas=C4=B1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LoxyGlassPanel: pencere içi cam (arka planın altındaki dilimi izler, bulanıklaştırır, malzemeyi çizer,
+eğim ışığı). LoxyGlyphs: 34 sistem simgesi (Wi-Fi, Bluetooth, uçak, hücresel, odak, fener, zamanlayıcı...).
+LoxyGallery: malzemeler, kontroller, düğmeler, iOS 18 düzeninde Denetim Merkezi, menü ve Özelleştir sayfası
+prototipi; açık/koyu ve şeffaflık canlı.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ .../src/com/loxy/common/LoxyGlassPanel.java   | 199 +++++++
+ .../src/com/loxy/common/LoxyGlyphs.java       | 439 ++++++++++++++++
+ packages/LoxyGallery/Android.bp               |  13 +
+ packages/LoxyGallery/AndroidManifest.xml      |  14 +
+ .../src/com/loxy/gallery/GalleryActivity.java | 496 ++++++++++++++++++
+ 5 files changed, 1161 insertions(+)
+ create mode 100755 lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java
+ create mode 100755 lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java
+ create mode 100644 packages/LoxyGallery/Android.bp
+ create mode 100644 packages/LoxyGallery/AndroidManifest.xml
+ create mode 100755 packages/LoxyGallery/src/com/loxy/gallery/GalleryActivity.java
+
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java
+new file mode 100755
+index 0000000..18abf45
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlassPanel.java
+@@ -0,0 +1,199 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++import android.content.Context;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Matrix;
++import android.graphics.Outline;
++import android.graphics.Paint;
++import android.graphics.RenderEffect;
++import android.util.AttributeSet;
++import android.view.View;
++import android.view.ViewOutlineProvider;
++import android.view.ViewTreeObserver;
++import android.widget.FrameLayout;
++
++/**
++ * A container that is glass over a known backdrop (items 149 / 153): the Home Screen over its wallpaper, a gallery
++ * over its background, the lock screen editor over the chosen photo. Inside one window there is no system blur of
++ * "what is behind", so the panel draws its own copy of the backdrop under its children:
++ *
++ * <ol>
++ *   <li>the slice of the backdrop bitmap that lies under the panel, tracked on every frame (scrolling, springs);</li>
++ *   <li>blurred, saturated and lifted with {@link LoxyGlass#backdropEffect} (a RenderEffect on that layer);</li>
++ *   <li>the material on top ({@link LoxyGlass.GlassDrawable}: tint, grain, sheen, rims, lens);</li>
++ *   <li>the children.</li>
++ * </ol>
++ * The light of the lens and sheen follows {@link LoxyTilt} while attached.
++ */
++public class LoxyGlassPanel extends FrameLayout implements LoxyTilt.Listener {
++
++    private final float mDensity;
++    private Backdrop mBackdrop;
++    private final LoxyGlass.GlassDrawable mGlass;
++    private LoxyGlass.Style mStyle;
++    private Bitmap mSource;
++    private View mSourceFrame;
++    private boolean mTilt = true;
++    private final int[] mLoc = new int[2];
++    private final int[] mFrameLoc = new int[2];
++    private int mLastX = Integer.MIN_VALUE;
++    private int mLastY = Integer.MIN_VALUE;
++    private final ViewTreeObserver.OnPreDrawListener mTrack = () -> {
++        getLocationInWindow(mLoc);
++        if (mLoc[0] != mLastX || mLoc[1] != mLastY) {
++            mLastX = mLoc[0];
++            mLastY = mLoc[1];
++            mBackdrop.invalidate();
++        }
++        return true;
++    };
++
++    public LoxyGlassPanel(Context context) {
++        this(context, null);
++    }
++
++    public LoxyGlassPanel(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        mDensity = getResources().getDisplayMetrics().density;
++        mStyle = LoxyGlass.style(context, LoxyGlass.REGULAR);
++        mGlass = new LoxyGlass.GlassDrawable(mStyle, mDensity);
++        mGlass.setRounded(24f * mDensity, LoxySquircle.N_CARD, LoxySquircle.CORNER_ALL);
++        mBackdrop = new Backdrop(context);
++        addView(mBackdrop, 0, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
++        setForeground(null);
++        setBackground(null);
++        setWillNotDraw(false);
++        setClipToOutline(true);
++        setOutlineProvider(new ViewOutlineProvider() {
++            @Override
++            public void getOutline(View view, Outline outline) {
++                mGlass.setBounds(0, 0, view.getWidth(), view.getHeight());
++                mGlass.getOutline(outline);
++            }
++        });
++        applyEffect();
++    }
++
++    /**
++     * The backdrop: [bitmap] scaled to cover [frame] (a view whose window position and size the bitmap represents,
++     * usually the root of the screen).
++     */
++    public void setBackdrop(Bitmap bitmap, View frame) {
++        mSource = bitmap;
++        mSourceFrame = frame;
++        mBackdrop.invalidate();
++    }
++
++    public void setMaterial(LoxyGlass.Style style) {
++        mStyle = style;
++        mGlass.setStyle(style);
++        applyEffect();
++        invalidate();
++    }
++
++    public LoxyGlass.Style getMaterial() {
++        return mStyle;
++    }
++
++    public LoxyGlass.GlassDrawable getGlass() {
++        return mGlass;
++    }
++
++    public void setCornerRadius(float px) {
++        mGlass.setRounded(px, LoxySquircle.N_CARD, LoxySquircle.CORNER_ALL);
++        invalidateOutline();
++        invalidate();
++    }
++
++    public void setCapsule() {
++        mGlass.setCapsule();
++        invalidateOutline();
++        invalidate();
++    }
++
++    public void setCircle() {
++        mGlass.setCircle();
++        invalidateOutline();
++        invalidate();
++    }
++
++    /** Follow the device tilt with the light (default on). */
++    public void setTiltEnabled(boolean enabled) {
++        mTilt = enabled;
++        if (isAttachedToWindow()) {
++            if (enabled) LoxyTilt.get(getContext()).addListener(this);
++            else LoxyTilt.get(getContext()).removeListener(this);
++        }
++    }
++
++    private void applyEffect() {
++        RenderEffect fx = LoxyGlass.backdropEffect(mStyle, mDensity);
++        mBackdrop.setRenderEffect(fx);
++        mBackdrop.setVisibility(mStyle.opaque ? GONE : VISIBLE);
++    }
++
++    @Override
++    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
++        super.onSizeChanged(w, h, oldw, oldh);
++        mGlass.setBounds(0, 0, w, h);
++        invalidateOutline();
++    }
++
++    @Override
++    protected void dispatchDraw(Canvas canvas) {
++        // backdrop child first, then the material, then the content children
++        if (mBackdrop.getVisibility() == VISIBLE) drawChild(canvas, mBackdrop, getDrawingTime());
++        mGlass.draw(canvas);
++        for (int i = 0; i < getChildCount(); i++) {
++            View c = getChildAt(i);
++            if (c != mBackdrop && c.getVisibility() == VISIBLE) drawChild(canvas, c, getDrawingTime());
++        }
++    }
++
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        getViewTreeObserver().addOnPreDrawListener(mTrack);
++        if (mTilt) LoxyTilt.get(getContext()).addListener(this);
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        getViewTreeObserver().removeOnPreDrawListener(mTrack);
++        LoxyTilt.get(getContext()).removeListener(this);
++        super.onDetachedFromWindow();
++    }
++
++    @Override
++    public void onLight(float x, float y) {
++        mGlass.setTilt(x, y);
++    }
++
++    /** The slice of the backdrop under the panel. */
++    private final class Backdrop extends View {
++        private final Paint mPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
++        private final Matrix mMatrix = new Matrix();
++
++        Backdrop(Context context) {
++            super(context);
++            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
++        }
++
++        @Override
++        protected void onDraw(Canvas c) {
++            Bitmap src = mSource;
++            View frame = mSourceFrame;
++            if (src == null || frame == null || frame.getWidth() == 0) return;
++            LoxyGlassPanel.this.getLocationInWindow(mLoc);
++            frame.getLocationInWindow(mFrameLoc);
++            mMatrix.set(LoxyGlass.backdropMatrix(src.getWidth(), src.getHeight(), frame.getWidth(), frame.getHeight(),
++                    mLoc[0] - mFrameLoc[0], mLoc[1] - mFrameLoc[1]));
++            c.drawBitmap(src, mMatrix, mPaint);
++        }
++    }
++}
+diff --git a/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java b/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java
+new file mode 100755
+index 0000000..50bfb63
+--- /dev/null
++++ b/lib/LoxyCommon/src/com/loxy/common/LoxyGlyphs.java
+@@ -0,0 +1,439 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.common;
++
++import android.graphics.Canvas;
++import android.graphics.ColorFilter;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.PixelFormat;
++import android.graphics.RectF;
++import android.graphics.drawable.Drawable;
++
++/**
++ * Loxy's own glyph set for the system surfaces (items 151 / 154 "ikon, ince detaylar"), drawn as paths on a 24 x 24
++ * grid with consistent optical weights: 1.9 unit strokes with round caps for outline glyphs, filled shapes where the
++ * reference system uses filled symbols (Control Center states). Not copies of any vendor's symbols; drawn here from
++ * geometric primitives. Tinted through {@link #setTint} like any drawable.
++ */
++public final class LoxyGlyphs extends Drawable {
++
++    public static final int WIFI = 0;
++    public static final int BLUETOOTH = 1;
++    public static final int AIRPLANE = 2;
++    public static final int CELLULAR = 3;
++    public static final int MOON = 4;
++    public static final int FLASHLIGHT = 5;
++    public static final int TIMER = 6;
++    public static final int CALCULATOR = 7;
++    public static final int CAMERA = 8;
++    public static final int RECORD = 9;
++    public static final int ROTATION_LOCK = 10;
++    public static final int SUN = 11;
++    public static final int SUN_SMALL = 12;
++    public static final int SPEAKER = 13;
++    public static final int SPEAKER_LOUD = 14;
++    public static final int PLAY = 15;
++    public static final int NEXT = 16;
++    public static final int PREVIOUS = 17;
++    public static final int PLUS = 18;
++    public static final int GEAR = 19;
++    public static final int POWER = 20;
++    public static final int HOTSPOT = 21;
++    public static final int MIRROR = 22;
++    public static final int LOCK = 23;
++    public static final int BATTERY = 24;
++    public static final int BELL = 25;
++    public static final int CHECK = 26;
++    public static final int CHEVRON = 27;
++    public static final int SEARCH = 28;
++    public static final int PALETTE = 29;
++    public static final int WIDGETS = 30;
++    public static final int PAGES = 31;
++    public static final int EYEDROPPER = 32;
++    public static final int AIRDROP = 33;
++
++    private final int mType;
++    private final Paint mStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
++    private final Path mPath = new Path();
++    private final RectF mOval = new RectF();
++    private int mColor = 0xFF000000;
++    private int mAlpha = 255;
++
++    public LoxyGlyphs(int type) {
++        mType = type;
++        mStroke.setStyle(Paint.Style.STROKE);
++        mStroke.setStrokeCap(Paint.Cap.ROUND);
++        mStroke.setStrokeJoin(Paint.Join.ROUND);
++        mFill.setStyle(Paint.Style.FILL);
++    }
++
++    public static LoxyGlyphs of(int type) {
++        return new LoxyGlyphs(type);
++    }
++
++    @Override
++    public void setTint(int tintColor) {
++        mColor = tintColor;
++        invalidateSelf();
++    }
++
++    @Override
++    public void draw(Canvas c) {
++        if (getBounds().isEmpty()) return;
++        float s = Math.min(getBounds().width(), getBounds().height()) / 24f;
++        int save = c.save();
++        c.translate(getBounds().exactCenterX() - 12f * s, getBounds().exactCenterY() - 12f * s);
++        c.scale(s, s);
++        int a = Math.round(((mColor >>> 24) / 255f) * mAlpha);
++        int rgb = mColor & 0x00FFFFFF;
++        mStroke.setColor(rgb | (a << 24));
++        mFill.setColor(rgb | (a << 24));
++        mStroke.setStrokeWidth(1.9f);
++        drawGlyph(c);
++        c.restoreToCount(save);
++    }
++
++    private void arc(Canvas c, float cx, float cy, float r, float start, float sweep) {
++        mOval.set(cx - r, cy - r, cx + r, cy + r);
++        c.drawArc(mOval, start, sweep, false, mStroke);
++    }
++
++    private void roundRect(Canvas c, float l, float t, float r, float b, float rad, Paint p) {
++        mOval.set(l, t, r, b);
++        c.drawRoundRect(mOval, rad, rad, p);
++    }
++
++    private void drawGlyph(Canvas c) {
++        Path p = mPath;
++        p.reset();
++        switch (mType) {
++            case WIFI:
++                arc(c, 12f, 19f, 13f, -135f, 90f);
++                arc(c, 12f, 19f, 8.5f, -135f, 90f);
++                arc(c, 12f, 19f, 4f, -135f, 90f);
++                c.drawCircle(12f, 19f, 1.6f, mFill);
++                break;
++            case BLUETOOTH:
++                p.moveTo(7f, 7.5f);
++                p.lineTo(16.5f, 15.5f);
++                p.lineTo(12f, 19.5f);
++                p.lineTo(12f, 4.5f);
++                p.lineTo(16.5f, 8.5f);
++                p.lineTo(7f, 16.5f);
++                c.drawPath(p, mStroke);
++                break;
++            case AIRPLANE:
++                p.moveTo(12f, 2.5f);
++                p.cubicTo(13.1f, 2.5f, 13.4f, 4.2f, 13.4f, 5.5f);
++                p.lineTo(13.4f, 9.6f);
++                p.lineTo(21f, 14f);
++                p.lineTo(21f, 16f);
++                p.lineTo(13.4f, 13.6f);
++                p.lineTo(13.4f, 18.2f);
++                p.lineTo(16f, 20f);
++                p.lineTo(16f, 21.5f);
++                p.lineTo(12f, 20.4f);
++                p.lineTo(8f, 21.5f);
++                p.lineTo(8f, 20f);
++                p.lineTo(10.6f, 18.2f);
++                p.lineTo(10.6f, 13.6f);
++                p.lineTo(3f, 16f);
++                p.lineTo(3f, 14f);
++                p.lineTo(10.6f, 9.6f);
++                p.lineTo(10.6f, 5.5f);
++                p.cubicTo(10.6f, 4.2f, 10.9f, 2.5f, 12f, 2.5f);
++                p.close();
++                c.drawPath(p, mFill);
++                break;
++            case CELLULAR:
++                roundRect(c, 3.5f, 15f, 6.5f, 20f, 1f, mFill);
++                roundRect(c, 8.5f, 12f, 11.5f, 20f, 1f, mFill);
++                roundRect(c, 13.5f, 8.5f, 16.5f, 20f, 1f, mFill);
++                roundRect(c, 18.5f, 4.5f, 21.5f, 20f, 1f, mFill);
++                break;
++            case MOON:
++                p.addCircle(12f, 12f, 8.5f, Path.Direction.CW);
++                Path cut = new Path();
++                cut.addCircle(16.5f, 8f, 7.2f, Path.Direction.CW);
++                p.op(cut, Path.Op.DIFFERENCE);
++                c.drawPath(p, mFill);
++                break;
++            case FLASHLIGHT:
++                p.moveTo(7.5f, 3f);
++                p.lineTo(16.5f, 3f);
++                p.lineTo(16.5f, 6.5f);
++                p.lineTo(14.5f, 10f);
++                p.lineTo(14.5f, 20f);
++                p.cubicTo(14.5f, 20.8f, 13.8f, 21.5f, 13f, 21.5f);
++                p.lineTo(11f, 21.5f);
++                p.cubicTo(10.2f, 21.5f, 9.5f, 20.8f, 9.5f, 20f);
++                p.lineTo(9.5f, 10f);
++                p.lineTo(7.5f, 6.5f);
++                p.close();
++                c.drawPath(p, mStroke);
++                c.drawCircle(12f, 13.5f, 1.3f, mFill);
++                break;
++            case TIMER:
++                c.drawCircle(12f, 13f, 8f, mStroke);
++                c.drawLine(12f, 13f, 12f, 8.5f, mStroke);
++                c.drawLine(10f, 2.8f, 14f, 2.8f, mStroke);
++                c.drawLine(18.3f, 6.2f, 19.6f, 4.9f, mStroke);
++                break;
++            case CALCULATOR:
++                roundRect(c, 5f, 2.5f, 19f, 21.5f, 3f, mStroke);
++                roundRect(c, 7.5f, 5f, 16.5f, 8.5f, 1f, mFill);
++                for (int r = 0; r < 3; r++) {
++                    for (int col = 0; col < 3; col++) {
++                        c.drawCircle(8.5f + col * 3.5f, 11.5f + r * 3.3f, 1.05f, mFill);
++                    }
++                }
++                break;
++            case CAMERA:
++                p.moveTo(3f, 8f);
++                p.cubicTo(3f, 7f, 3.8f, 6.3f, 4.8f, 6.3f);
++                p.lineTo(7.5f, 6.3f);
++                p.lineTo(9.2f, 4f);
++                p.lineTo(14.8f, 4f);
++                p.lineTo(16.5f, 6.3f);
++                p.lineTo(19.2f, 6.3f);
++                p.cubicTo(20.2f, 6.3f, 21f, 7f, 21f, 8f);
++                p.lineTo(21f, 18f);
++                p.cubicTo(21f, 19f, 20.2f, 19.8f, 19.2f, 19.8f);
++                p.lineTo(4.8f, 19.8f);
++                p.cubicTo(3.8f, 19.8f, 3f, 19f, 3f, 18f);
++                p.close();
++                c.drawPath(p, mStroke);
++                c.drawCircle(12f, 12.8f, 3.6f, mStroke);
++                break;
++            case RECORD:
++                c.drawCircle(12f, 12f, 8.8f, mStroke);
++                c.drawCircle(12f, 12f, 5f, mFill);
++                break;
++            case ROTATION_LOCK:
++                arc(c, 12f, 12f, 8.5f, -60f, 300f);
++                p.moveTo(16.8f, 2.6f);
++                p.lineTo(16.6f, 5.2f);
++                p.lineTo(19.2f, 5.4f);
++                c.drawPath(p, mStroke);
++                roundRect(c, 9f, 11f, 15f, 16f, 1.2f, mFill);
++                arc(c, 12f, 11f, 2f, 180f, 180f);
++                break;
++            case SUN:
++            case SUN_SMALL: {
++                boolean small = mType == SUN_SMALL;
++                float r = small ? 3.2f : 4.2f;
++                c.drawCircle(12f, 12f, r, mFill);
++                float in = small ? 5.4f : 6.6f;
++                float out = small ? 7.2f : 9.4f;
++                for (int i = 0; i < 8; i++) {
++                    double a = Math.PI / 4 * i;
++                    float cx = (float) Math.cos(a);
++                    float sy = (float) Math.sin(a);
++                    c.drawLine(12f + cx * in, 12f + sy * in, 12f + cx * out, 12f + sy * out, mStroke);
++                }
++                break;
++            }
++            case SPEAKER:
++            case SPEAKER_LOUD:
++                p.moveTo(3.5f, 9.3f);
++                p.lineTo(7f, 9.3f);
++                p.lineTo(11.5f, 5f);
++                p.lineTo(11.5f, 19f);
++                p.lineTo(7f, 14.7f);
++                p.lineTo(3.5f, 14.7f);
++                p.close();
++                c.drawPath(p, mFill);
++                arc(c, 11.5f, 12f, 4.2f, -45f, 90f);
++                if (mType == SPEAKER_LOUD) {
++                    arc(c, 11.5f, 12f, 7.6f, -48f, 96f);
++                }
++                break;
++            case PLAY:
++                p.moveTo(7f, 4.5f);
++                p.lineTo(19f, 12f);
++                p.lineTo(7f, 19.5f);
++                p.close();
++                c.drawPath(p, mFill);
++                break;
++            case NEXT:
++            case PREVIOUS: {
++                if (mType == PREVIOUS) {
++                    c.scale(-1f, 1f, 12f, 12f);
++                }
++                p.moveTo(3f, 6f);
++                p.lineTo(11.5f, 12f);
++                p.lineTo(3f, 18f);
++                p.close();
++                p.moveTo(11.5f, 6f);
++                p.lineTo(20f, 12f);
++                p.lineTo(11.5f, 18f);
++                p.close();
++                c.drawPath(p, mFill);
++                break;
++            }
++            case PLUS:
++                c.drawLine(12f, 5f, 12f, 19f, mStroke);
++                c.drawLine(5f, 12f, 19f, 12f, mStroke);
++                break;
++            case GEAR: {
++                for (int i = 0; i < 8; i++) {
++                    c.save();
++                    c.rotate(45f * i, 12f, 12f);
++                    roundRect(c, 10.6f, 2.6f, 13.4f, 6.5f, 0.8f, mFill);
++                    c.restore();
++                }
++                c.drawCircle(12f, 12f, 6.6f, mStroke);
++                c.drawCircle(12f, 12f, 2.4f, mStroke);
++                break;
++            }
++            case POWER:
++                arc(c, 12f, 13f, 7.8f, -55f, 290f);
++                c.drawLine(12f, 3f, 12f, 11f, mStroke);
++                break;
++            case HOTSPOT:
++                c.drawCircle(12f, 12f, 2f, mFill);
++                arc(c, 12f, 12f, 5.5f, -40f, 80f);
++                arc(c, 12f, 12f, 5.5f, 140f, 80f);
++                arc(c, 12f, 12f, 9f, -40f, 80f);
++                arc(c, 12f, 12f, 9f, 140f, 80f);
++                break;
++            case MIRROR:
++                roundRect(c, 3f, 4.5f, 21f, 16f, 2f, mStroke);
++                p.moveTo(8f, 20.5f);
++                p.lineTo(12f, 16.5f);
++                p.lineTo(16f, 20.5f);
++                p.close();
++                c.drawPath(p, mFill);
++                break;
++            case LOCK:
++                roundRect(c, 5.5f, 10.5f, 18.5f, 20.5f, 2.2f, mFill);
++                arc(c, 12f, 10.5f, 4f, 180f, 180f);
++                c.drawLine(8f, 10.5f, 8f, 11f, mStroke);
++                c.drawLine(16f, 10.5f, 16f, 11f, mStroke);
++                break;
++            case BATTERY:
++                roundRect(c, 2.5f, 7.5f, 19.5f, 16.5f, 2.6f, mStroke);
++                roundRect(c, 4.6f, 9.6f, 13.5f, 14.4f, 1.2f, mFill);
++                roundRect(c, 20.5f, 10.2f, 22f, 13.8f, 0.7f, mFill);
++                break;
++            case BELL:
++                p.moveTo(6f, 16.5f);
++                p.lineTo(6f, 11f);
++                p.cubicTo(6f, 7.4f, 8.6f, 4.8f, 12f, 4.8f);
++                p.cubicTo(15.4f, 4.8f, 18f, 7.4f, 18f, 11f);
++                p.lineTo(18f, 16.5f);
++                p.lineTo(19.5f, 18f);
++                p.lineTo(4.5f, 18f);
++                p.close();
++                c.drawPath(p, mFill);
++                c.drawCircle(12f, 20.2f, 1.6f, mFill);
++                break;
++            case CHECK:
++                p.moveTo(5f, 12.5f);
++                p.lineTo(10f, 17.2f);
++                p.lineTo(19f, 7f);
++                c.drawPath(p, mStroke);
++                break;
++            case CHEVRON:
++                p.moveTo(9f, 5.5f);
++                p.lineTo(15.5f, 12f);
++                p.lineTo(9f, 18.5f);
++                c.drawPath(p, mStroke);
++                break;
++            case SEARCH:
++                c.drawCircle(10.5f, 10.5f, 6.2f, mStroke);
++                c.drawLine(15.2f, 15.2f, 20f, 20f, mStroke);
++                break;
++            case PALETTE: {
++                p.moveTo(12f, 3f);
++                p.cubicTo(6.5f, 3f, 3f, 7f, 3f, 12f);
++                p.cubicTo(3f, 17f, 7f, 21f, 11.5f, 21f);
++                p.cubicTo(13f, 21f, 13.5f, 20f, 13.2f, 18.8f);
++                p.cubicTo(12.8f, 17.4f, 13.7f, 16f, 15.2f, 16f);
++                p.lineTo(17f, 16f);
++                p.cubicTo(19.3f, 16f, 21f, 14.3f, 21f, 12f);
++                p.cubicTo(21f, 7f, 17f, 3f, 12f, 3f);
++                p.close();
++                c.drawPath(p, mStroke);
++                c.drawCircle(8f, 11f, 1.3f, mFill);
++                c.drawCircle(10.5f, 7.3f, 1.3f, mFill);
++                c.drawCircle(15f, 7.6f, 1.3f, mFill);
++                c.drawCircle(17.2f, 11.4f, 1.3f, mFill);
++                break;
++            }
++            case WIDGETS:
++                roundRect(c, 3.5f, 3.5f, 10.5f, 10.5f, 2.2f, mStroke);
++                roundRect(c, 13.5f, 3.5f, 20.5f, 10.5f, 2.2f, mStroke);
++                roundRect(c, 3.5f, 13.5f, 20.5f, 20.5f, 2.2f, mStroke);
++                break;
++            case PAGES:
++                roundRect(c, 6f, 3f, 18f, 21f, 2.5f, mStroke);
++                c.drawCircle(10f, 17.5f, 0.9f, mFill);
++                c.drawCircle(12f, 17.5f, 0.9f, mFill);
++                c.drawCircle(14f, 17.5f, 0.9f, mFill);
++                break;
++            case EYEDROPPER:
++                p.moveTo(15.5f, 3.8f);
++                p.cubicTo(16.6f, 2.7f, 18.4f, 2.7f, 19.5f, 3.8f);
++                p.lineTo(20.2f, 4.5f);
++                p.cubicTo(21.3f, 5.6f, 21.3f, 7.4f, 20.2f, 8.5f);
++                p.lineTo(17.6f, 11.1f);
++                p.lineTo(12.9f, 6.4f);
++                p.close();
++                c.drawPath(p, mFill);
++                p.reset();
++                p.moveTo(13.9f, 9.6f);
++                p.lineTo(6.2f, 17.3f);
++                p.lineTo(5f, 20.2f);
++                p.lineTo(7.9f, 19f);
++                p.lineTo(15.6f, 11.3f);
++                c.drawPath(p, mStroke);
++                break;
++            case AIRDROP:
++                c.drawCircle(12f, 16f, 1.7f, mFill);
++                arc(c, 12f, 16f, 5f, 200f, 140f);
++                arc(c, 12f, 16f, 9f, 205f, 130f);
++                break;
++            default:
++                c.drawCircle(12f, 12f, 4f, mFill);
++                break;
++        }
++    }
++
++    @Override
++    public void setAlpha(int alpha) {
++        mAlpha = alpha;
++        invalidateSelf();
++    }
++
++    @Override
++    public int getAlpha() {
++        return mAlpha;
++    }
++
++    @Override
++    public void setColorFilter(ColorFilter colorFilter) {
++        mStroke.setColorFilter(colorFilter);
++        mFill.setColorFilter(colorFilter);
++        invalidateSelf();
++    }
++
++    @Override
++    public int getOpacity() {
++        return PixelFormat.TRANSLUCENT;
++    }
++
++    @Override
++    public int getIntrinsicWidth() {
++        return -1;
++    }
++
++    @Override
++    public int getIntrinsicHeight() {
++        return -1;
++    }
++}
+diff --git a/packages/LoxyGallery/Android.bp b/packages/LoxyGallery/Android.bp
+new file mode 100644
+index 0000000..da0c2fc
+--- /dev/null
++++ b/packages/LoxyGallery/Android.bp
+@@ -0,0 +1,13 @@
++// Loxy Galeri (item 153): prototype gallery of the Loxy UI library; adb-installed for review, not in the product.
++package {
++    default_applicable_licenses: ["Android-Apache-2.0"],
++}
++
++android_app {
++    name: "LoxyGallery",
++    srcs: ["src/**/*.java"],
++    sdk_version: "current",
++    min_sdk_version: "31",
++    static_libs: ["LoxyCommon"],
++    product_specific: true,
++}
+diff --git a/packages/LoxyGallery/AndroidManifest.xml b/packages/LoxyGallery/AndroidManifest.xml
+new file mode 100644
+index 0000000..9716998
+--- /dev/null
++++ b/packages/LoxyGallery/AndroidManifest.xml
+@@ -0,0 +1,14 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="com.loxy.gallery">
++    <application android:label="Loxy Galeri" android:hardwareAccelerated="true">
++        <activity android:name=".GalleryActivity" android:exported="true"
++            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
++            android:configChanges="orientation|screenSize|screenLayout">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++        </activity>
++    </application>
++</manifest>
+diff --git a/packages/LoxyGallery/src/com/loxy/gallery/GalleryActivity.java b/packages/LoxyGallery/src/com/loxy/gallery/GalleryActivity.java
+new file mode 100755
+index 0000000..8ce32a5
+--- /dev/null
++++ b/packages/LoxyGallery/src/com/loxy/gallery/GalleryActivity.java
+@@ -0,0 +1,496 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.loxy.gallery;
++
++import android.app.Activity;
++import android.app.UiModeManager;
++import android.graphics.Bitmap;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.LinearGradient;
++import android.graphics.Paint;
++import android.graphics.RadialGradient;
++import android.graphics.Shader;
++import android.graphics.Typeface;
++import android.os.Bundle;
++import android.util.DisplayMetrics;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.Window;
++import android.view.WindowInsets;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import com.loxy.common.LoxyButtonView;
++import com.loxy.common.LoxyControlTileView;
++import com.loxy.common.LoxyGlass;
++import com.loxy.common.LoxyGlassPanel;
++import com.loxy.common.LoxyGlyphs;
++import com.loxy.common.LoxyMenuView;
++import com.loxy.common.LoxySegmentedView;
++import com.loxy.common.LoxySheetView;
++import com.loxy.common.LoxySliderView;
++import com.loxy.common.LoxySwitchView;
++import com.loxy.common.LoxyVerticalSliderView;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Loxy Galeri (item 153): every material and control of the Loxy UI library on one scrolling page over a vivid
++ * backdrop, so prototypes can be judged on the phone before they are wired into the system. Light / dark switch
++ * and the transparency slider re-style everything live.
++ */
++public class GalleryActivity extends Activity {
++
++    private static final String[] MATERIAL_NAMES = {
++            "Ultra ince", "İnce", "Normal", "Kalın", "Krom", "Şeffaf sıvı cam", "Sıvı cam"};
++    private static final String[] MATERIAL_NOTES = {
++            "Büyük yüzeyler, en çok arkasını gösterir",
++            "Bildirim paneli, çekmece",
++            "Bildirim kartları, widget'lar",
++            "Menüler, sayfalar, iletişim kutuları",
++            "Çubuklar: durum, sekme, klavye",
++            "Kontroller ve yüzen parçalar, yalnız kenarlar",
++            "Okunması gereken yüzen parçalar"};
++
++    private float mDensity;
++    private boolean mDark;
++    private int mTransparency = LoxyGlass.TRANSPARENCY_DEFAULT;
++    private Bitmap mWall;
++    private FrameLayout mRoot;
++    private final List<LoxyGlassPanel> mPanels = new ArrayList<>();
++    private final List<Integer> mPanelMaterials = new ArrayList<>();
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        mDensity = getResources().getDisplayMetrics().density;
++        mDark = LoxyGlass.isDark(this);
++        Window w = getWindow();
++        w.setDecorFitsSystemWindows(false);
++        w.setStatusBarColor(Color.TRANSPARENT);
++        w.setNavigationBarColor(Color.TRANSPARENT);
++
++        DisplayMetrics dm = getResources().getDisplayMetrics();
++        mWall = makeWallpaper(dm.widthPixels / 2, dm.heightPixels / 2, mDark);
++        mRoot = new FrameLayout(this);
++        View bg = new View(this) {
++            private final Paint p = new Paint(Paint.FILTER_BITMAP_FLAG);
++
++            @Override
++            protected void onDraw(Canvas c) {
++                c.save();
++                c.scale(getWidth() / (float) mWall.getWidth(), getHeight() / (float) mWall.getHeight());
++                c.drawBitmap(mWall, 0f, 0f, p);
++                c.restore();
++            }
++        };
++        mRoot.addView(bg, new FrameLayout.LayoutParams(-1, -1));
++
++        ScrollView scroll = new ScrollView(this);
++        scroll.setClipToPadding(false);
++        LinearLayout col = new LinearLayout(this);
++        col.setOrientation(LinearLayout.VERTICAL);
++        int pad = dp(16);
++        col.setPadding(pad, pad, pad, pad);
++        scroll.addView(col, new ScrollView.LayoutParams(-1, -2));
++        mRoot.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
++        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
++            android.graphics.Insets s = insets.getInsets(WindowInsets.Type.systemBars());
++            v.setPadding(0, s.top, 0, s.bottom);
++            return insets;
++        });
++
++        col.addView(title("Loxy Malzemeleri"));
++        col.addView(caption("Cam, kontroller ve Denetim Merkezi önizlemesi. Elle çizildi."));
++        col.addView(settingsCard());
++        col.addView(header("Malzemeler"));
++        for (int i = 0; i <= LoxyGlass.LIQUID; i++) col.addView(materialCard(i));
++        col.addView(header("Kontroller"));
++        col.addView(controlsCard());
++        col.addView(header("Düğmeler"));
++        col.addView(buttonsCard());
++        col.addView(header("Denetim Merkezi"));
++        col.addView(controlCenterPreview());
++        col.addView(header("Menü ve sayfa"));
++        col.addView(menuSheetCard());
++        View spacer = new View(this);
++        col.addView(spacer, new LinearLayout.LayoutParams(-1, dp(80)));
++        setContentView(mRoot);
++    }
++
++    // ------------------------------------------------------------------ sections
++
++    private View settingsCard() {
++        LoxyGlassPanel card = panel(LoxyGlass.REGULAR);
++        LinearLayout box = vbox();
++        LoxySegmentedView appearance = new LoxySegmentedView(this);
++        appearance.setSegments("Açık", "Koyu");
++        appearance.setSelected(mDark ? 1 : 0, false);
++        appearance.setOnSelectListener((v, index, fromUser) -> {
++            if (!fromUser) return;
++            UiModeManager um = getSystemService(UiModeManager.class);
++            um.setApplicationNightMode(index == 1 ? UiModeManager.MODE_NIGHT_YES : UiModeManager.MODE_NIGHT_NO);
++        });
++        box.addView(label("Görünüm", false));
++        box.addView(appearance, lp(-1, dp(36), 6));
++        box.addView(label("Cam şeffaflığı", false));
++        LoxySliderView t = new LoxySliderView(this);
++        t.setIcons(LoxyGlyphs.of(LoxyGlyphs.SUN_SMALL), LoxyGlyphs.of(LoxyGlyphs.SUN));
++        t.setValue(mTransparency / 100f, false);
++        t.setOnChangeListener((s, value, fromUser) -> {
++            mTransparency = Math.round(value * 100f);
++            restyle();
++        });
++        box.addView(t, lp(-1, dp(44), 6));
++        card.addView(box);
++        return wrap(card, -2);
++    }
++
++    private View materialCard(int material) {
++        LoxyGlassPanel card = panel(material);
++        LinearLayout box = vbox();
++        TextView name = label(MATERIAL_NAMES[material], true);
++        TextView note = label(MATERIAL_NOTES[material], false);
++        box.addView(name);
++        box.addView(note);
++        card.addView(box);
++        card.setTag(new TextView[] {name, note});
++        return wrap(card, dp(96));
++    }
++
++    private View controlsCard() {
++        LoxyGlassPanel card = panel(LoxyGlass.REGULAR);
++        LinearLayout box = vbox();
++        box.addView(label("Kaydırıcı (tutunca cam merceğe dönüşür)", false));
++        LoxySliderView s1 = new LoxySliderView(this);
++        s1.setIcons(LoxyGlyphs.of(LoxyGlyphs.SPEAKER), LoxyGlyphs.of(LoxyGlyphs.SPEAKER_LOUD));
++        s1.setValue(0.55f, false);
++        box.addView(s1, lp(-1, dp(44), 4));
++        box.addView(label("Adımlı kaydırıcı", false));
++        LoxySliderView s2 = new LoxySliderView(this);
++        s2.setSteps(6);
++        s2.setValue(0.5f, false);
++        box.addView(s2, lp(-1, dp(44), 4));
++
++        LinearLayout row = new LinearLayout(this);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        TextView sw = label("Anahtar", false);
++        row.addView(sw, new LinearLayout.LayoutParams(0, -2, 1f));
++        LoxySwitchView a = new LoxySwitchView(this);
++        a.setChecked(true, false, false);
++        row.addView(a);
++        LoxySwitchView b = new LoxySwitchView(this);
++        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
++        blp.leftMargin = dp(12);
++        row.addView(b, blp);
++        box.addView(row, lp(-1, dp(48), 6));
++
++        box.addView(label("Segment", false));
++        LoxySegmentedView seg = new LoxySegmentedView(this);
++        seg.setSegments("Küçük", "Büyük");
++        box.addView(seg, lp(-1, dp(36), 6));
++        LoxySegmentedView seg3 = new LoxySegmentedView(this);
++        seg3.setSegments("Gün", "Hafta", "Ay", "Yıl");
++        seg3.setSelected(1, false);
++        box.addView(seg3, lp(-1, dp(36), 10));
++        card.addView(box);
++        return wrap(card, -2);
++    }
++
++    private View buttonsCard() {
++        LoxyGlassPanel card = panel(LoxyGlass.REGULAR);
++        LinearLayout box = vbox();
++        int[] kinds = {LoxyButtonView.FILLED, LoxyButtonView.TINTED, LoxyButtonView.GLASS, LoxyButtonView.PLAIN,
++                LoxyButtonView.DESTRUCTIVE};
++        String[] names = {"Bitti", "Paylaş", "Cam düğme", "Şimdi değil", "Sil"};
++        for (int i = 0; i < kinds.length; i++) {
++            LoxyButtonView btn = new LoxyButtonView(this);
++            btn.setKind(kinds[i]);
++            btn.setLabel(names[i]);
++            box.addView(btn, lp(-1, dp(50), 8));
++        }
++        LinearLayout icons = new LinearLayout(this);
++        icons.setGravity(Gravity.CENTER);
++        int[] glyphs = {LoxyGlyphs.PLUS, LoxyGlyphs.SEARCH, LoxyGlyphs.GEAR, LoxyGlyphs.PALETTE};
++        for (int g : glyphs) {
++            LoxyButtonView ib = new LoxyButtonView(this);
++            ib.setKind(LoxyButtonView.GLASS);
++            ib.setIcon(LoxyGlyphs.of(g));
++            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(50), dp(50));
++            ilp.leftMargin = dp(8);
++            ilp.rightMargin = dp(8);
++            icons.addView(ib, ilp);
++        }
++        box.addView(icons, lp(-1, dp(58), 8));
++        card.addView(box);
++        return wrap(card, -2);
++    }
++
++    /** iOS 18+ style Control Center layout made of Loxy liquid glass controls. */
++    private View controlCenterPreview() {
++        LoxyGlassPanel shade = panel(LoxyGlass.THIN);
++        shade.setCornerRadius(dp(36));
++        FrameLayout grid = new FrameLayout(this);
++        float cell = (getResources().getDisplayMetrics().widthPixels - dp(32) - dp(32) - 3 * dp(14)) / 4f;
++        int gap = dp(14);
++        // connectivity cluster (2x2 glass block with four round toggles)
++        View cluster = new View(this);
++        LoxyGlass.GlassDrawable cg = new LoxyGlass.GlassDrawable(
++                LoxyGlass.style(LoxyGlass.LIQUID, mDark, mTransparency, false, 0), mDensity);
++        cg.setRounded(cell * 0.42f, 3.6f, 15);
++        cluster.setBackground(cg);
++        place(grid, cluster, cell, gap, 0, 0, 2, 2);
++        int[][] conn = {{LoxyGlyphs.AIRPLANE, LoxyControlTileView.COLOR_ORANGE, 0},
++                {LoxyGlyphs.AIRDROP, LoxyControlTileView.COLOR_BLUE, 1},
++                {LoxyGlyphs.WIFI, LoxyControlTileView.COLOR_BLUE, 1},
++                {LoxyGlyphs.BLUETOOTH, LoxyControlTileView.COLOR_BLUE, 1}};
++        float inner = (2 * cell + gap) / 2f;
++        for (int i = 0; i < 4; i++) {
++            LoxyControlTileView t = tile(LoxyControlTileView.SIZE_SMALL, conn[i][0], "", "", conn[i][1], conn[i][2] == 1);
++            float d = inner * 0.66f;
++            t.setCellSize(d);
++            FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.round(d), Math.round(d));
++            p.leftMargin = Math.round((i % 2) * inner + (inner - d) / 2f);
++            p.topMargin = Math.round((i / 2) * inner + (inner - d) / 2f);
++            grid.addView(t, p);
++        }
++        // media 2x2
++        LoxyControlTileView media = tile(LoxyControlTileView.SIZE_LARGE, LoxyGlyphs.PLAY, "Çalmıyor", "Müzik",
++                LoxyControlTileView.COLOR_RED, false);
++        media.setCellSize(cell);
++        place(grid, media, cell, gap, 2, 0, 2, 2);
++        // focus 2x1
++        LoxyControlTileView focus = tile(LoxyControlTileView.SIZE_WIDE, LoxyGlyphs.MOON, "Odak", "Kapalı",
++                LoxyControlTileView.COLOR_INDIGO, false);
++        focus.setCellSize(cell);
++        place(grid, focus, cell, gap, 0, 2, 2, 1);
++        // brightness / volume 1x2
++        LoxyVerticalSliderView bright = new LoxyVerticalSliderView(this);
++        bright.setIcons(LoxyGlyphs.of(LoxyGlyphs.SUN), null);
++        bright.setCornerRadius(cell * 0.42f);
++        bright.setValue(0.6f, false);
++        place(grid, bright, cell, gap, 2, 2, 1, 2);
++        LoxyVerticalSliderView vol = new LoxyVerticalSliderView(this);
++        vol.setIcons(LoxyGlyphs.of(LoxyGlyphs.SPEAKER), LoxyGlyphs.of(LoxyGlyphs.SPEAKER_LOUD));
++        vol.setCornerRadius(cell * 0.42f);
++        vol.setValue(0.35f, false);
++        place(grid, vol, cell, gap, 3, 2, 1, 2);
++        // small controls
++        int[][] small = {
++                {LoxyGlyphs.ROTATION_LOCK, LoxyControlTileView.COLOR_RED, 0, 3},
++                {LoxyGlyphs.MIRROR, LoxyControlTileView.COLOR_BLUE, 1, 3},
++                {LoxyGlyphs.FLASHLIGHT, LoxyControlTileView.COLOR_WHITE, 0, 4},
++                {LoxyGlyphs.TIMER, LoxyControlTileView.COLOR_ORANGE, 1, 4},
++                {LoxyGlyphs.CALCULATOR, LoxyControlTileView.COLOR_ORANGE, 2, 4},
++                {LoxyGlyphs.CAMERA, LoxyControlTileView.COLOR_WHITE, 3, 4},
++                {LoxyGlyphs.RECORD, LoxyControlTileView.COLOR_RED, 0, 5},
++                {LoxyGlyphs.HOTSPOT, LoxyControlTileView.COLOR_GREEN, 1, 5},
++                {LoxyGlyphs.BATTERY, LoxyControlTileView.COLOR_YELLOW, 2, 5},
++                {LoxyGlyphs.CELLULAR, LoxyControlTileView.COLOR_GREEN, 3, 5}};
++        for (int[] s : small) {
++            LoxyControlTileView t = tile(LoxyControlTileView.SIZE_SMALL, s[0], "", "", s[1], false);
++            t.setCellSize(cell);
++            place(grid, t, cell, gap, s[2], s[3], 1, 1);
++        }
++        int pad = dp(16);
++        grid.setPadding(pad, pad, pad, pad);
++        shade.addView(grid, new FrameLayout.LayoutParams(-1, Math.round(6 * cell + 5 * gap) + 2 * pad));
++        return wrap(shade, -2);
++    }
++
++    private View menuSheetCard() {
++        LoxyGlassPanel card = panel(LoxyGlass.REGULAR);
++        LinearLayout box = vbox();
++        LoxyButtonView menuBtn = new LoxyButtonView(this);
++        menuBtn.setKind(LoxyButtonView.GLASS);
++        menuBtn.setLabel("Düzenle menüsü");
++        menuBtn.setOnClickListener(v -> new LoxyMenuView(this)
++                .add(new LoxyMenuView.Item(1, "Widget ekle").icon(LoxyGlyphs.of(LoxyGlyphs.WIDGETS)))
++                .add(new LoxyMenuView.Item(2, "Özelleştir").icon(LoxyGlyphs.of(LoxyGlyphs.PALETTE)))
++                .add(new LoxyMenuView.Item(3, "Sayfaları düzenle").icon(LoxyGlyphs.of(LoxyGlyphs.PAGES)))
++                .add(new LoxyMenuView.Item(4, "Duvar kâğıdı").icon(LoxyGlyphs.of(LoxyGlyphs.SUN)).newGroup())
++                .add(new LoxyMenuView.Item(5, "Ana ekranı sıfırla").destructive())
++                .setOnItemListener((m, item) -> {
++                    if (item.id == 2) openCustomize();
++                })
++                .show(mRoot, v));
++        box.addView(menuBtn, lp(-1, dp(50), 8));
++        LoxyButtonView sheetBtn = new LoxyButtonView(this);
++        sheetBtn.setKind(LoxyButtonView.FILLED);
++        sheetBtn.setLabel("Ana ekranı özelleştir");
++        sheetBtn.setOnClickListener(v -> openCustomize());
++        box.addView(sheetBtn, lp(-1, dp(50), 8));
++        card.addView(box);
++        return wrap(card, -2);
++    }
++
++    /** Prototype of the Home Screen "Özelleştir" sheet (items 139 / 140). */
++    private void openCustomize() {
++        LoxySheetView sheet = new LoxySheetView(this);
++        sheet.setTitle("Özelleştir");
++        LinearLayout box = vbox();
++        box.setPadding(dp(20), dp(8), dp(20), dp(24));
++        LoxySegmentedView size = new LoxySegmentedView(this);
++        size.setSegments("Küçük", "Büyük");
++        box.addView(size, lp(-1, dp(36), 6));
++        LoxySegmentedView mode = new LoxySegmentedView(this);
++        mode.setSegments("Açık", "Koyu", "Otomatik", "Tinted", "Şeffaf");
++        mode.setSelected(2, false);
++        box.addView(mode, lp(-1, dp(40), 14));
++        box.addView(label("Renk tonu", false));
++        LoxySliderView hue = new LoxySliderView(this);
++        hue.setValue(0.6f, false);
++        box.addView(hue, lp(-1, dp(44), 4));
++        box.addView(label("Doygunluk", false));
++        LoxySliderView sat = new LoxySliderView(this);
++        sat.setValue(0.8f, false);
++        box.addView(sat, lp(-1, dp(44), 4));
++        LoxyButtonView done = new LoxyButtonView(this);
++        done.setLabel("Bitti");
++        done.setOnClickListener(v -> sheet.dismiss());
++        box.addView(done, lp(-1, dp(50), 16));
++        sheet.setContent(box);
++        sheet.setFitToContent();
++        sheet.show(mRoot, 0);
++    }
++
++    // ------------------------------------------------------------------ helpers
++
++    private LoxyControlTileView tile(int size, int glyph, String title, String state, int color, boolean on) {
++        LoxyControlTileView t = new LoxyControlTileView(this);
++        t.setSize(size);
++        t.setIcon(LoxyGlyphs.of(glyph));
++        t.setTexts(title, state);
++        t.setActiveColor(color);
++        t.setOn(on, false);
++        t.setMaterial(LoxyGlass.style(LoxyGlass.LIQUID, mDark, mTransparency, false, 0));
++        t.setListener(tile -> tile.setOn(!tile.isOn(), true));
++        return t;
++    }
++
++    private void place(FrameLayout grid, View v, float cell, int gap, int col, int row, int cs, int rs) {
++        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.round(cs * cell + (cs - 1) * gap),
++                Math.round(rs * cell + (rs - 1) * gap));
++        p.leftMargin = Math.round(col * (cell + gap));
++        p.topMargin = Math.round(row * (cell + gap));
++        grid.addView(v, p);
++    }
++
++    private LoxyGlassPanel panel(int material) {
++        LoxyGlassPanel p = new LoxyGlassPanel(this);
++        p.setMaterial(LoxyGlass.style(material, mDark, mTransparency, false, 0));
++        p.setBackdrop(mWall, mRoot);
++        mPanels.add(p);
++        mPanelMaterials.add(material);
++        return p;
++    }
++
++    private void restyle() {
++        for (int i = 0; i < mPanels.size(); i++) {
++            LoxyGlassPanel p = mPanels.get(i);
++            LoxyGlass.Style s = LoxyGlass.style(mPanelMaterials.get(i), mDark, mTransparency, false, 0);
++            p.setMaterial(s);
++            Object tag = p.getTag();
++            if (tag instanceof TextView[]) {
++                TextView[] t = (TextView[]) tag;
++                t[0].setTextColor(s.labelPrimary());
++                t[1].setTextColor(s.labelSecondary());
++            }
++        }
++    }
++
++    private View wrap(View v, int height) {
++        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, height);
++        p.topMargin = dp(10);
++        v.setLayoutParams(p);
++        return v;
++    }
++
++    private LinearLayout vbox() {
++        LinearLayout box = new LinearLayout(this);
++        box.setOrientation(LinearLayout.VERTICAL);
++        box.setPadding(dp(18), dp(14), dp(18), dp(14));
++        return box;
++    }
++
++    private LinearLayout.LayoutParams lp(int w, int h, int topDp) {
++        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w, h);
++        p.topMargin = dp(topDp);
++        return p;
++    }
++
++    private TextView title(String text) {
++        TextView t = new TextView(this);
++        t.setText(text);
++        t.setTextSize(34f);
++        t.setTypeface(Typeface.create(Typeface.DEFAULT, 700, false));
++        t.setTextColor(mDark ? Color.WHITE : 0xFF000000);
++        return t;
++    }
++
++    private TextView caption(String text) {
++        TextView t = new TextView(this);
++        t.setText(text);
++        t.setTextSize(15f);
++        t.setTextColor(mDark ? 0x99FFFFFF : 0x8C000000);
++        return t;
++    }
++
++    private TextView header(String text) {
++        TextView t = new TextView(this);
++        t.setText(text);
++        t.setTextSize(22f);
++        t.setTypeface(Typeface.create(Typeface.DEFAULT, 700, false));
++        t.setTextColor(mDark ? Color.WHITE : 0xFF000000);
++        t.setPadding(dp(4), dp(22), 0, dp(2));
++        return t;
++    }
++
++    private TextView label(String text, boolean strong) {
++        TextView t = new TextView(this);
++        t.setText(text);
++        t.setTextSize(strong ? 17f : 14f);
++        if (strong) t.setTypeface(Typeface.create(Typeface.DEFAULT, 600, false));
++        t.setTextColor(strong ? (mDark ? 0xF2FFFFFF : 0xE6000000) : (mDark ? 0x99FFFFFF : 0x8C000000));
++        return t;
++    }
++
++    private int dp(float v) {
++        return Math.round(v * mDensity);
++    }
++
++    /** A vivid, varied backdrop: gradient, soft colour blobs and a few sharp light streaks (to show the blur). */
++    private static Bitmap makeWallpaper(int w, int h, boolean dark) {
++        Bitmap b = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
++        Canvas c = new Canvas(b);
++        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
++        int top = dark ? 0xFF0B1E3A : 0xFF7FC8FF;
++        int bottom = dark ? 0xFF2A0B3A : 0xFFFFB0D0;
++        p.setShader(new LinearGradient(0, 0, w, h, top, bottom, Shader.TileMode.CLAMP));
++        c.drawRect(0, 0, w, h, p);
++        int[][] blobs = {
++                {(int) (w * 0.2f), (int) (h * 0.18f), (int) (w * 0.55f), dark ? 0xFF1E6BFF : 0xFFFF8A3D},
++                {(int) (w * 0.85f), (int) (h * 0.35f), (int) (w * 0.5f), dark ? 0xFF9B2BFF : 0xFF9B6BFF},
++                {(int) (w * 0.3f), (int) (h * 0.65f), (int) (w * 0.6f), dark ? 0xFF00B3A4 : 0xFF2EE6C8},
++                {(int) (w * 0.8f), (int) (h * 0.85f), (int) (w * 0.45f), dark ? 0xFFFF3B6B : 0xFFFFE14D}};
++        for (int[] bl : blobs) {
++            p.setShader(new RadialGradient(bl[0], bl[1], bl[2], bl[3], bl[3] & 0x00FFFFFF, Shader.TileMode.CLAMP));
++            c.drawCircle(bl[0], bl[1], bl[2], p);
++        }
++        p.setShader(null);
++        p.setColor(dark ? 0x33FFFFFF : 0x66FFFFFF);
++        p.setStrokeWidth(Math.max(2f, w / 120f));
++        for (int i = 0; i < 9; i++) {
++            float x = w * (i / 8f);
++            c.drawLine(x - h * 0.3f, h, x + h * 0.3f, 0, p);
++        }
++        return b;
++    }
++}
+-- 
+2.43.0
+

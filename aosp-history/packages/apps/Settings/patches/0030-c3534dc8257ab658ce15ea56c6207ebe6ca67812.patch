@@ -1,0 +1,319 @@
+From c3534dc8257ab658ce15ea56c6207ebe6ca67812 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 22:53:37 +0300
+Subject: [PATCH] Loxy UI: no dead options on the look pages
+
+- Resolution offers only presets below the panel width (the scale
+  controller never renders above the panel, so QHD+ on a 1080 panel did
+  nothing).
+- Switch, slider and Settings icon colour are grouped as what they are:
+  options of the Settings app.
+- The dock material is greyed out while the dock has no background.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ide06b839c51fd1e019083b98ab7339ad23230348
+---
+ res/values/loxy_arrays.xml                    | 28 ++++++-------
+ res/values/loxy_strings.xml                   |  3 +-
+ res/xml/loxy_page_aod.xml                     |  3 --
+ res/xml/loxy_page_appearance.xml              |  5 ---
+ res/xml/loxy_page_boot.xml                    |  3 --
+ res/xml/loxy_page_lockscreen.xml              |  4 +-
+ res/xml/loxy_page_motion.xml                  |  3 --
+ res/xml/loxy_page_motion_tune.xml             |  3 --
+ res/xml/loxy_page_notifications.xml           |  3 --
+ res/xml/loxy_page_statusbar.xml               |  3 --
+ res/xml/loxy_page_volume_power.xml            |  3 --
+ res/xml/loxy_page_wallpaper.xml               |  3 --
+ .../settings/loxy/LoxyPageFragment.java       | 42 +++++++++++++++++++
+ 13 files changed, 57 insertions(+), 49 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index 0094a1f..f06a4f1 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -213,9 +213,9 @@
+     </string-array>
+     <string-array name="loxy_clock_face_entries" translatable="false">
+         <item>Loxy Cam (düzenlenebilir)</item>
+-        <item>Lüks Serif (Didone)</item>
++        <item>Serif (Noto Serif)</item>
+         <item>Geometrik Sans</item>
+-        <item>Siber</item>
++        <item>Siber (eş aralıklı, parıltılı)</item>
+         <item>İnce minimal (dikey)</item>
+         <item>El yazısı</item>
+         <item>Nokta matris</item>
+@@ -232,10 +232,10 @@
+         <item>DEFAULT</item>
+     </string-array>
+     <string-array name="loxy_clock_position_entries" translatable="false">
+-        <item>Üst</item>
+-        <item>Orta</item>
+-        <item>Alt</item>
+-        <item>Sola yaslı</item>
++        <item>Üstte</item>
++        <item>Ekranın ortasında</item>
++        <item>Altta</item>
++        <item>Üstte, sola yaslı</item>
+     </string-array>
+     <string-array name="loxy_clock_position_values" translatable="false">
+         <item>top</item>
+@@ -252,11 +252,11 @@
+         <item>compact</item>
+     </string-array>
+     <string-array name="loxy_aod_style_entries" translatable="false">
+-        <item>Kilit ekranı saati</item>
+-        <item>Karartılmış duvar kağıdı</item>
++        <item>Kilit ekranı saati, siyah zemin</item>
++        <item>Kilit ekranı saati, karartılmış duvar kağıdı</item>
+         <item>Saf siyah + ince saat</item>
+-        <item>Nokta matris / glif</item>
+-        <item>LED matris</item>
++        <item>Nokta matris saat</item>
++        <item>LED matris çizimi</item>
+     </string-array>
+     <string-array name="loxy_aod_style_values" translatable="false">
+         <item>lock</item>
+@@ -470,17 +470,13 @@
+     <string-array name="loxy_volume_position_entries" translatable="false">
+         <item>Sağ kenar</item>
+         <item>Sol kenar</item>
+-        <item>Alt</item>
+-        <item>Üstte, ada içinde</item>
+     </string-array>
+     <string-array name="loxy_volume_position_values" translatable="false">
+         <item>right</item>
+         <item>left</item>
+-        <item>bottom</item>
+-        <item>island</item>
+     </string-array>
+     <string-array name="loxy_power_style_entries" translatable="false">
+-        <item>4 büyük cam düğme</item>
++        <item>Büyük düğmeler (AOSP)</item>
+         <item>Kaydırarak kapat</item>
+         <item>Yan dikey menü</item>
+     </string-array>
+@@ -551,7 +547,7 @@
+     </string-array>
+     <string-array name="loxy_battery_style_entries" translatable="false">
+         <item>Simge (AOSP)</item>
+-        <item>Hap + yüzde</item>
++        <item>Hap</item>
+         <item>Daire</item>
+         <item>Çubuk</item>
+         <item>Nokta matris</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index f0c6bca..51997b3 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -137,9 +137,8 @@
+     <string name="lxs_cat_accent">Vurgu rengi</string>
+     <string name="lxs_loxy_switch_style_t">Anahtar görünümü</string>
+     <string name="lxs_loxy_slider_style_t">Kaydırıcı görünümü</string>
+-    <string name="lxs_cat_components">Bileşenler</string>
+     <string name="lxs_loxy_settings_icon_tint_t">Ayarlar ikon rengi</string>
+-    <string name="lxs_cat_icons">Ayarlar</string>
++    <string name="lxs_cat_components">Ayarlar uygulaması</string>
+     <string name="lxs_loxy_action_materials_all_glass_t">Her yer sıvı cam</string>
+     <string name="lxs_loxy_action_materials_all_glass_s">Tüm parçaları cam yapar</string>
+     <string name="lxs_loxy_action_materials_all_opaque_t">Her yer opak</string>
+diff --git a/res/xml/loxy_page_aod.xml b/res/xml/loxy_page_aod.xml
+index ca28493..7d6751e 100644
+--- a/res/xml/loxy_page_aod.xml
++++ b/res/xml/loxy_page_aod.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_aod"
+     android:title="@string/lxs_page_loxy_page_aod">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_aod"
+         android:title="@string/lxs_cat_aod">
+diff --git a/res/xml/loxy_page_appearance.xml b/res/xml/loxy_page_appearance.xml
+index ef0c210..99ceb9c 100644
+--- a/res/xml/loxy_page_appearance.xml
++++ b/res/xml/loxy_page_appearance.xml
+@@ -55,11 +55,6 @@
+             android:entryValues="@array/loxy_slider_style_values"
+             android:defaultValue="m3"
+             app:useSimpleSummaryProvider="true" />
+-    </PreferenceCategory>
+-
+-    <PreferenceCategory
+-        android:key="lxcat_icons"
+-        android:title="@string/lxs_cat_icons">
+         <ListPreference
+             android:key="loxy_settings_icon_tint"
+             android:title="@string/lxs_loxy_settings_icon_tint_t"
+diff --git a/res/xml/loxy_page_boot.xml b/res/xml/loxy_page_boot.xml
+index 830d315..d6f84b9 100644
+--- a/res/xml/loxy_page_boot.xml
++++ b/res/xml/loxy_page_boot.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_boot"
+     android:title="@string/lxs_page_loxy_page_boot">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_boot"
+         android:title="@string/lxs_cat_boot">
+diff --git a/res/xml/loxy_page_lockscreen.xml b/res/xml/loxy_page_lockscreen.xml
+index d5ecbdb..0389b3f 100644
+--- a/res/xml/loxy_page_lockscreen.xml
++++ b/res/xml/loxy_page_lockscreen.xml
+@@ -6,8 +6,8 @@
+     android:key="loxy_page_lockscreen"
+     android:title="@string/lxs_page_loxy_page_lockscreen">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
++    <com.android.settings.loxy.LoxyLockPreviewPreference
++        android:key="loxy_lock_preview" />
+ 
+     <PreferenceCategory
+         android:key="lxcat_test"
+diff --git a/res/xml/loxy_page_motion.xml b/res/xml/loxy_page_motion.xml
+index 753aa94..33aaaca 100644
+--- a/res/xml/loxy_page_motion.xml
++++ b/res/xml/loxy_page_motion.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_motion"
+     android:title="@string/lxs_page_loxy_page_motion">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_test"
+         android:title="@string/lxs_cat_test">
+diff --git a/res/xml/loxy_page_motion_tune.xml b/res/xml/loxy_page_motion_tune.xml
+index 12691f1..a96fd84 100644
+--- a/res/xml/loxy_page_motion_tune.xml
++++ b/res/xml/loxy_page_motion_tune.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_motion_tune"
+     android:title="@string/lxs_page_loxy_page_motion_tune">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_simple"
+         android:title="@string/lxs_cat_simple">
+diff --git a/res/xml/loxy_page_notifications.xml b/res/xml/loxy_page_notifications.xml
+index 100ce1f..4b6ada9 100644
+--- a/res/xml/loxy_page_notifications.xml
++++ b/res/xml/loxy_page_notifications.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_notifications"
+     android:title="@string/lxs_page_loxy_page_notifications">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_test"
+         android:title="@string/lxs_cat_test">
+diff --git a/res/xml/loxy_page_statusbar.xml b/res/xml/loxy_page_statusbar.xml
+index b772d62..c9ccb4c 100644
+--- a/res/xml/loxy_page_statusbar.xml
++++ b/res/xml/loxy_page_statusbar.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_statusbar"
+     android:title="@string/lxs_page_loxy_page_statusbar">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_sb"
+         android:title="@string/lxs_cat_sb">
+diff --git a/res/xml/loxy_page_volume_power.xml b/res/xml/loxy_page_volume_power.xml
+index b03a17a..27667a2 100644
+--- a/res/xml/loxy_page_volume_power.xml
++++ b/res/xml/loxy_page_volume_power.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_volume_power"
+     android:title="@string/lxs_page_loxy_page_volume_power">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_vol"
+         android:title="@string/lxs_cat_vol">
+diff --git a/res/xml/loxy_page_wallpaper.xml b/res/xml/loxy_page_wallpaper.xml
+index b1f0757..c12f8d5 100644
+--- a/res/xml/loxy_page_wallpaper.xml
++++ b/res/xml/loxy_page_wallpaper.xml
+@@ -6,9 +6,6 @@
+     android:key="loxy_page_wallpaper"
+     android:title="@string/lxs_page_loxy_page_wallpaper">
+ 
+-    <com.android.settings.loxy.LoxyPreviewPreference
+-        android:key="loxy_preview" />
+-
+     <PreferenceCategory
+         android:key="lxcat_wall"
+         android:title="@string/lxs_cat_wall">
+diff --git a/src/com/android/settings/loxy/LoxyPageFragment.java b/src/com/android/settings/loxy/LoxyPageFragment.java
+index 7bd5f4e..7d039b4 100644
+--- a/src/com/android/settings/loxy/LoxyPageFragment.java
++++ b/src/com/android/settings/loxy/LoxyPageFragment.java
+@@ -169,6 +169,48 @@ public class LoxyPageFragment extends SettingsPreferenceFragment
+         enable(LoxyKeys.ICON_COLOR_BG, roles);
+         enable(LoxyKeys.ICON_COLOR_GLYPH, roles);
+         enable(LoxyKeys.ICON_COLOR_DETAIL, "trio".equals(mode));
++        // The dock material only shows when the dock has a background.
++        enable(LoxyKeys.MATERIAL_PREFIX + com.loxy.common.LoxyMaterial.DOCK,
++                !"none".equals(mStore.getString(LoxyKeys.DOCK_STYLE, "none")));
++        filterResolutions();
++    }
++
++    /**
++     * Resolution presets at or above the panel's own width would do nothing (LoxyServices'
++     * ScaleController never renders above the panel): only the real choices are offered.
++     */
++    private void filterResolutions() {
++        Preference p = findPreference(LoxyKeys.RESOLUTION);
++        if (!(p instanceof androidx.preference.ListPreference) || getContext() == null) return;
++        android.view.Display d = getContext().getDisplay();
++        if (d == null) return;
++        android.view.Display.Mode m = d.getMode();
++        int panel = Math.min(m.getPhysicalWidth(), m.getPhysicalHeight());
++        androidx.preference.ListPreference list = (androidx.preference.ListPreference) p;
++        CharSequence[] names = list.getEntries();
++        CharSequence[] values = list.getEntryValues();
++        if (names == null || values == null) return;
++        java.util.List<CharSequence> keptNames = new java.util.ArrayList<>();
++        java.util.List<CharSequence> keptValues = new java.util.ArrayList<>();
++        for (int i = 0; i < values.length; i++) {
++            int width = resolutionWidth(String.valueOf(values[i]));
++            if (width == 0 || width < panel) {
++                keptNames.add(names[i]);
++                keptValues.add(values[i]);
++            }
++        }
++        list.setEntries(keptNames.toArray(new CharSequence[0]));
++        list.setEntryValues(keptValues.toArray(new CharSequence[0]));
++        p.setVisible(keptValues.size() > 1);
++    }
++
++    private static int resolutionWidth(String value) {
++        switch (value) {
++            case "qhd": return 1440;
++            case "fhd": return 1080;
++            case "hd": return 720;
++            default: return 0; // native
++        }
+     }
+ 
+     private void enable(String key, boolean enabled) {
+-- 
+2.43.0
+

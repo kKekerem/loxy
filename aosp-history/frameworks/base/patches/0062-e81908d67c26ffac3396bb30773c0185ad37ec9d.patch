@@ -1,0 +1,82 @@
+From e81908d67c26ffac3396bb30773c0185ad37ec9d Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 13 Nov 2026 08:57:25 +0300
+Subject: [PATCH] =?UTF-8?q?Kilit=20ekran=C4=B1:=20Loxy=20saati=20bildirim?=
+ =?UTF-8?q?=20varken=20de=20b=C3=BCy=C3=BCk=20kal=C4=B1r,=20d=C3=BCzenleyi?=
+ =?UTF-8?q?ci=20ayarlar=C4=B1=20uygulan=C4=B1r?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 105. Telefon kilit ekranı düzeni (NarrowLayout) saat boyutunu
+kendisi seçiyordu: bildirim ya da medya varsa küçük saat. KeyguardClockInteractor'daki
+"Loxy saatleri büyük" kuralı ona ulaşmıyordu. Düzenleyicinin saat ayarları (hücreler, görünüş,
+cam, boyut, AOD yeri) yalnız büyük saatte çizildiği için kilit ekranı ve AOD hiç değişmiyordu.
+Artık Loxy saati, medya yoksa büyük kalır; büyük saat sahnesi bildirim yığınını da taşır
+(LoxyNotificationArea düzenleyicideki bildirim alanına yerleştirir).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I742819d0e680f1f7c1dfad5c59fcbe1752334bc1
+---
+ .../LockscreenUpperRegionElementProvider.kt     | 17 ++++++++++++++++-
+ .../viewmodel/LockscreenUpperRegionViewModel.kt |  9 +++++++++
+ 2 files changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenUpperRegionElementProvider.kt b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenUpperRegionElementProvider.kt
+index a4de1151c..02a95e76a 100644
+--- a/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenUpperRegionElementProvider.kt
++++ b/packages/SystemUI/compose/features/src/com/android/systemui/keyguard/ui/composable/elements/LockscreenUpperRegionElementProvider.kt
+@@ -209,6 +209,10 @@ constructor(
+                 logDecision("NarrowLayout: ClockSize") {
+                     viewModel.evaluateClockSize {
+                         when {
++                            // Loxy (item 105): the Loxy faces stay large, notifications go under
++                            // them (only media still takes the small clock).
++                            viewModel.isLoxyClock && !viewModel.isMediaVisible ->
++                                Decision(ClockSize.LARGE, "Loxy clock")
+                             viewModel.isNotificationStackActive ->
+                                 Decision(ClockSize.SMALL, "isNotificationStackActive")
+                             viewModel.isMediaVisible -> Decision(ClockSize.SMALL, "isMediaVisible")
+@@ -244,7 +248,18 @@ constructor(
+                 modifier = Modifier.padding(horizontal = narrowPadding).then(modifier),
+                 debugName = "NarrowLayout - Clocks",
+             ) {
+-                scene(NarrowScenes.LargeClock) { LockscreenElement(Region.Clock.Large) }
++                scene(NarrowScenes.LargeClock) {
++                    if (viewModel.isLoxyClock) {
++                        // Loxy (item 105): the stack shows under the large clock, in the
++                        // editor's notification area (LoxyNotificationArea).
++                        Box(Modifier.fillMaxSize()) {
++                            LockscreenElement(Region.Clock.Large)
++                            Notifications(aodAlignment = Alignment.TopStart)
++                        }
++                    } else {
++                        LockscreenElement(Region.Clock.Large)
++                    }
++                }
+                 scene(NarrowScenes.SmallClock) {
+                     Column {
+                         LockscreenElement(Region.Clock.Small)
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/LockscreenUpperRegionViewModel.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/LockscreenUpperRegionViewModel.kt
+index 0789a7aa2..3ee954bad 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/LockscreenUpperRegionViewModel.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/viewmodel/LockscreenUpperRegionViewModel.kt
+@@ -92,6 +92,15 @@ constructor(
+             initialValue = desktopInteractor.useDesktopStatusBar.value
+         )
+ 
++    /**
++     * Loxy (LOXY_YAPILACAKLAR_1111.md item 105): a Loxy face (LOXY_*) is selected. Its editor
++     * settings exist only on the large clock, so it stays large with notifications under it.
++     */
++    val isLoxyClock: Boolean by
++        clockInteractor.currentClockId
++            .map { it.startsWith("LOXY") }
++            .hydratedStateOf(initialValue = false)
++
+     private val forcedClockSize: ClockSize? by
+         clockInteractor.forcedClockSize.hydratedStateOf(initialValue = null)
+ 
+-- 
+2.43.0
+

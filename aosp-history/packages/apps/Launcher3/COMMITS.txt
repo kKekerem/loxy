@@ -1,0 +1,59 @@
+f31e3c3e40283a8bbfa33e7f4f1a989956551bc2 Loxy OS <uzem@klu.edu.tr> Thu Oct 15 17:05:50 2026 +0300 Loxy OS: UI, theme, materials and system customizations (2026-10-14)
+ddb87c3790ae003c80b90de57eb848997cd21f91 Loxy OS <uzem@klu.edu.tr> Thu Oct 15 17:43:36 2026 +0300 Loxy: spring driven app open/close variants 0-9
+794d73e3607ac843ac2eb6dcbce64b2da727e6ac Loxy OS <uzem@klu.edu.tr> Thu Oct 15 19:13:31 2026 +0300 Loxy: dock style, dock drawer button, paged and alphabetical drawer
+692eddab4db2073a8d90dc460926f7971e722925 Loxy OS <uzem@klu.edu.tr> Thu Oct 15 19:19:46 2026 +0300 Loxy: home pull-down search sheet
+2522d39ba971b6ab0138dac58dd95029da74dbff Loxy OS <uzem@klu.edu.tr> Thu Oct 15 19:30:12 2026 +0300 Loxy: animated icons and widget mixer (stacks)
+8ca7a46ecfd372ac108ff057218a68127abb8e3f Loxy OS <uzem@klu.edu.tr> Thu Oct 15 19:36:34 2026 +0300 Loxy: built-in Loxy system icon set
+fe69b8a0b7f1562f3e19209d3109e1dda494ce0a Android Developer <developer@aosp.local> Fri Oct 16 07:50:03 2026 +0300 Loxy: 3-button glyph sets and navbar material styling
+3789c010e29642f01bcde1b2fe8054830d73eca9 Android Developer <developer@aosp.local> Fri Oct 16 10:23:49 2026 +0300 fix(res): escape apostrophe in loxy_strings.xml
+d6c4b3ca0ddd69e43f5ad1511854dc2ed83b92c6 Loxy OS <loxy@localhost> Tue Oct 20 21:33:38 2026 +0300 WIP: uncommitted Loxy work saved as is
+d2c730449f753801df67243b60266b256a57d2a9 Loxy OS <loxy@localhost> Tue Oct 20 21:49:17 2026 +0300 Launcher3: floating pill dock and drawer button by default again
+91ecd60941fe9f6af9ab16854a889374830cf943 Loxy OS <loxy@localhost> Thu Oct 22 16:41:39 2026 +0300 Loxy: lock the home screen layout (loxy_home_lock)
+a831498cfe43dde076fb07a5c06964b5dea5dddd Loxy OS <loxy@localhost> Thu Oct 22 16:43:14 2026 +0300 Loxy: icon pack support for the bundled Lawnicons pack
+f9e391d6a1b227f7eef16977a4053cfea709cceb Loxy OS <loxy@localhost> Thu Oct 22 21:02:22 2026 +0300 WIP: unfinished icon renderer work at the session limit (22 Oct)
+f44c8951c91fe1efbf03368862557de527c92fa2 Loxy OS <loxy@localhost> Thu Oct 22 21:03:53 2026 +0300 Launcher3: no dock background by default (One UI home)
+99079ad80ba48b374f7c40ef6f4f96b09b0aa5dd Loxy OS <loxy@localhost> Thu Oct 22 21:04:13 2026 +0300 Launcher3: no drawer button by default, like One UI
+35d3842fe078deb6e47c232a0e431d52c77ad9ba Loxy OS <loxy@localhost> Thu Oct 22 21:18:48 2026 +0300 Loxy: finish the glass icon renderer and plug it into the icon theme
+5d4a2d1a0cb2cc27e113cec16de820a565dabd4c Loxy OS <loxy@localhost> Thu Oct 22 21:24:57 2026 +0300 Loxy: app open / close on tuned move and scale springs
+3a8593188eea06a0e5f046483f705d786291f7ba Loxy OS <loxy@localhost> Thu Oct 22 21:34:07 2026 +0300 Loxy: One UI default home layout on a 4x5 grid
+941b08845f9b357bfaa988c3ead6bfda3df04525 Loxy OS <loxy@localhost> Fri Oct 23 19:02:46 2026 +0300 Launcher3: Delta Icons by default, icon packs hidden from the drawer
+36e0b870b2e62daba7fc77410c38b533b3c6893e Loxy OS <loxy@localhost> Fri Oct 23 22:00:01 2026 +0300 Launcher3: icon packs work in quickstep, no pack by default
+30aef7b6756c9de12419274fda90243638734f66 Android Developer <developer@aosp.local> Tue Oct 27 22:37:37 2026 +0300 Launcher3: Pixel icon mode (flat accent plate, white glyph)
+ae1f09c9ebadf4a5666bec5d238daaadf490ab2d Android Developer <developer@aosp.local> Tue Oct 27 22:54:22 2026 +0300 Launcher3: re-read materials when the glass intensity changes
+4c239d2f2518ef46d65f8c03d6c75a0ae21a011e Android Developer <developer@aosp.local> Tue Nov 10 19:16:30 2026 +0300 Launcher3: duo / trio icon colours from the wallpaper
+00aaed9cfc768aafb7e9f0640a5a22de0fa70530 Android Developer <developer@aosp.local> Tue Nov 10 22:17:06 2026 +0300 Launcher3: 112 % default icon size
+c96da9b66626d2be0f46cc3318a8ae42fa3af3d2 Android Developer <developer@aosp.local> Tue Nov 10 22:18:44 2026 +0300 Launcher3: one visual glyph size in the colour icon modes
+c2c16e1dbdeb7d33f2c11d19572624e6e0ac9a17 Android Developer <developer@aosp.local> Wed Nov 11 01:22:52 2026 +0300 Launcher3: geniş (2x1) uygulama simgeleri
+869fa0492b9444afd11fa0ea466aff4081cd24b5 Android Developer <developer@aosp.local> Wed Nov 11 08:40:06 2026 +0300 Launcher3: simgeleri widget gibi boyutlandırma, uzun basma çökmesi, trio halkası
+f7efbf724b9d446da3eaeab99e314a237a4a8945 Android Developer <developer@aosp.local> Wed Nov 11 11:44:58 2026 +0300 Launcher3: simge önbellek anahtarı bake2 (trio halkası olmadan yeniden çiz)
+2a38554aa3aae521b9efc66475dcba0606683a9e Android Developer <developer@aosp.local> Wed Nov 11 13:39:57 2026 +0300 Loxy ikonlar: düz iki/üç renk modlarında efekt yok (plaka + net simge)
+3728c3aa5777e67322b6e412524e4e11bb0569ad Android Developer <developer@aosp.local> Wed Nov 11 14:25:18 2026 +0300 Loxy ikonlar: uygulama başına renk (İkon Stüdyosu)
+92871da7de714466c5ef52453dba783f9ecc609c Android Developer <developer@aosp.local> Wed Nov 11 18:11:57 2026 +0300 Launcher: ikon her yerde aynı, boyutlandırma kenar bandı, büyüyen logo kalıcı
+ea636b4fe18cc852d16559d72c932a70aa63f9f6 Android Developer <developer@aosp.local> Wed Nov 11 20:03:15 2026 +0300 Canlı saat/takvim ikonu ikon modunun renklerinde ve sistem şeklinde
+8ad6f31a1328141ed9a5ccfb2014120075e2948c Android Developer <developer@aosp.local> Thu Nov 12 14:17:02 2026 +0300 Uygulama açılışı kaydırmayla yarıda kesilince pencere bulunduğu yerden devam eder
+aa53248ef10bd1c634e9ccb0bf22f4effa6a9926 Android Developer <developer@aosp.local> Thu Nov 12 17:43:57 2026 +0300 Açılıştan kaydırmaya devir: iptal haberi gelmese de son kareden devral
+9493f5fa9114ce86a4aeb8fd8078d23be20a5076 Android Developer <developer@aosp.local> Thu Nov 12 17:53:46 2026 +0300 Kapanış sırasında dokunuş: pencere havada kaybolmaz, aynı uygulamaya dokununca geri uçar
+198f1a2eac6272fa37ec5ccec9137686620d5641 Android Developer <developer@aosp.local> Thu Nov 12 18:05:39 2026 +0300 Kapanış sırasında başka uygulama: iniş hızlanır, inmezse yeni uygulama oradan açılır
+93f84d0e26d5c034ad9da1b26f904a7c40023cd8 Android Developer <developer@aosp.local> Thu Nov 12 21:26:32 2026 +0300 Kapanış sırasında dokunulan uygulama kapanış bitince açılır, animasyonu ezilmez
+4942bd459a8a4b6a427fd1b81102ba44476513d2 Android Developer <developer@aosp.local> Thu Nov 12 22:34:29 2026 +0300 Cam simge eğimi: telefon dururken ana ekran sürekli yeniden çizilmesin
+9d3e032f7db88dc2322e57eeb971124a03c685f1 Android Developer <developer@aosp.local> Thu Nov 12 23:30:37 2026 +0300 Kapanış başı: pencere tam ekrandan parmağa yayla yetişir, tek karede sıçramaz
+437fc18e275f38b88b9472ffc9f949dcf4a8e3c1 Android Developer <developer@aosp.local> Thu Nov 12 23:36:40 2026 +0300 Eve inerken dokunuş inişi iptal etmez: hızlandırır, simgeye dokunuş koda ulaşır
+37d014e0668dd8d206b2fa0250d143a6befff12c Android Developer <developer@aosp.local> Fri Nov 13 00:07:27 2026 +0300 Eve inerken dokunuş: iniş DOWN da hızlanmaz, tıklamaya göre karar verilir
+f288bce34b267af4972d7008577e959bd69dcd65 Android Developer <developer@aosp.local> Fri Nov 13 01:32:05 2026 +0300 Eve inerken dokunuş: tutma/geri uçma kararlarının nedeni günlüğe yazılır
+c14964695200ed35f3b630f891f7b459c6c0caaf Android Developer <developer@aosp.local> Fri Nov 13 01:35:22 2026 +0300 Hızlı fırlatmada kapanış başı sıçraması: jest uç animasyonu pencerenin gerçek yerinden başlar
+f54543fbe20fc1bb91783380ca184d2ebe50e0bc Android Developer <developer@aosp.local> Fri Nov 13 02:28:35 2026 +0300 Eve inerken uygulamaya dokunuş: dokunuş inişi bitirmez, son uygulamalar bitene kadar açılış bekletilir
+2d20e536eb1527e72c82790436a3e6121f37a1d9 Android Developer <developer@aosp.local> Fri Nov 13 07:43:40 2026 +0300 Kapanış sürerken dokunulan simgeler sayılır, kapanış bitince normal açılır
+1a9428b7346ee08ff2888258bf248c173af11e3f Android Developer <developer@aosp.local> Fri Nov 13 08:19:27 2026 +0300 Widget şekli: Material 3 şekilleri (daire, kare, kurabiyeler, kemer, hap)
+7eb11c1b45ad27c92e3f9f9665edba6296826c90 Android Developer <developer@aosp.local> Fri Nov 13 08:22:34 2026 +0300 Kapanış sırasında bekletilen dokunuş: zaman aşımı gerçekten açar
+6f4839445b5a576ed1deb8aded49ea218b367be4 Android Developer <developer@aosp.local> Fri Nov 13 15:46:47 2026 +0300 Kapanışta bekletilen dokunuş: yeni dokunuş onu son uygulamalar bitmeden başlatmıyor
+03e031a8ca071a995e6a4df98bd673830ab33825 Android Developer <developer@aosp.local> Fri Nov 13 23:03:01 2026 +0300 Uygulama açılışı: tek bulanıklık, gerçek zamanlı yay (madde 119)
+f55ff6b4209804df8cab2b4833493be638682435 Android Developer <developer@aosp.local> Sat Nov 14 00:23:38 2026 +0300 Kapanırken dokunulan uygulama: ölü bekleme yok (madde 119b)
+1b69d1868a56874e7018e390da5919abe4b6078b Android Developer <developer@aosp.local> Sat Nov 14 08:20:39 2026 +0300 Hızlı aç-kapada uygulama animasyonsuz açılıyordu (madde 122)
+59535d84c72cf5edbb9871d45da155cc1e3bd065 Android Developer <developer@aosp.local> Sat Nov 14 09:47:39 2026 +0300 Loxy açılış/kapanış yayları sistem animasyon ölçeğine yeniden uyuyor (madde 123)
+2681ad513f7c3ffe489e311d6ad60e51b243e756 Android Developer <developer@aosp.local> Sat Nov 14 10:03:07 2026 +0300 Eve dönerken dokunulan uygulama beklemeden simgesinden açılıyor (madde 124)
+931210ad551fedcfd7f26359ff04a3b039ccd497 Android Developer <developer@aosp.local> Sat Nov 14 10:08:09 2026 +0300 Kapanan uygulamaya dokununca pencere havadan geri dönüyor (madde 125)
+e2c9984a69c5b920b22e1eacb5c27cbdf7543515 Android Developer <developer@aosp.local> Sat Nov 14 10:11:13 2026 +0300 Geri uçmada iniş olduğu karede donuyor, sıçrama ve eve bitiş yok (madde 125 devamı)
+42228c58e3b14659cd03b37217454b2c569e9634 Android Developer <developer@aosp.local> Sat Nov 14 10:52:05 2026 +0300 Birleşik açılış sınıfı mevcut dosyaya taşındı (madde 124/125, derleme düzeltmesi)
+69d4226c7567bd976dbd5d1626046124df358c3a Android Developer <developer@aosp.local> Sat Nov 14 12:05:57 2026 +0300 Birleşik açılışta yeni dokunuş oturumu sahipsiz bırakmıyor (madde 124d)
+d0496520c5ee720c7715ab18607d0dd8a5beaafe Android Developer <developer@aosp.local> Sat Nov 14 14:28:25 2026 +0300 Birleşik açılış büyürken eve kaydırınca pencere simgesine geri dönüyor (madde 124e)
+b418f68a0f1095f19a36f26bc81b84aee16186f8 Android Developer <developer@aosp.local> Tue Nov 17 21:53:36 2026 +0300 Renklendirilen simgede glif uygulamanın kendi logosu kadar (madde 129)

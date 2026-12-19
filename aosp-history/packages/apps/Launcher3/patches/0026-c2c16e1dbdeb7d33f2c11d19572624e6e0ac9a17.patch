@@ -1,0 +1,407 @@
+From c2c16e1dbdeb7d33f2c11d19572624e6e0ac9a17 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 01:22:52 +0300
+Subject: [PATCH] =?UTF-8?q?Launcher3:=20geni=C5=9F=20(2x1)=20uygulama=20si?=
+ =?UTF-8?q?mgeleri?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Uzun basma > Geniş simge: simge iki hücre genişliğinde, solda simge, yanında
+uygulama adı, squircle plaka üzerinde; Normal simge geri döndürür. Yer yoksa
+uyarı. Dock ve klasörlerde normal simge (dock a bırakınca 1x1). Boyut değişimi
+yaylı. Yükleyici genişliği yalnız ana ekran sayfalarında korur.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I817e2b2b82a65b0484d8713f37cb688a600873cc
+---
+ .../uioverrides/QuickstepLauncher.java        |   4 +
+ res/values-tr/loxy_strings.xml                |   4 +
+ res/values/loxy_ids.xml                       |   6 +
+ res/values/loxy_strings.xml                   |   4 +
+ src/com/android/launcher3/Launcher.java       |   2 +-
+ src/com/android/launcher3/Workspace.java      |  12 +
+ .../android/launcher3/loxy/LoxyWideIcons.java | 228 ++++++++++++++++++
+ .../launcher3/model/WorkspaceItemProcessor.kt |   3 +-
+ .../launcher3/popup/SystemShortcut.java       |   4 +
+ .../android/launcher3/util/ItemInflater.kt    |   2 +
+ 10 files changed, 267 insertions(+), 2 deletions(-)
+ create mode 100644 res/values/loxy_ids.xml
+ create mode 100644 src/com/android/launcher3/loxy/LoxyWideIcons.java
+
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index 6e9f52b..e115ae7 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -536,6 +536,10 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+         // TODO(b/444744861): Update private space apps to have its own container.
+         boolean isPinnable = itemInfo instanceof ItemInfoWithIcon info
+                 && (info.runtimeStatusFlags & FLAG_NOT_PINNABLE) == 0;
++        if (container == CONTAINER_DESKTOP) {
++            // Loxy: "Geniş simge" / "Normal simge" (2x1 app icons).
++            shortcuts.add(SystemShortcut.LOXY_WIDE);
++        }
+         if (container == CONTAINER_HOTSEAT || container == CONTAINER_DESKTOP
+                 || /* Folder */ container > 0) {
+             shortcuts.add(REMOVE);
+diff --git a/res/values-tr/loxy_strings.xml b/res/values-tr/loxy_strings.xml
+index a191886..dcd71ad 100644
+--- a/res/values-tr/loxy_strings.xml
++++ b/res/values-tr/loxy_strings.xml
+@@ -16,4 +16,8 @@
+     <string name="loxy_widget_mix_cancel">İptal</string>
+     <string name="loxy_widget_stack_rotate">Otomatik döndür</string>
+     <string name="loxy_home_locked">Ana ekran düzeni kilitli</string>
++    <!-- Long-press entry: the app icon becomes two cells wide (2x1) / back to one cell. -->
++    <string name="loxy_icon_wide">Geniş simge</string>
++    <string name="loxy_icon_normal">Normal simge</string>
++    <string name="loxy_icon_wide_no_room">Bu simgenin yanında boş yer yok</string>
+ </resources>
+\ No newline at end of file
+diff --git a/res/values/loxy_ids.xml b/res/values/loxy_ids.xml
+new file mode 100644
+index 0000000..a1644df
+--- /dev/null
++++ b/res/values/loxy_ids.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright (C) 2026 Loxy OS. SPDX-License-Identifier: Apache-2.0 -->
++<resources>
++    <!-- LoxyWideIcons: the normal look of an icon while it is wide (2x1). -->
++    <item type="id" name="loxy_wide_state" />
++</resources>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index 1e72113..bad11e0 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -16,4 +16,8 @@
+     <string name="loxy_widget_mix_cancel">Cancel</string>
+     <string name="loxy_widget_stack_rotate">Auto rotate</string>
+     <string name="loxy_home_locked">Home screen layout is locked</string>
++    <!-- Long-press entry: the app icon becomes two cells wide (2x1) / back to one cell. -->
++    <string name="loxy_icon_wide">Wide icon</string>
++    <string name="loxy_icon_normal">Normal icon</string>
++    <string name="loxy_icon_wide_no_room">No room beside this icon</string>
+ </resources>
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 986e748..2a39394 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -2788,7 +2788,7 @@ public class Launcher extends StatefulActivity<LauncherState>
+     public Stream<SystemShortcut.Factory> getSupportedShortcuts(ItemInfo itemInfo) {
+         int container = itemInfo.container;
+         if (container == CONTAINER_DESKTOP || container == CONTAINER_HOTSEAT) {
+-            return Stream.of(APP_INFO, WIDGETS, INSTALL, REMOVE);
++            return Stream.of(APP_INFO, WIDGETS, INSTALL, SystemShortcut.LOXY_WIDE, REMOVE);
+         } else if (container == CONTAINER_ALL_APPS || container == CONTAINER_ALL_APPS_PREDICTION) {
+             // TODO(b/444744861): Update private space apps to have its own container.
+             boolean isPinnable = itemInfo instanceof ItemInfoWithIcon info
+diff --git a/src/com/android/launcher3/Workspace.java b/src/com/android/launcher3/Workspace.java
+index 813514f..e35ae44 100644
+--- a/src/com/android/launcher3/Workspace.java
++++ b/src/com/android/launcher3/Workspace.java
+@@ -2354,6 +2354,16 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                         mDragInfo.screenId : getCellLayoutId(dropTargetLayout);
+                 int spanX = mDragInfo != null ? mDragInfo.spanX : 1;
+                 int spanY = mDragInfo != null ? mDragInfo.spanY : 1;
++                // Loxy: a wide (2x1) app icon is a normal icon in the dock.
++                if (hasMovedIntoHotseat
++                        && com.android.launcher3.loxy.LoxyWideIcons.narrowForDock(cell, d.dragInfo)) {
++                    spanX = 1;
++                    spanY = 1;
++                    if (mDragInfo != null) {
++                        mDragInfo.spanX = 1;
++                        mDragInfo.spanY = 1;
++                    }
++                }
+                 // First we find the cell nearest to point at which the item is
+                 // dropped, without any consideration to whether there is an item there.
+ 
+@@ -2461,6 +2471,8 @@ public class Workspace<T extends View & PageIndicator> extends PagedView<T>
+                     }
+                     mLauncher.getModelWriter().modifyItemInDatabase(info, container, screenId,
+                             lp.getCellX(), lp.getCellY(), item.spanX, item.spanY);
++                    // Loxy: wide look on the home screen pages, normal in the dock.
++                    com.android.launcher3.loxy.LoxyWideIcons.refresh(cell);
+                 } else {
+                     if (!returnToOriginalCellToPreventShuffling) {
+                         onNoCellFound(dropTargetLayout, d.dragInfo, d.logInstanceId);
+diff --git a/src/com/android/launcher3/loxy/LoxyWideIcons.java b/src/com/android/launcher3/loxy/LoxyWideIcons.java
+new file mode 100644
+index 0000000..3ee2f9e
+--- /dev/null
++++ b/src/com/android/launcher3/loxy/LoxyWideIcons.java
+@@ -0,0 +1,228 @@
++/*
++ * Copyright (C) 2026 Loxy OS
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package com.android.launcher3.loxy;
++
++import static com.android.launcher3.LauncherSettings.Favorites.CONTAINER_DESKTOP;
++import static com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_APPLICATION;
++import static com.android.launcher3.LauncherSettings.Favorites.ITEM_TYPE_DEEP_SHORTCUT;
++
++import android.graphics.drawable.Drawable;
++import android.graphics.drawable.InsetDrawable;
++import android.text.TextUtils;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewParent;
++import android.widget.Toast;
++
++import androidx.annotation.Nullable;
++
++import com.android.launcher3.AbstractFloatingView;
++import com.android.launcher3.BubbleTextView;
++import com.android.launcher3.CellLayout;
++import com.android.launcher3.Launcher;
++import com.android.launcher3.R;
++import com.android.launcher3.celllayout.CellLayoutLayoutParams;
++import com.android.launcher3.model.data.ItemInfo;
++import com.android.launcher3.popup.SystemShortcut;
++import com.android.launcher3.views.ActivityContext;
++import com.loxy.common.LoxySpringValue;
++import com.loxy.common.LoxySprings;
++import com.loxy.common.LoxySquircleDrawable;
++
++/**
++ * Wide (2x1) app icons on the home screen pages (user request 10 Nov): long press an app,
++ * "Geniş simge" makes it two cells wide, the icon on the left and the app name beside it on a
++ * squircle plate; "Normal simge" turns it back. The dock and folders always show the normal icon:
++ * the span is reset on the way into the dock, folders ignore it and the loader keeps it only on
++ * the home screen pages.
++ */
++public final class LoxyWideIcons {
++    private LoxyWideIcons() {}
++
++    public static final int WIDE_SPAN = 2;
++    /** Plate behind a wide icon: a dark veil the white label reads on, over any wallpaper. */
++    private static final int PLATE_COLOR = 0x47000000;
++    private static final float PLATE_INSET_DP = 4f;
++    private static final float PLATE_RADIUS_DP = 22f;
++    private static final float PADDING_DP = 14f;
++    private static final float ICON_GAP_DP = 10f;
++    /** Size change pop: starts a little small and springs to full size with an overshoot. */
++    private static final float POP_FROM = 0.88f;
++
++    public static boolean isAppItem(@Nullable ItemInfo info) {
++        return info != null && (info.itemType == ITEM_TYPE_APPLICATION
++                || info.itemType == ITEM_TYPE_DEEP_SHORTCUT);
++    }
++
++    public static boolean isWide(@Nullable ItemInfo info) {
++        return isAppItem(info) && info.container == CONTAINER_DESKTOP
++                && info.spanX >= WIDE_SPAN && info.spanY == 1;
++    }
++
++    /** The span an app item loads with: wide only on the home screen pages. */
++    public static int loadedSpanX(int container, int storedSpanX) {
++        return container == CONTAINER_DESKTOP
++                ? Math.max(1, Math.min(WIDE_SPAN, storedSpanX)) : 1;
++    }
++
++    /** Applies the wide or the normal look to an app icon view, from its item. */
++    public static void refresh(View v) {
++        if (!(v instanceof BubbleTextView b) || !(v.getTag() instanceof ItemInfo info)
++                || !isAppItem(info)) {
++            return;
++        }
++        boolean wide = isWide(info);
++        Object tag = b.getTag(R.id.loxy_wide_state);
++        if (wide == (tag != null)) return;
++        if (wide) {
++            b.setTag(R.id.loxy_wide_state, new Saved(b));
++            float d = b.getResources().getDisplayMetrics().density;
++            int pad = Math.round(PADDING_DP * d);
++            b.setLayoutHorizontal(true);
++            b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
++            b.setPadding(pad, 0, pad, 0);
++            b.setCompoundDrawablePadding(Math.round(ICON_GAP_DP * d));
++            b.setEllipsize(TextUtils.TruncateAt.END);
++            b.setTextSize(TypedValue.COMPLEX_UNIT_PX, b.getTextSize() * 1.08f);
++            int inset = Math.round(PLATE_INSET_DP * d);
++            Drawable plate = new LoxySquircleDrawable(PLATE_COLOR, PLATE_RADIUS_DP * d);
++            b.setBackground(new InsetDrawable(plate, inset));
++        } else {
++            ((Saved) tag).restore(b);
++            b.setTag(R.id.loxy_wide_state, null);
++        }
++    }
++
++    /**
++     * A wide icon dropped into the dock becomes a normal 1x1 icon there. Returns true when
++     * {@code info} was narrowed.
++     */
++    public static boolean narrowForDock(View cell, ItemInfo info) {
++        if (!isAppItem(info) || info.spanX <= 1) return false;
++        info.spanX = 1;
++        info.spanY = 1;
++        if (cell != null && cell.getTag() instanceof ItemInfo tagged && tagged != info) {
++            tagged.spanX = 1;
++            tagged.spanY = 1;
++        }
++        return true;
++    }
++
++    /** The "Geniş simge" / "Normal simge" long-press entry, or null where it does not apply. */
++    @Nullable
++    public static <T extends ActivityContext> SystemShortcut<T> shortcut(T activity,
++            ItemInfo info, View originalView) {
++        if (!isAppItem(info) || info.container != CONTAINER_DESKTOP
++                || !(originalView instanceof BubbleTextView)
++                || LoxyHomeLock.isLocked(originalView.getContext())) {
++            return null;
++        }
++        return new ResizeShortcut<>(activity, info, originalView);
++    }
++
++    private static final class ResizeShortcut<T extends ActivityContext>
++            extends SystemShortcut<T> {
++        ResizeShortcut(T target, ItemInfo info, View originalView) {
++            super(isWide(info) ? R.drawable.ic_widget_width_decrease
++                            : R.drawable.ic_widget_width_increase,
++                    isWide(info) ? R.string.loxy_icon_normal : R.string.loxy_icon_wide,
++                    target, info, originalView);
++        }
++
++        @Override
++        public void onClick(View view) {
++            AbstractFloatingView.closeAllOpenViews(mTarget);
++            toggle(mItemInfo, mOriginalView);
++        }
++    }
++
++    /** Makes the icon wide (room beside it, right first) or back to one cell. */
++    static void toggle(ItemInfo info, View view) {
++        ViewParent container = view.getParent();
++        if (!(view.getLayoutParams() instanceof CellLayoutLayoutParams lp)
++                || container == null || !(container.getParent() instanceof CellLayout layout)) {
++            return;
++        }
++        Launcher launcher = Launcher.getLauncher(view.getContext());
++        boolean toWide = !isWide(info);
++        int x = lp.getCellX();
++        int y = lp.getCellY();
++        layout.markCellsAsUnoccupiedForView(view);
++        if (toWide) {
++            if (x + WIDE_SPAN <= layout.getCountX()
++                    && layout.isRegionVacant(x, y, WIDE_SPAN, 1)) {
++                // room on the right
++            } else if (x - 1 >= 0 && layout.isRegionVacant(x - 1, y, WIDE_SPAN, 1)) {
++                x -= 1;
++            } else {
++                layout.markCellsAsOccupiedForView(view);
++                Toast.makeText(view.getContext(), R.string.loxy_icon_wide_no_room,
++                        Toast.LENGTH_SHORT).show();
++                return;
++            }
++        }
++        int span = toWide ? WIDE_SPAN : 1;
++        info.spanX = span;
++        info.spanY = 1;
++        lp.setCellX(x);
++        lp.setTmpCellX(x);
++        lp.cellHSpan = span;
++        lp.cellVSpan = 1;
++        layout.markCellsAsOccupiedForView(view);
++        launcher.getModelWriter().modifyItemInDatabase(info, info.container, info.screenId,
++                x, y, span, 1);
++        refresh(view);
++        view.requestLayout();
++        pop(view);
++    }
++
++    /** Spring pop after a size change (no duration animators, Madde 24). */
++    private static void pop(View view) {
++        LoxySpringValue spring = new LoxySpringValue(POP_FROM, LoxySprings.BOUNCY,
++                (val, vel, done) -> {
++                    view.setScaleX(val);
++                    view.setScaleY(val);
++                });
++        view.setScaleX(POP_FROM);
++        view.setScaleY(POP_FROM);
++        spring.animateTo(1f);
++    }
++
++    /** The normal look of an icon, put back when it stops being wide. */
++    private static final class Saved {
++        final int left;
++        final int top;
++        final int right;
++        final int bottom;
++        final int gravity;
++        final int drawablePadding;
++        final float textSizePx;
++        final TextUtils.TruncateAt ellipsize;
++        final Drawable background;
++
++        Saved(BubbleTextView b) {
++            left = b.getPaddingLeft();
++            top = b.getPaddingTop();
++            right = b.getPaddingRight();
++            bottom = b.getPaddingBottom();
++            gravity = b.getGravity();
++            drawablePadding = b.getCompoundDrawablePadding();
++            textSizePx = b.getTextSize();
++            ellipsize = b.getEllipsize();
++            background = b.getBackground();
++        }
++
++        void restore(BubbleTextView b) {
++            b.setLayoutHorizontal(false);
++            b.setGravity(gravity);
++            b.setPadding(left, top, right, bottom);
++            b.setCompoundDrawablePadding(drawablePadding);
++            b.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx);
++            b.setEllipsize(ellipsize);
++            b.setBackground(background);
++        }
++    }
++}
+diff --git a/src/com/android/launcher3/model/WorkspaceItemProcessor.kt b/src/com/android/launcher3/model/WorkspaceItemProcessor.kt
+index d10f8d1..a4634b9 100644
+--- a/src/com/android/launcher3/model/WorkspaceItemProcessor.kt
++++ b/src/com/android/launcher3/model/WorkspaceItemProcessor.kt
+@@ -397,7 +397,8 @@ class WorkspaceItemProcessor(
+             c.applyCommonProperties(info)
+             info.intent = intent
+             info.rank = c.rank
+-            info.spanX = 1
++            // Loxy: wide (2x1) app icons keep their span on the home screen pages.
++            info.spanX = com.android.launcher3.loxy.LoxyWideIcons.loadedSpanX(info.container, c.spanX)
+             info.spanY = 1
+             info.runtimeStatusFlags = info.runtimeStatusFlags or disabledState
+             if (isSafeMode && !appInfoWrapper.isSystem()) {
+diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
+index e5990ea..822a170 100644
+--- a/src/com/android/launcher3/popup/SystemShortcut.java
++++ b/src/com/android/launcher3/popup/SystemShortcut.java
+@@ -265,6 +265,10 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         }
+     }
+ 
++    // Loxy: wide (2x1) app icons on the home screen pages ("Geniş simge" / "Normal simge").
++    public static final Factory<ActivityContext> LOXY_WIDE = (activity, itemInfo, originalView) ->
++            com.android.launcher3.loxy.LoxyWideIcons.shortcut(activity, itemInfo, originalView);
++
+     // Loxy: no "Remove" while the home layout is locked (loxy_home_lock).
+     public static final Factory<ActivityContext> REMOVE = (activity, itemInfo, originalView) ->
+             com.android.launcher3.loxy.LoxyHomeLock.isLocked(originalView.getContext())
+diff --git a/src/com/android/launcher3/util/ItemInflater.kt b/src/com/android/launcher3/util/ItemInflater.kt
+index a618880..4bc149c 100644
+--- a/src/com/android/launcher3/util/ItemInflater.kt
++++ b/src/com/android/launcher3/util/ItemInflater.kt
+@@ -121,6 +121,8 @@ class ItemInflater<T>(
+         val favorite =
+             LayoutInflater.from(parent.context).inflate(layout, parent, false) as BubbleTextView
+         favorite.applyFromWorkspaceItem(info)
++        // Loxy: wide (2x1) app icons on the home screen pages.
++        com.android.launcher3.loxy.LoxyWideIcons.refresh(favorite)
+         favorite.setOnClickListener(clickListener)
+ 
+         favorite.customActionsListener = WorkspaceItemCustomActionsListener
+-- 
+2.43.0
+

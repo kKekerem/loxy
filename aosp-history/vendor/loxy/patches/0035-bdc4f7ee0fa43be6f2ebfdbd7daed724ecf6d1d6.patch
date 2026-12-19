@@ -1,0 +1,29 @@
+From bdc4f7ee0fa43be6f2ebfdbd7daed724ecf6d1d6 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 23 Oct 2026 19:29:51 +0300
+Subject: [PATCH] LoxyServices: embed the TFLite JNI library in the APK
+
+It was installed to /system/lib64, which the GSI artifact path requirement forbids.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+---
+ packages/LoxyServices/Android.bp | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/packages/LoxyServices/Android.bp b/packages/LoxyServices/Android.bp
+index 150904a..814523b 100644
+--- a/packages/LoxyServices/Android.bp
++++ b/packages/LoxyServices/Android.bp
+@@ -21,6 +21,9 @@ android_app {
+         "tensorflowlite_java",
+     ],
+     jni_libs: ["libtensorflowlite_jni"],
++    // Inside the APK (uncompressed), not in /system/lib64: the GSI system image only holds
++    // its own files (generic_system.mk artifact path requirement).
++    use_embedded_native_libs: true,
+     platform_apis: true,
+     certificate: "platform",
+     privileged: true,
+-- 
+2.43.0
+

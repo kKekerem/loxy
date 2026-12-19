@@ -1,0 +1,441 @@
+From 5b8593b1790a9899634b4f9aff0013e80ccb61f5 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 23 Oct 2026 19:02:43 +0300
+Subject: [PATCH] Loxy UI: stock AOSP components
+
+Stock M3 slider by default, SettingsLib card backgrounds on the Loxy pages, stock homepage
+icons, list preferences instead of the choice strips, M3 segmented buttons for the weather,
+island content switches, rear fingerprint option.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Iad1a43297fa8e3e153561c4187f23293a63820c4
+---
+ res/values/loxy_arrays.xml                    |  8 ++-
+ res/values/loxy_strings.xml                   | 25 +++++++-
+ res/xml/loxy_page_appearance.xml              |  4 +-
+ res/xml/loxy_page_icons.xml                   |  5 +-
+ res/xml/loxy_page_island.xml                  | 60 +++++++++++++++++++
+ res/xml/loxy_page_motion.xml                  | 10 ++--
+ res/xml/loxy_page_wallpaper.xml               |  2 +-
+ .../android/settings/loxy/LoxyEditorUi.java   | 22 ++++---
+ .../settings/loxy/LoxyPreviewPreference.java  |  2 +-
+ .../settings/loxy/LoxyWallpaperFragment.java  | 50 +++++++++-------
+ .../settings/loxy/ltd/LoxyComponentStyle.java |  4 +-
+ .../settings/loxy/ltd/LoxyHomepageIcons.java  |  4 +-
+ 12 files changed, 148 insertions(+), 48 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index cbc16f8..05d11b7 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -10,11 +10,13 @@
+         <item>button</item>
+     </string-array>
+     <string-array name="loxy_settings_icon_tint_entries" translatable="false">
++        <item>AOSP (değiştirilmemiş)</item>
+         <item>Kategori tonu</item>
+         <item>Tek renk gri</item>
+         <item>Vurgu rengi</item>
+     </string-array>
+     <string-array name="loxy_settings_icon_tint_values" translatable="false">
++        <item>aosp</item>
+         <item>category</item>
+         <item>gray</item>
+         <item>accent</item>
+@@ -124,13 +126,13 @@
+         <item>pill</item>
+     </string-array>
+     <string-array name="loxy_slider_style_entries" translatable="false">
++        <item>Material 3 (AOSP)</item>
+         <item>Kalın (dokununca büyür)</item>
+-        <item>Material 3 (dikey tutamaç)</item>
+         <item>İnce</item>
+     </string-array>
+     <string-array name="loxy_slider_style_values" translatable="false">
+-        <item>thick</item>
+         <item>m3</item>
++        <item>thick</item>
+         <item>thin</item>
+     </string-array>
+     <string-array name="loxy_clock_color_entries" translatable="false">
+@@ -330,6 +332,7 @@
+         <item>Cam mercek</item>
+         <item>Çiçeklenme</item>
+         <item>Nabız</item>
++        <item>Arkadan geçen ışık (arka sensör)</item>
+         <item>Minimal</item>
+         <item>Kapalı</item>
+     </string-array>
+@@ -344,6 +347,7 @@
+         <item>glass</item>
+         <item>bloom</item>
+         <item>pulse</item>
++        <item>rear</item>
+         <item>minimal</item>
+         <item>off</item>
+     </string-array>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index b3b7764..e931eee 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -295,6 +295,29 @@
+     <string name="lxs_cat_qs">Hızlı ayarlar</string>
+     <string name="lxs_loxy_island_mode_t">Kapsül türü</string>
+     <string name="lxs_cat_island">Canlı kapsül</string>
++    <string name="lxs_loxy_island_show_call_t">Aramalar</string>
++    <string name="lxs_loxy_island_show_call_s">Gelen ve süren aramalar, süre ve kontroller</string>
++    <string name="lxs_loxy_island_show_media_t">Medya</string>
++    <string name="lxs_loxy_island_show_media_s">Çalan müzik ve video</string>
++    <string name="lxs_loxy_island_show_timer_t">Zamanlayıcı ve kronometre</string>
++    <string name="lxs_loxy_island_show_timer_s">Geri sayım ve süre</string>
++    <string name="lxs_loxy_island_show_nav_t">Yol tarifi</string>
++    <string name="lxs_loxy_island_show_nav_s">Sonraki dönüş ve mesafe</string>
++    <string name="lxs_loxy_island_show_rec_t">Kayıt</string>
++    <string name="lxs_loxy_island_show_rec_s">Ekran ve ses kaydı</string>
++    <string name="lxs_loxy_island_show_alarm_t">Alarm</string>
++    <string name="lxs_loxy_island_show_alarm_s">Çalan alarm</string>
++    <string name="lxs_loxy_island_show_apps_t">Diğer uygulamalar</string>
++    <string name="lxs_loxy_island_show_apps_s">Teslimat, spor skoru gibi canlı bildirimler</string>
++    <string name="lxs_loxy_island_show_battery_t">Şarj ve pil</string>
++    <string name="lxs_loxy_island_show_battery_s">Şarja takma ve düşük pil</string>
++    <string name="lxs_loxy_island_show_bluetooth_t">Bluetooth</string>
++    <string name="lxs_loxy_island_show_bluetooth_s">Kulaklık ve cihaz bağlantısı</string>
++    <string name="lxs_loxy_island_show_ringer_t">Sessiz mod</string>
++    <string name="lxs_loxy_island_show_ringer_s">Zil, titreşim ve sessiz geçişi</string>
++    <string name="lxs_loxy_island_show_level_t">Ses ve parlaklık</string>
++    <string name="lxs_loxy_island_show_level_s">Tuşlarla değişen seviye</string>
++    <string name="lxs_cat_island_show">Adada gösterilecekler</string>
+     <string name="lxs_lx_island_apps_t">Uygulamalar</string>
+     <string name="lxs_lx_island_apps_s">Her uygulama için adada göster, yalnızca kompakt ya da gizle</string>
+     <string name="lxs_loxy_island_split_t">İki etkinlik yan yana</string>
+@@ -385,7 +408,7 @@
+     <string name="lxs_lx_wall_sys_t">Sistem duvar kağıdı seçici</string>
+     <string name="lxs_lx_wall_sys_s">Kendi fotoğrafını seç</string>
+     <string name="lxs_cat_wall">Duvar kağıdı</string>
+-    <string name="lxs_loxy_wall_effect_t">Hava efekti (Fotoğraf + hava duvar kağıdında)</string>
++    <string name="lxs_loxy_wall_effect_t">Hava efekti (ana ve kilit ekranı duvar kağıdı)</string>
+     <string name="lxs_cat_fx">Efektler</string>
+     <string name="lxs_loxy_sound_theme_t">Tema</string>
+     <string name="lxs_loxy_action_test_sound_t">Dinle</string>
+diff --git a/res/xml/loxy_page_appearance.xml b/res/xml/loxy_page_appearance.xml
+index 72e7219..ef0c210 100644
+--- a/res/xml/loxy_page_appearance.xml
++++ b/res/xml/loxy_page_appearance.xml
+@@ -53,7 +53,7 @@
+             android:title="@string/lxs_loxy_slider_style_t"
+             android:entries="@array/loxy_slider_style_entries"
+             android:entryValues="@array/loxy_slider_style_values"
+-            android:defaultValue="thick"
++            android:defaultValue="m3"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+@@ -65,7 +65,7 @@
+             android:title="@string/lxs_loxy_settings_icon_tint_t"
+             android:entries="@array/loxy_settings_icon_tint_entries"
+             android:entryValues="@array/loxy_settings_icon_tint_values"
+-            android:defaultValue="category"
++            android:defaultValue="aosp"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+diff --git a/res/xml/loxy_page_icons.xml b/res/xml/loxy_page_icons.xml
+index 37683ba..b3fffe7 100644
+--- a/res/xml/loxy_page_icons.xml
++++ b/res/xml/loxy_page_icons.xml
+@@ -12,12 +12,13 @@
+     <PreferenceCategory
+         android:key="lxcat_mode"
+         android:title="@string/lxs_cat_mode">
+-        <com.android.settings.loxy.LoxyChoiceStripPreference
++        <ListPreference
+             android:key="loxy_icon_mode"
+             android:title="@string/lxs_loxy_icon_mode_t"
+             android:entries="@array/loxy_icon_mode_entries"
+             android:entryValues="@array/loxy_icon_mode_values"
+-            android:defaultValue="default" />
++            android:defaultValue="default"
++            app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+diff --git a/res/xml/loxy_page_island.xml b/res/xml/loxy_page_island.xml
+index 74cdf06..b1033c8 100644
+--- a/res/xml/loxy_page_island.xml
++++ b/res/xml/loxy_page_island.xml
+@@ -31,6 +31,66 @@
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
++    <PreferenceCategory
++        android:key="lxcat_island_show"
++        android:title="@string/lxs_cat_island_show">
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_call"
++            android:title="@string/lxs_loxy_island_show_call_t"
++            android:summary="@string/lxs_loxy_island_show_call_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_media"
++            android:title="@string/lxs_loxy_island_show_media_t"
++            android:summary="@string/lxs_loxy_island_show_media_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_timer"
++            android:title="@string/lxs_loxy_island_show_timer_t"
++            android:summary="@string/lxs_loxy_island_show_timer_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_nav"
++            android:title="@string/lxs_loxy_island_show_nav_t"
++            android:summary="@string/lxs_loxy_island_show_nav_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_rec"
++            android:title="@string/lxs_loxy_island_show_rec_t"
++            android:summary="@string/lxs_loxy_island_show_rec_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_alarm"
++            android:title="@string/lxs_loxy_island_show_alarm_t"
++            android:summary="@string/lxs_loxy_island_show_alarm_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_apps"
++            android:title="@string/lxs_loxy_island_show_apps_t"
++            android:summary="@string/lxs_loxy_island_show_apps_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_battery"
++            android:title="@string/lxs_loxy_island_show_battery_t"
++            android:summary="@string/lxs_loxy_island_show_battery_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_bluetooth"
++            android:title="@string/lxs_loxy_island_show_bluetooth_t"
++            android:summary="@string/lxs_loxy_island_show_bluetooth_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_ringer"
++            android:title="@string/lxs_loxy_island_show_ringer_t"
++            android:summary="@string/lxs_loxy_island_show_ringer_s"
++            android:defaultValue="true" />
++        <SwitchPreferenceCompat
++            android:key="loxy_island_show_level"
++            android:title="@string/lxs_loxy_island_show_level_t"
++            android:summary="@string/lxs_loxy_island_show_level_s"
++            android:defaultValue="true" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_apps"
+         android:title="@string/lxs_cat_apps">
+diff --git a/res/xml/loxy_page_motion.xml b/res/xml/loxy_page_motion.xml
+index c120809..753aa94 100644
+--- a/res/xml/loxy_page_motion.xml
++++ b/res/xml/loxy_page_motion.xml
+@@ -22,18 +22,20 @@
+     <PreferenceCategory
+         android:key="lxcat_app"
+         android:title="@string/lxs_cat_app">
+-        <com.android.settings.loxy.LoxyChoiceStripPreference
++        <ListPreference
+             android:key="loxy_motion_open"
+             android:title="@string/lxs_loxy_motion_open_t"
+             android:entries="@array/loxy_motion_variant_entries"
+             android:entryValues="@array/loxy_motion_variant_values"
+-            android:defaultValue="0" />
+-        <com.android.settings.loxy.LoxyChoiceStripPreference
++            android:defaultValue="0"
++            app:useSimpleSummaryProvider="true" />
++        <ListPreference
+             android:key="loxy_motion_close"
+             android:title="@string/lxs_loxy_motion_close_t"
+             android:entries="@array/loxy_motion_variant_entries"
+             android:entryValues="@array/loxy_motion_variant_values"
+-            android:defaultValue="0" />
++            android:defaultValue="0"
++            app:useSimpleSummaryProvider="true" />
+         <Preference
+             android:key="lx_motion_tune_sub"
+             android:title="@string/lxs_lx_motion_tune_sub_t"
+diff --git a/res/xml/loxy_page_wallpaper.xml b/res/xml/loxy_page_wallpaper.xml
+index d7af3cc..b1f0757 100644
+--- a/res/xml/loxy_page_wallpaper.xml
++++ b/res/xml/loxy_page_wallpaper.xml
+@@ -35,7 +35,7 @@
+             android:title="@string/lxs_loxy_wall_effect_t"
+             android:entries="@array/loxy_wall_effect_entries"
+             android:entryValues="@array/loxy_wall_effect_values"
+-            android:defaultValue="rain"
++            android:defaultValue="none"
+             app:useSimpleSummaryProvider="true" />
+     </PreferenceCategory>
+ 
+diff --git a/src/com/android/settings/loxy/LoxyEditorUi.java b/src/com/android/settings/loxy/LoxyEditorUi.java
+index a7432cd..15c9b51 100644
+--- a/src/com/android/settings/loxy/LoxyEditorUi.java
++++ b/src/com/android/settings/loxy/LoxyEditorUi.java
+@@ -188,26 +188,30 @@ final class LoxyEditorUi {
+         return LoxyCardDrawable.CENTER;
+     }
+ 
+-    /** Gives {@code row} the grouped-card background for {@code position} and LTD row padding. */
++    /**
++     * Gives {@code row} the stock SettingsLib grouped-card background for {@code position}
++     * (the same drawables AOSP Settings uses, user decision 23 Oct) and the row padding.
++     */
+     static void card(View row, int position) {
+         Context c = row.getContext();
+-        LoxyCardDrawable d;
++        final int res;
+         switch (position) {
+             case LoxyCardDrawable.TOP:
+-                d = new LoxyCardDrawable.Top();
++                res = com.android.settingslib.widget.theme.R.drawable
++                        .settingslib_round_background_top;
+                 break;
+             case LoxyCardDrawable.CENTER:
+-                d = new LoxyCardDrawable.Center();
++                res = com.android.settingslib.widget.theme.R.drawable
++                        .settingslib_round_background_center;
+                 break;
+             case LoxyCardDrawable.BOTTOM:
+-                d = new LoxyCardDrawable.Bottom();
++                res = com.android.settingslib.widget.theme.R.drawable
++                        .settingslib_round_background_bottom;
+                 break;
+             default:
+-                d = new LoxyCardDrawable.Single();
++                res = com.android.settingslib.widget.theme.R.drawable.settingslib_round_background;
+         }
+-        // Only reads the density; there is no XML behind it.
+-        d.inflate(c.getResources(), null, null, null);
+-        row.setBackground(d);
++        row.setBackground(c.getDrawable(res));
+         int h = dp(c, LoxyDesign.PAGE_MARGIN + LoxyDesign.CARD_PADDING);
+         int v = dp(c, 10);
+         row.setPadding(h, v, h, v);
+diff --git a/src/com/android/settings/loxy/LoxyPreviewPreference.java b/src/com/android/settings/loxy/LoxyPreviewPreference.java
+index 47960a4..1a16ce0 100644
+--- a/src/com/android/settings/loxy/LoxyPreviewPreference.java
++++ b/src/com/android/settings/loxy/LoxyPreviewPreference.java
+@@ -107,7 +107,7 @@ public class LoxyPreviewPreference extends Preference {
+         mComponents.setVisibility(show ? View.VISIBLE : View.GONE);
+         if (!show) return;
+         String sw = value(LoxyKeys.SWITCH_STYLE, LoxyDesign.SWITCH_STYLE_M3);
+-        String sl = value(LoxyKeys.SLIDER_STYLE, LoxyDesign.SLIDER_STYLE_THICK);
++        String sl = value(LoxyKeys.SLIDER_STYLE, LoxyDesign.SLIDER_STYLE_M3);
+         if (sw.equals(mBuiltSwitch) && sl.equals(mBuiltSlider)
+                 && mComponents.getChildCount() > 0) {
+             return;
+diff --git a/src/com/android/settings/loxy/LoxyWallpaperFragment.java b/src/com/android/settings/loxy/LoxyWallpaperFragment.java
+index d643a1e..6578060 100644
+--- a/src/com/android/settings/loxy/LoxyWallpaperFragment.java
++++ b/src/com/android/settings/loxy/LoxyWallpaperFragment.java
+@@ -80,9 +80,9 @@ public class LoxyWallpaperFragment extends InstrumentedFragment {
+         {0xFF003B46, 0xFF07575B}, {0xFF2E1065, 0xFF7C3AED}, {0xFFF2F2F7, 0xFFD1D1D6},
+     };
+     private static final String[][] EFFECTS = {
+-        {"rain", "Yağmur (Objelere Çarpar)"},
+-        {"snow", "Kar Yağışı"},
+-        {"fog", "Derin Sis"},
++        {"rain", "Yağmur"},
++        {"snow", "Kar"},
++        {"fog", "Sis"},
+         {"none", "Kapalı"}
+     };
+     private static final int REQ_PHOTO_WALL = 201;
+@@ -188,28 +188,32 @@ public class LoxyWallpaperFragment extends InstrumentedFragment {
+     private void refreshEffectChips(Context ctx) {
+         if (mEffectContainer == null) return;
+         mEffectContainer.removeAllViews();
+-        String current = LoxyKeys.getString(ctx.getContentResolver(), LoxyKeys.WALL_EFFECT, "rain");
+-        int accent = LoxyDesign.accent(ctx);
++        String current = LoxyKeys.getString(ctx.getContentResolver(), LoxyKeys.WALL_EFFECT, "none");
++        // Stock Material 3 segmented buttons (user decision 23 Oct: AOSP / M3 components only).
++        com.google.android.material.button.MaterialButtonToggleGroup group =
++                new com.google.android.material.button.MaterialButtonToggleGroup(ctx);
++        group.setSingleSelection(true);
++        group.setSelectionRequired(true);
+         for (String[] ef : EFFECTS) {
+-            final String code = ef[0];
+-            final String title = ef[1].split(" ")[0];
+-            boolean sel = code.equals(current);
+-            TextView chip = text(ctx, title, 13, true);
+-            chip.setGravity(Gravity.CENTER);
+-            chip.setPadding(dp(10), dp(10), dp(10), dp(10));
+-            chip.setTextColor(sel ? 0xFFFFFFFF : LoxyDesign.textPrimary(ctx));
+-            int bg = sel ? accent : LoxyDesign.cardPressed(ctx);
+-            chip.setBackground(new LoxySquircleDrawable(bg, dp(16)));
+-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+-            lp.setMargins(dp(3), 0, dp(3), 0);
+-            chip.setOnClickListener(v -> {
+-                Settings.Secure.putString(ctx.getContentResolver(), LoxyKeys.WALL_EFFECT, code);
+-                refreshEffectChips(ctx);
+-                Toast.makeText(ctx, "Efekt: " + ef[1], Toast.LENGTH_SHORT).show();
+-            });
+-            mEffectContainer.addView(chip, lp);
++            com.google.android.material.button.MaterialButton b =
++                    new com.google.android.material.button.MaterialButton(ctx, null,
++                            com.google.android.material.R.attr.materialButtonOutlinedStyle);
++            b.setId(View.generateViewId());
++            b.setText(ef[1].split(" ")[0]);
++            b.setTag(ef[0]);
++            group.addView(b, new LinearLayout.LayoutParams(
++                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++            if (ef[0].equals(current)) group.check(b.getId());
+         }
++        group.addOnButtonCheckedListener((g, id, checked) -> {
++            if (!checked) return;
++            View v = g.findViewById(id);
++            if (v != null && v.getTag() instanceof String code) {
++                Settings.Secure.putString(ctx.getContentResolver(), LoxyKeys.WALL_EFFECT, code);
++            }
++        });
++        mEffectContainer.addView(group, new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+     }
+ 
+     private boolean isDark(Context ctx) {
+diff --git a/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java b/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java
+index 1d6baf2..06c2b55 100644
+--- a/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java
++++ b/src/com/android/settings/loxy/ltd/LoxyComponentStyle.java
+@@ -52,7 +52,7 @@ public final class LoxyComponentStyle {
+     }
+ 
+     public static String sliderStyle(ContentResolver cr) {
+-        return LoxyKeys.getString(cr, LoxyKeys.SLIDER_STYLE, LoxyDesign.SLIDER_STYLE_THICK);
++        return LoxyKeys.getString(cr, LoxyKeys.SLIDER_STYLE, LoxyDesign.SLIDER_STYLE_M3);
+     }
+ 
+     // ---------------------------------------------------------------- slider
+@@ -130,7 +130,7 @@ public final class LoxyComponentStyle {
+     public static final class SliderTouchSpring implements Slider.OnSliderTouchListener {
+         private final Context mContext;
+         private Slider mSlider;
+-        private String mStyle = LoxyDesign.SLIDER_STYLE_THICK;
++        private String mStyle = LoxyDesign.SLIDER_STYLE_M3;
+         private final LoxySpringValue mPress;
+ 
+         public SliderTouchSpring(Context context) {
+diff --git a/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java b/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java
+index da4baf5..273d002 100644
+--- a/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java
++++ b/src/com/android/settings/loxy/ltd/LoxyHomepageIcons.java
+@@ -40,7 +40,9 @@ public final class LoxyHomepageIcons {
+         if (icon == null || context == null) return icon;
+         try {
+             String mode = LoxyKeys.getString(context.getContentResolver(),
+-                    LoxyKeys.SETTINGS_ICON_TINT, "category");
++                    LoxyKeys.SETTINGS_ICON_TINT, "aosp");
++            // User decision 23 Oct: stock AOSP icons unless a Loxy tint is chosen.
++            if ("aosp".equals(mode)) return icon;
+             Drawable glyph = extractForegroundGlyph(icon);
+             if (glyph == null) glyph = icon;
+ 
+-- 
+2.43.0
+

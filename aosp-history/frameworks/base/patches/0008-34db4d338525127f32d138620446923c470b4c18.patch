@@ -1,0 +1,27 @@
+From 34db4d338525127f32d138620446923c470b4c18 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Fri, 16 Oct 2026 00:22:45 +0300
+Subject: [PATCH] SystemUI: KDoc link that ktfmt could not parse
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Iad1e6091b587100942b0ac458cffe9bda9c16c00
+---
+ .../loxy/lockscreen/LoxyAppShortcutQuickAffordanceConfig.kt     | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyAppShortcutQuickAffordanceConfig.kt b/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyAppShortcutQuickAffordanceConfig.kt
+index d345fc60e..6ff766fdd 100644
+--- a/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyAppShortcutQuickAffordanceConfig.kt
++++ b/packages/SystemUI/src/com/android/systemui/loxy/lockscreen/LoxyAppShortcutQuickAffordanceConfig.kt
+@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.callbackFlow
+  * stored in [settingKey] as a flattened activity component ("pkg/.Activity") or a package name
+  * (its launcher activity is used). Unset or not installed: the shortcut is hidden.
+  *
+- * Two instances exist ([LoxyAppShortcut1QuickAffordanceConfig], [LoxyAppShortcut2...]) so both
++ * Two instances exist (LoxyAppShortcut1QuickAffordanceConfig and ...2...) so both
+  * bottom slots can hold a different app. Slot assignment uses the stock affordance selection
+  * (CustomizationProvider "selections", slot ids "bottom_start" / "bottom_end").
+  */
+-- 
+2.43.0
+

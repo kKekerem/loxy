@@ -1,0 +1,243 @@
+From 3ca96f9e90867fd845ef3e898b56fa477dbc5d37 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Fri, 13 Nov 2026 19:14:22 +0300
+Subject: [PATCH] =?UTF-8?q?Kilit=20ekran=C4=B1,=20saat=20ve=20AOD=20tek=20?=
+ =?UTF-8?q?yerde:=20Loxy=20UI'da=20tek=20sayfa?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+LOXY_YAPILACAKLAR_1111.md madde 118 (13 Kasım, kullanıcı): her ayar kategorisi tek yerde.
+Loxy bütün kategoriyi kapsıyorsa kategori Loxy UI'da; yalnız ek seçenek katıyorsa Android
+menüsünde.
+
+- Loxy UI ana sayfası: "Kilit ekranı ve AOD" (loxy_page_aod). İçinde:
+  - düzenleyici (saat ve görünümü, LED matris, bildirim alanı, widget'lar, kısayollar);
+  - Android'in Her zaman açık ekran sayfası, Akıllı AOD, cebe girince kapanma;
+  - Android'in kilit ekranı sayfası (gösterilenler, uyanma);
+  - "Ekranı kapat ve dene".
+- Android kilit ekranı sayfasındaki Loxy satırları kaldırıldı.
+- Ayarlar > Ekran > Kilit ekranı aynı Loxy sayfasını açar.
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I218ce381485bf747ccd294df40354cf1de4ea3a7
+---
+ res/values/loxy_strings.xml              | 26 +++++++------
+ res/xml/display_settings.xml             | 10 +++--
+ res/xml/loxy_page_aod.xml                | 48 ++++++++++++++++++------
+ res/xml/loxy_ui_main.xml                 |  9 +++++
+ res/xml/security_lockscreen_settings.xml | 18 +--------
+ 5 files changed, 68 insertions(+), 43 deletions(-)
+
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index c60d917..a1b81fe 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -80,6 +80,8 @@
+     <string name="lxs_lx_c_screens_s">Ana ekran, ikonlar, İkon Stüdyosu, duvar kağıdı</string>
+     <string name="lxs_lx_c_panels_t">Paneller ve kapsül</string>
+     <string name="lxs_lx_c_panels_s">Durum çubuğu, hızlı ayarlar, dinamik ada</string>
++    <string name="lxs_lx_c_lock_t">Kilit ekranı ve AOD</string>
++    <string name="lxs_lx_c_lock_s">Saat, kilit ekranı düzeni, LED matris, her zaman açık ekran</string>
+     <string name="lxs_lx_c_motion_t">Hareket</string>
+     <string name="lxs_lx_c_motion_s">Animasyonlar, açılış ve kapanış, şarj, parmak izi</string>
+     <string name="lxs_lx_matrix_t">Matris kodla</string>
+@@ -163,16 +165,22 @@
+     <string name="lxs_lx_text_reading_t">Yazı boyutu ve kalın metin</string>
+     <string name="lxs_lx_text_reading_s">Sistem yazı boyutu, kalınlık, kontrast</string>
+     <string name="lxs_cat_font">Yazı</string>
+-    <string name="lxs_loxy_action_screen_off_t">Ekranı kapat ve dene</string>
+-    <string name="lxs_loxy_action_screen_off_s">Ekran gerçekten kapanır: AOD\'u, açınca kilit ekranını, kilidi açınca kilit açma ve parmak izi efektlerini görürsün</string>
+-    <string name="lxs_cat_test">Dene</string>
++    <string name="lxs_lx_lock_editor_t">Kilit ekranını ve AOD\'u düzenle</string>
++    <string name="lxs_lx_lock_editor_s">Saat ve görünümü, LED matris, bildirim alanı, widget\'lar ve kısayollar</string>
++    <string name="lxs_cat_lock_layout">Kilit ekranı ve AOD düzeni</string>
++    <string name="lxs_lx_lock_aod_android_t">Her zaman açık ekran</string>
++    <string name="lxs_lx_lock_aod_android_s">Aç, kapat ve ne zaman açık kalacağı</string>
+     <string name="lxs_loxy_smart_aod_t">Akıllı AOD</string>
+     <string name="lxs_loxy_smart_aod_s">Hiç bakmadığın saatlerde (gece gibi) AOD kapanır; kullanımını öğrenir</string>
+     <string name="lxs_loxy_pocket_off_t">Cebe girince ekranı kapat</string>
+     <string name="lxs_loxy_pocket_off_s">Ekran açıkken telefon cebe girerse ekran kapanır</string>
+-    <string name="lxs_lx_aod_toggle_t">Her zaman açık ekranı aç/kapat</string>
+-    <string name="lxs_lx_aod_toggle_s">Sistem kilit ekranı ayarları</string>
+-    <string name="lxs_cat_aod">Kapalı ekran</string>
++    <string name="lxs_cat_aod">Her zaman açık ekran</string>
++    <string name="lxs_lx_lock_android_t">Kilit ekranında gösterilenler</string>
++    <string name="lxs_lx_lock_android_s">Bildirimler, cüzdan, cihaz denetimleri, kısayollar, dokununca ve kaldırınca uyanma</string>
++    <string name="lxs_cat_lock_android">Kilit ekranı</string>
++    <string name="lxs_loxy_action_screen_off_t">Ekranı kapat ve dene</string>
++    <string name="lxs_loxy_action_screen_off_s">Ekran gerçekten kapanır: AOD\'u, açınca kilit ekranını, kilidi açınca kilit açma ve parmak izi efektlerini görürsün</string>
++    <string name="lxs_cat_test">Dene</string>
+     <string name="lxs_loxy_home_grid_t">Izgara</string>
+     <string name="lxs_loxy_icon_size_t">İkon boyutu (%)</string>
+     <string name="lxs_loxy_icon_labels_t">Uygulama adları</string>
+@@ -431,8 +439,6 @@
+     <string name="lxs_cat_kb_text">Yazım</string>
+     <string name="lxs_loxy_quality_mode_t">Kalite modu</string>
+     <string name="lxs_cat_q">Görsel kalite</string>
+-    <string name="lxs_lx_aosp_canvas_t">Kilit ekranını ve AOD\'u düzenle</string>
+-    <string name="lxs_lx_aosp_canvas_s">Saat, LED matris, bildirim alanı ve kısayolları sürükleyip yerleştir</string>
+     <string name="lxs_page_loxy_ui_main">Loxy UI</string>
+     <string name="lxs_page_loxy_cat_look">Görünüm</string>
+     <string name="lxs_page_loxy_cat_screens">Ekranlar</string>
+@@ -442,7 +448,7 @@
+     <string name="lxs_page_loxy_page_appearance">Tema ve renk</string>
+     <string name="lxs_page_loxy_page_materials">Malzemeler</string>
+     <string name="lxs_page_loxy_page_display">Ekran ve ölçek</string>
+-    <string name="lxs_page_loxy_page_aod">Her zaman açık ekran</string>
++    <string name="lxs_page_loxy_page_aod">Kilit ekranı ve AOD</string>
+     <string name="lxs_page_loxy_page_home">Ana ekran ve ikonlar</string>
+     <string name="lxs_page_loxy_page_icons">İkonlar</string>
+     <string name="lxs_page_loxy_page_notifications">Bildirimler</string>
+@@ -469,6 +475,4 @@
+     <string name="lxs_lx_aosp_display_s">Loxy ölçeği, çözünürlük, yazı tipi</string>
+     <string name="lxs_lx_aosp_nav_t">Kenar hareketleri</string>
+     <string name="lxs_lx_aosp_nav_s">Geri hareketi hassasiyeti, kenardan kaydırma eylemleri</string>
+-    <string name="lxs_lx_aosp_aod_t">Her zaman açık ekran</string>
+-    <string name="lxs_lx_aosp_aod_s">Akıllı AOD, cebe girince kapanma, ekranı kapatıp dene</string>
+ </resources>
+diff --git a/res/xml/display_settings.xml b/res/xml/display_settings.xml
+index 3c856d1..695eb15 100644
+--- a/res/xml/display_settings.xml
++++ b/res/xml/display_settings.xml
+@@ -59,10 +59,14 @@
+ 
+         <Preference
+             android:key="lockscreen_from_display_settings"
+-            android:title="@string/lockscreen_settings_title"
+-            android:fragment="com.android.settings.security.LockscreenDashboardFragment"
++            android:title="@string/lxs_page_loxy_page_aod"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment"
+             settings:keywords="@string/keywords_ambient_display_screen"
+-            settings:controller="com.android.settings.security.screenlock.LockScreenPreferenceController"/>
++            settings:controller="com.android.settings.security.screenlock.LockScreenPreferenceController">
++            <!-- Loxy (item 118): the lock screen / clock / AOD category is one Loxy page that
++                 holds Android lock screen page as a section. -->
++            <extra android:name="loxy_page" android:value="loxy_page_aod" />
++        </Preference>
+ 
+         <com.android.settingslib.PrimarySwitchPreference
+             android:key="ambient_display_always_on_screen"
+diff --git a/res/xml/loxy_page_aod.xml b/res/xml/loxy_page_aod.xml
+index a265369..40b4ed6 100644
+--- a/res/xml/loxy_page_aod.xml
++++ b/res/xml/loxy_page_aod.xml
+@@ -7,18 +7,28 @@
+     android:title="@string/lxs_page_loxy_page_aod">
+ 
+     <PreferenceCategory
+-        android:key="lxcat_test"
+-        android:title="@string/lxs_cat_test">
++        android:key="lxcat_lock_layout"
++        android:title="@string/lxs_cat_lock_layout">
+         <Preference
+-            android:key="loxy_action_screen_off"
+-            android:title="@string/lxs_loxy_action_screen_off_t"
+-            android:summary="@string/lxs_loxy_action_screen_off_s"
+-            android:persistent="false" />
++            android:key="lx_lock_editor"
++            android:title="@string/lxs_lx_lock_editor_t"
++            android:summary="@string/lxs_lx_lock_editor_s"
++            android:persistent="false">
++            <intent android:action="android.intent.action.MAIN"
++                android:targetPackage="com.android.settings"
++                android:targetClass="com.android.settings.loxy.LoxyCanvasEditorActivity" />
++        </Preference>
+     </PreferenceCategory>
+ 
+     <PreferenceCategory
+         android:key="lxcat_aod"
+         android:title="@string/lxs_cat_aod">
++        <Preference
++            android:key="lx_lock_aod_android"
++            android:title="@string/lxs_lx_lock_aod_android_t"
++            android:summary="@string/lxs_lx_lock_aod_android_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.display.AmbientPreferenceFragment" />
+         <SwitchPreferenceCompat
+             android:key="loxy_smart_aod"
+             android:title="@string/lxs_loxy_smart_aod_t"
+@@ -29,12 +39,26 @@
+             android:title="@string/lxs_loxy_pocket_off_t"
+             android:summary="@string/lxs_loxy_pocket_off_s"
+             android:defaultValue="true" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_lock_android"
++        android:title="@string/lxs_cat_lock_android">
+         <Preference
+-            android:key="lx_aod_toggle"
+-            android:title="@string/lxs_lx_aod_toggle_t"
+-            android:summary="@string/lxs_lx_aod_toggle_s"
+-            android:persistent="false">
+-            <intent android:action="android.settings.LOCK_SCREEN_SETTINGS" />
+-        </Preference>
++            android:key="lx_lock_android"
++            android:title="@string/lxs_lx_lock_android_t"
++            android:summary="@string/lxs_lx_lock_android_s"
++            android:persistent="false"
++            android:fragment="com.android.settings.security.LockscreenDashboardFragment" />
++    </PreferenceCategory>
++
++    <PreferenceCategory
++        android:key="lxcat_test"
++        android:title="@string/lxs_cat_test">
++        <Preference
++            android:key="loxy_action_screen_off"
++            android:title="@string/lxs_loxy_action_screen_off_t"
++            android:summary="@string/lxs_loxy_action_screen_off_s"
++            android:persistent="false" />
+     </PreferenceCategory>
+ </PreferenceScreen>
+diff --git a/res/xml/loxy_ui_main.xml b/res/xml/loxy_ui_main.xml
+index 4016237..74226b1 100644
+--- a/res/xml/loxy_ui_main.xml
++++ b/res/xml/loxy_ui_main.xml
+@@ -39,6 +39,15 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_cat_panels" />
+         </Preference>
++        <Preference
++            android:key="lx_c_lock"
++            android:title="@string/lxs_lx_c_lock_t"
++            android:summary="@string/lxs_lx_c_lock_s"
++            android:persistent="false"
++            android:icon="@drawable/ic_homepage_security"
++            android:fragment="com.android.settings.loxy.LoxyPageFragment">
++            <extra android:name="loxy_page" android:value="loxy_page_aod" />
++        </Preference>
+         <Preference
+             android:key="lx_c_motion"
+             android:title="@string/lxs_lx_c_motion_t"
+diff --git a/res/xml/security_lockscreen_settings.xml b/res/xml/security_lockscreen_settings.xml
+index 1899716..e8e17eb 100644
+--- a/res/xml/security_lockscreen_settings.xml
++++ b/res/xml/security_lockscreen_settings.xml
+@@ -139,22 +139,6 @@
+     </PreferenceCategory>
+ 
+     <!-- loxy:begin (gen_loxy_settings_xml.py) -->
+-        <Preference
+-            android:key="lx_aosp_canvas"
+-            android:title="@string/lxs_lx_aosp_canvas_t"
+-            android:summary="@string/lxs_lx_aosp_canvas_s"
+-            android:persistent="false">
+-            <intent android:action="android.intent.action.MAIN"
+-                android:targetPackage="com.android.settings"
+-                android:targetClass="com.android.settings.loxy.LoxyCanvasEditorActivity" />
+-        </Preference>
+-        <Preference
+-            android:key="lx_aosp_aod"
+-            android:title="@string/lxs_lx_aosp_aod_t"
+-            android:summary="@string/lxs_lx_aosp_aod_s"
+-            android:persistent="false"
+-            android:fragment="com.android.settings.loxy.LoxyPageFragment">
+-            <extra android:name="loxy_page" android:value="loxy_page_aod" />
+-        </Preference>
++
+     <!-- loxy:end -->
+ </PreferenceScreen>
+-- 
+2.43.0
+

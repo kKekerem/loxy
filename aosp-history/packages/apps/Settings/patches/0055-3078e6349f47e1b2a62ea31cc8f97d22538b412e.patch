@@ -1,0 +1,68 @@
+From 3078e6349f47e1b2a62ea31cc8f97d22538b412e Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Wed, 11 Nov 2026 13:15:46 +0300
+Subject: [PATCH] =?UTF-8?q?Ayarlar:=20saat=20y=C3=BCksekli=C4=9Fi,=20rakam?=
+ =?UTF-8?q?=20geni=C5=9Fli=C4=9Fi,=20cam=20buzlulu=C4=9Fu?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I69e0ddf322e0fbb65cb9694327d925f8b0362c07
+---
+ res/values/loxy_strings.xml      |  3 +++
+ res/xml/loxy_page_lockscreen.xml | 24 ++++++++++++++++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index 8062c6e..f0cc393 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -192,6 +192,9 @@
+     <string name="lxs_loxy_clock_weight_t">Kalınlık</string>
+     <string name="lxs_loxy_clock_color_t">Renk</string>
+     <string name="lxs_loxy_clock_size_t">Boyut (%150 = ekran genişliği)</string>
++    <string name="lxs_loxy_clock_height_t">Yükseklik (%)</string>
++    <string name="lxs_loxy_clock_width_t">Rakam genişliği (şekil)</string>
++    <string name="lxs_loxy_clock_frost_t">Cam buzluluğu (%)</string>
+     <string name="lxs_loxy_clock_position_t">Konum</string>
+     <string name="lxs_cat_clock">Saat</string>
+     <string name="lxs_lx_lock_aod_sub_t">Her zaman açık ekran ve LED matris</string>
+diff --git a/res/xml/loxy_page_lockscreen.xml b/res/xml/loxy_page_lockscreen.xml
+index d4e1cd1..6a1915e 100644
+--- a/res/xml/loxy_page_lockscreen.xml
++++ b/res/xml/loxy_page_lockscreen.xml
+@@ -70,6 +70,30 @@
+             app:seekBarIncrement="5"
+             app:showSeekBarValue="true"
+             android:defaultValue="100" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_clock_height"
++            android:title="@string/lxs_loxy_clock_height_t"
++            app:min="100"
++            android:max="200"
++            app:seekBarIncrement="5"
++            app:showSeekBarValue="true"
++            android:defaultValue="100" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_clock_width"
++            android:title="@string/lxs_loxy_clock_width_t"
++            app:min="62"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="75" />
++        <com.android.settings.loxy.ltd.LoxySliderPreference
++            android:key="loxy_clock_frost"
++            android:title="@string/lxs_loxy_clock_frost_t"
++            app:min="0"
++            android:max="100"
++            app:seekBarIncrement="1"
++            app:showSeekBarValue="true"
++            android:defaultValue="18" />
+         <ListPreference
+             android:key="loxy_clock_position"
+             android:title="@string/lxs_loxy_clock_position_t"
+-- 
+2.43.0
+

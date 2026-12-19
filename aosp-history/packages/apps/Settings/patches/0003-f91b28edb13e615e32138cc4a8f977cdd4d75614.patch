@@ -1,0 +1,27 @@
+From f91b28edb13e615e32138cc4a8f977cdd4d75614 Mon Sep 17 00:00:00 2001
+From: Loxy OS <loxy@localhost>
+Date: Thu, 15 Oct 2026 19:34:42 +0300
+Subject: [PATCH] LoxySwitch: onMeasure is public in SwitchCompat
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: Ie95014fa9449d134246061d7a799b64506a3fd1e
+---
+ src/com/android/settings/loxy/ltd/LoxySwitch.java | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/com/android/settings/loxy/ltd/LoxySwitch.java b/src/com/android/settings/loxy/ltd/LoxySwitch.java
+index fc4f330..10af5d5 100644
+--- a/src/com/android/settings/loxy/ltd/LoxySwitch.java
++++ b/src/com/android/settings/loxy/ltd/LoxySwitch.java
+@@ -59,7 +59,7 @@ public class LoxySwitch extends MaterialSwitch {
+     }
+ 
+     @Override
+-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++    public void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         int w = Math.round(dp(LoxyDesign.SWITCH_WIDTH)) + getPaddingLeft() + getPaddingRight();
+         int h = Math.round(dp(LoxyDesign.SWITCH_HEIGHT)) + getPaddingTop() + getPaddingBottom();
+         setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec));
+-- 
+2.43.0
+

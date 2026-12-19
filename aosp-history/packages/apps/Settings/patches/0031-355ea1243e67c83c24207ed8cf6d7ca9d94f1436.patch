@@ -1,0 +1,407 @@
+From 355ea1243e67c83c24207ed8cf6d7ca9d94f1436 Mon Sep 17 00:00:00 2001
+From: Android Developer <developer@aosp.local>
+Date: Tue, 27 Oct 2026 22:58:02 +0300
+Subject: [PATCH] Loxy UI: Android default sound theme, no dead folder style
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Ses teması offers "Android varsayılanı" (the first-boot default); the
+  Dinle test plays the product notification sound for it.
+- Klasör stili is gone: the launcher read it but never used it (large
+  folders need a real implementation first).
+
+Co-Authored-By: RuFlo <ruv@ruv.net>
+Change-Id: I95b4aa81a5926b653887fe44173e23138a4ffa8b
+---
+ res/values/loxy_arrays.xml                   |  2 +
+ res/values/loxy_strings.xml                  | 50 ++++++++++++++------
+ res/xml/loxy_page_aod.xml                    | 12 ++++-
+ res/xml/loxy_page_home.xml                   |  7 ---
+ res/xml/loxy_page_island.xml                 |  2 +-
+ res/xml/loxy_page_lockscreen.xml             |  6 +--
+ res/xml/loxy_page_motion.xml                 |  6 +--
+ res/xml/loxy_page_notifications.xml          |  2 +-
+ res/xml/loxy_page_sound.xml                  |  2 +-
+ res/xml/loxy_page_statusbar.xml              | 12 ++++-
+ res/xml/loxy_page_volume_power.xml           | 15 ++++++
+ src/com/android/settings/loxy/LoxyTests.java | 16 +++++--
+ 12 files changed, 96 insertions(+), 36 deletions(-)
+
+diff --git a/res/values/loxy_arrays.xml b/res/values/loxy_arrays.xml
+index f06a4f1..fbc40f6 100644
+--- a/res/values/loxy_arrays.xml
++++ b/res/values/loxy_arrays.xml
+@@ -50,12 +50,14 @@
+         <item>none</item>
+     </string-array>
+     <string-array name="loxy_sound_theme_entries" translatable="false">
++        <item>Android varsayılanı</item>
+         <item>Kristal</item>
+         <item>Klasik</item>
+         <item>Minimal</item>
+         <item>Retro</item>
+     </string-array>
+     <string-array name="loxy_sound_theme_values" translatable="false">
++        <item>none</item>
+         <item>kristal</item>
+         <item>klasik</item>
+         <item>minimal</item>
+diff --git a/res/values/loxy_strings.xml b/res/values/loxy_strings.xml
+index 51997b3..5a14ef7 100644
+--- a/res/values/loxy_strings.xml
++++ b/res/values/loxy_strings.xml
+@@ -60,6 +60,17 @@
+     <string name="loxy_led_add_frame">Kare ekle</string>
+     <string name="loxy_led_delete_frame">Kareyi sil</string>
+     <string name="loxy_led_frame">Kare %1$d / %2$d</string>
++    <string name="loxy_lock_preview_unavailable">Kilit ekranı önizlemesi SystemUI\'dan alınamadı</string>
++    <string name="loxy_lock_preview_desc">Gerçek kilit ekranının önizlemesi</string>
++    <string name="loxy_lock_only_glass">Yalnızca Loxy Cam saat stilinde</string>
++    <string name="loxy_lock_depth_needs_glass">Sıvı cam rakamlar açıkken çalışır</string>
++    <string name="loxy_lock_only_loxy">Loxy saat stillerinde çalışır; Android saatini sistem çizer</string>
++    <string name="loxy_lock_weight_fixed">Bu saat stilinin yazı tipinde tek kalınlık var</string>
++    <string name="loxy_aod_only_led">AOD stili LED matris çizimi iken kullanılır</string>
++    <string name="loxy_edge_needs_on">Kenar ışığı açıkken kullanılır</string>
++    <string name="loxy_charge_only_energy">Yalnızca Loxy Enerji animasyonunda</string>
++    <string name="loxy_battery_pct_text">Sadece metin stili her zaman yüzdeyi gösterir</string>
++    <string name="loxy_bootanim_preview_unreadable">Açılış animasyonu dosyası okunamadı</string>
+     <string name="lxs_lx_c_look_t">Görünüm</string>
+     <string name="lxs_lx_c_look_s">Tema, renk, bileşenler, yazı, ölçek, malzemeler</string>
+     <string name="lxs_lx_c_screens_t">Ekranlar</string>
+@@ -165,18 +176,18 @@
+     <string name="lxs_lx_text_reading_t">Yazı boyutu ve kalın metin</string>
+     <string name="lxs_lx_text_reading_s">Sistem yazı boyutu, kalınlık, kontrast</string>
+     <string name="lxs_cat_font">Yazı</string>
+-    <string name="lxs_loxy_action_test_preview_t">Önizlemede oynat</string>
+-    <string name="lxs_loxy_action_test_preview_s">Seçili animasyon yukarıdaki telefonda oynar</string>
+-    <string name="lxs_cat_test">Test</string>
++    <string name="lxs_loxy_action_screen_off_t">Ekranı kapat ve dene</string>
++    <string name="lxs_loxy_action_screen_off_s">Ekran gerçekten kapanır: açınca saati, kilidi açınca kilit açma ve parmak izi efektlerini görürsün</string>
++    <string name="lxs_cat_test">Dene</string>
+     <string name="lxs_loxy_v_clock_face_t">Saat stili</string>
+     <string name="lxs_loxy_clock_glass_t">Sıvı cam rakamlar</string>
+-    <string name="lxs_loxy_clock_glass_s">Kapalıysa düz (solid) renk</string>
++    <string name="lxs_loxy_clock_glass_s">Rakamlar duvar kağıdını kıran gerçek cam; kapalıysa düz renk</string>
+     <string name="lxs_loxy_clock_depth_t">Derinlik efekti</string>
+     <string name="lxs_loxy_clock_depth_s">Saat, fotoğraftaki nesnelerin arkasına geçer</string>
+-    <string name="lxs_loxy_clock_alpha_t">Saydamlık</string>
++    <string name="lxs_loxy_clock_alpha_t">Saydamlık (%)</string>
+     <string name="lxs_loxy_clock_weight_t">Kalınlık</string>
+     <string name="lxs_loxy_clock_color_t">Renk</string>
+-    <string name="lxs_loxy_clock_size_t">Boyut (%)</string>
++    <string name="lxs_loxy_clock_size_t">Boyut (%150 = ekran genişliği)</string>
+     <string name="lxs_loxy_clock_position_t">Konum</string>
+     <string name="lxs_cat_clock">Saat</string>
+     <string name="lxs_lx_lock_aod_sub_t">Her zaman açık ekran ve LED matris</string>
+@@ -194,7 +205,9 @@
+     <string name="lxs_loxy_face_anim_t">Yüz tanıma animasyonu</string>
+     <string name="lxs_loxy_boot_flow_t">İlk kilit açılışında</string>
+     <string name="lxs_cat_unlock">Kilit açma</string>
+-    <string name="lxs_loxy_aod_style_t">Stil (Loxy saat stillerinde)</string>
++    <string name="lxs_loxy_action_screen_off_t_2">Ekranı kapat ve AOD\'u gör</string>
++    <string name="lxs_loxy_action_screen_off_s_2">Ekran gerçekten kapanır ve seçili AOD görünür; güç tuşuyla geri açılır</string>
++    <string name="lxs_loxy_aod_style_t">Stil</string>
+     <string name="lxs_lx_aod_toggle_t">Her zaman açık ekranı aç/kapat</string>
+     <string name="lxs_lx_aod_toggle_s">Sistem kilit ekranı ayarları</string>
+     <string name="lxs_cat_aod">Kapalı ekran</string>
+@@ -203,14 +216,13 @@
+     <string name="lxs_loxy_led_flicker_s">Ara sıra gidip gelen eski LED sönmeleri</string>
+     <string name="lxs_loxy_led_fps_t">Animasyon hızı (kare/sn)</string>
+     <string name="lxs_lx_led_editor_t">Çiz ve canlandır</string>
+-    <string name="lxs_lx_led_editor_s">Gülen yüz çiz, kare kare animasyon yap</string>
++    <string name="lxs_lx_led_editor_s">AOD\'da gösterilecek çizimi kare kare yap</string>
+     <string name="lxs_cat_led">LED matris</string>
+     <string name="lxs_loxy_home_grid_t">Izgara</string>
+     <string name="lxs_loxy_icon_size_t">İkon boyutu (%)</string>
+     <string name="lxs_loxy_icon_labels_t">Uygulama adları</string>
+     <string name="lxs_lx_home_icons_sub_t">İkon şekli, renklendirme ve paketler</string>
+     <string name="lxs_lx_home_icons_sub_s">Squircle, damla, palet renklendirme, ikon paketi</string>
+-    <string name="lxs_loxy_folder_style_t">Klasör stili</string>
+     <string name="lxs_loxy_home_search_t">Arama çubuğu</string>
+     <string name="lxs_loxy_home_search_s">Ana ekranda arama çubuğunu göster</string>
+     <string name="lxs_loxy_home_lock_t">Ana ekran düzenini kilitle</string>
+@@ -261,6 +273,7 @@
+     <string name="lxs_cat_pack">İkon paketi</string>
+     <string name="lxs_loxy_action_test_notification_t">Test bildirimi gönder</string>
+     <string name="lxs_loxy_action_test_notification_s">Şu anki ayarlarla gerçek bir bildirim gelir</string>
++    <string name="lxs_cat_test_2">Test</string>
+     <string name="lxs_loxy_notif_anim_t">Geliş animasyonu</string>
+     <string name="lxs_loxy_notif_card_t">Kart stili</string>
+     <string name="lxs_lx_app_styles_t">Uygulama başına stil</string>
+@@ -269,17 +282,19 @@
+     <string name="lxs_lx_notif_history_t">Bildirim geçmişi</string>
+     <string name="lxs_lx_notif_history_s">Son 24 saatte gelen ve kapatılan bildirimler</string>
+     <string name="lxs_lx_notif_filters_t">Anahtar kelime filtreleri</string>
+-    <string name="lxs_lx_notif_filters_s">Belirli kelimeleri içeren bildirimleri gizle ya da vurgula</string>
++    <string name="lxs_lx_notif_filters_s">Kelimeyi içeren bildirimi gizle ya da kenar ışığı ve kapsülle vurgula</string>
+     <string name="lxs_cat_history">Geçmiş ve filtreler</string>
+     <string name="lxs_loxy_edge_light_t">Kenar ışığı</string>
+-    <string name="lxs_loxy_edge_light_s">Bildirim gelince ekran kenarları parlar</string>
++    <string name="lxs_loxy_edge_light_s">Bildirim gelince ekran kenarları uygulamanın renginde parlar</string>
+     <string name="lxs_loxy_edge_style_t">Işık stili</string>
+     <string name="lxs_loxy_edge_width_t">Kalınlık (dp)</string>
+     <string name="lxs_loxy_edge_duration_t">Süre (ms)</string>
+     <string name="lxs_cat_edge">Kenar ışığı</string>
++    <string name="lxs_loxy_action_show_qs_t">Paneli aç</string>
++    <string name="lxs_loxy_action_show_qs_s">Hızlı ayarlar paneli bu ayarlarla açılır</string>
+     <string name="lxs_loxy_sb_battery_t">Pil stili</string>
+     <string name="lxs_loxy_sb_battery_pct_t">Pil yüzdesi</string>
+-    <string name="lxs_loxy_sb_battery_pct_s">Pil simgesinin yanında yüzde</string>
++    <string name="lxs_loxy_sb_battery_pct_s">Loxy pil stillerinde yüzde</string>
+     <string name="lxs_loxy_sb_clock_pos_t">Saat konumu</string>
+     <string name="lxs_clock_seconds_t">Saniyeleri göster</string>
+     <string name="lxs_clock_seconds_s">Durum çubuğu saatinde saniye</string>
+@@ -297,6 +312,8 @@
+     <string name="lxs_loxy_qs_media_size_t">Müzik çalar boyutu</string>
+     <string name="lxs_loxy_qs_columns_t">Sütun sayısı</string>
+     <string name="lxs_cat_qs">Hızlı ayarlar</string>
++    <string name="lxs_loxy_action_test_preview_t">Önizlemede oynat</string>
++    <string name="lxs_loxy_action_test_preview_s">Seçili animasyon yukarıdaki telefonda oynar</string>
+     <string name="lxs_loxy_island_mode_t">Kapsül türü</string>
+     <string name="lxs_cat_island">Canlı kapsül</string>
+     <string name="lxs_loxy_island_show_call_t">Aramalar</string>
+@@ -330,6 +347,10 @@
+     <string name="lxs_loxy_island_split_t">İki etkinlik yan yana</string>
+     <string name="lxs_loxy_island_split_s">Ada bölünür: ana etkinlik ve yanında küçük baloncuk</string>
+     <string name="lxs_cat_apps">Uygulamalar</string>
++    <string name="lxs_loxy_action_show_volume_t">Ses panelini göster</string>
++    <string name="lxs_loxy_action_show_volume_s">Ses düzeyi değişmeden gerçek panel açılır</string>
++    <string name="lxs_loxy_action_show_power_t">Güç menüsünü aç</string>
++    <string name="lxs_loxy_action_show_power_s">Güç tuşuna uzun basmakla aynı</string>
+     <string name="lxs_loxy_volume_position_t">Kenar</string>
+     <string name="lxs_lx_volume_drag_t">Konumu ekranda ayarla</string>
+     <string name="lxs_lx_volume_drag_s">Paneli sürükleyerek yerini seç</string>
+@@ -340,6 +361,7 @@
+     <string name="lxs_loxy_power_advanced_t">Gelişmiş yeniden başlatma</string>
+     <string name="lxs_loxy_power_advanced_s">Kurtarma, bootloader, SystemUI, güvenli mod</string>
+     <string name="lxs_cat_power">Güç menüsü</string>
++    <string name="lxs_loxy_action_screen_off_s_3">Ekran kapanma, açılma, kilit açma ve parmak izi efektleri gerçekten oynar</string>
+     <string name="lxs_loxy_motion_open_t">Uygulama açılışı</string>
+     <string name="lxs_loxy_motion_close_t">Uygulama kapanışı</string>
+     <string name="lxs_lx_motion_tune_sub_t">İnce ayar</string>
+@@ -354,7 +376,7 @@
+     <string name="lxs_loxy_button_anim_t">Güç ve ses düğmesi efekti</string>
+     <string name="lxs_cat_buttons">Fiziksel düğmeler</string>
+     <string name="lxs_loxy_charge_anim_t">Şarj animasyonu</string>
+-    <string name="lxs_loxy_charge_height_t">Enerji yüksekliği (%)</string>
++    <string name="lxs_loxy_charge_height_t">Enerji yüksekliği (%, Loxy Enerji)</string>
+     <string name="lxs_cat_charge">Şarj</string>
+     <string name="lxs_loxy_motion_speed_t">Hız (%)</string>
+     <string name="lxs_loxy_motion_bounce_t">Esneklik</string>
+@@ -415,7 +437,7 @@
+     <string name="lxs_lx_wall_sys_t">Sistem duvar kağıdı seçici</string>
+     <string name="lxs_lx_wall_sys_s">Kendi fotoğrafını seç</string>
+     <string name="lxs_cat_wall">Duvar kağıdı</string>
+-    <string name="lxs_loxy_wall_effect_t">Hava efekti (ana ve kilit ekranı duvar kağıdı)</string>
++    <string name="lxs_loxy_wall_effect_t">Hava efekti (sabit duvar kağıtlarında, ana ve kilit ekranı)</string>
+     <string name="lxs_cat_fx">Efektler</string>
+     <string name="lxs_loxy_sound_theme_t">Tema</string>
+     <string name="lxs_loxy_action_test_sound_t">Dinle</string>
+diff --git a/res/xml/loxy_page_aod.xml b/res/xml/loxy_page_aod.xml
+index 7d6751e..3544456 100644
+--- a/res/xml/loxy_page_aod.xml
++++ b/res/xml/loxy_page_aod.xml
+@@ -6,6 +6,16 @@
+     android:key="loxy_page_aod"
+     android:title="@string/lxs_page_loxy_page_aod">
+ 
++    <PreferenceCategory
++        android:key="lxcat_test"
++        android:title="@string/lxs_cat_test">
++        <Preference
++            android:key="loxy_action_screen_off"
++            android:title="@string/lxs_loxy_action_screen_off_t_2"
++            android:summary="@string/lxs_loxy_action_screen_off_s_2"
++            android:persistent="false" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_aod"
+         android:title="@string/lxs_cat_aod">
+@@ -14,7 +24,7 @@
+             android:title="@string/lxs_loxy_aod_style_t"
+             android:entries="@array/loxy_aod_style_entries"
+             android:entryValues="@array/loxy_aod_style_values"
+-            android:defaultValue="lock"
++            android:defaultValue="dim_wallpaper"
+             app:useSimpleSummaryProvider="true" />
+         <Preference
+             android:key="lx_aod_toggle"
+diff --git a/res/xml/loxy_page_home.xml b/res/xml/loxy_page_home.xml
+index b71d008..a35afd1 100644
+--- a/res/xml/loxy_page_home.xml
++++ b/res/xml/loxy_page_home.xml
+@@ -42,13 +42,6 @@
+             android:fragment="com.android.settings.loxy.LoxyPageFragment">
+             <extra android:name="loxy_page" android:value="loxy_page_icons" />
+         </Preference>
+-        <ListPreference
+-            android:key="loxy_folder_style"
+-            android:title="@string/lxs_loxy_folder_style_t"
+-            android:entries="@array/loxy_folder_style_entries"
+-            android:entryValues="@array/loxy_folder_style_values"
+-            android:defaultValue="normal"
+-            app:useSimpleSummaryProvider="true" />
+         <SwitchPreferenceCompat
+             android:key="loxy_home_search"
+             android:title="@string/lxs_loxy_home_search_t"
+diff --git a/res/xml/loxy_page_island.xml b/res/xml/loxy_page_island.xml
+index adaa901..68a2f8d 100644
+--- a/res/xml/loxy_page_island.xml
++++ b/res/xml/loxy_page_island.xml
+@@ -11,7 +11,7 @@
+ 
+     <PreferenceCategory
+         android:key="lxcat_test"
+-        android:title="@string/lxs_cat_test">
++        android:title="@string/lxs_cat_test_2">
+         <Preference
+             android:key="loxy_action_test_preview"
+             android:title="@string/lxs_loxy_action_test_preview_t"
+diff --git a/res/xml/loxy_page_lockscreen.xml b/res/xml/loxy_page_lockscreen.xml
+index 0389b3f..047d532 100644
+--- a/res/xml/loxy_page_lockscreen.xml
++++ b/res/xml/loxy_page_lockscreen.xml
+@@ -13,9 +13,9 @@
+         android:key="lxcat_test"
+         android:title="@string/lxs_cat_test">
+         <Preference
+-            android:key="loxy_action_test_preview"
+-            android:title="@string/lxs_loxy_action_test_preview_t"
+-            android:summary="@string/lxs_loxy_action_test_preview_s"
++            android:key="loxy_action_screen_off"
++            android:title="@string/lxs_loxy_action_screen_off_t"
++            android:summary="@string/lxs_loxy_action_screen_off_s"
+             android:persistent="false" />
+     </PreferenceCategory>
+ 
+diff --git a/res/xml/loxy_page_motion.xml b/res/xml/loxy_page_motion.xml
+index 33aaaca..b5a2963 100644
+--- a/res/xml/loxy_page_motion.xml
++++ b/res/xml/loxy_page_motion.xml
+@@ -10,9 +10,9 @@
+         android:key="lxcat_test"
+         android:title="@string/lxs_cat_test">
+         <Preference
+-            android:key="loxy_action_test_preview"
+-            android:title="@string/lxs_loxy_action_test_preview_t"
+-            android:summary="@string/lxs_loxy_action_test_preview_s"
++            android:key="loxy_action_screen_off"
++            android:title="@string/lxs_loxy_action_screen_off_t"
++            android:summary="@string/lxs_loxy_action_screen_off_s_3"
+             android:persistent="false" />
+     </PreferenceCategory>
+ 
+diff --git a/res/xml/loxy_page_notifications.xml b/res/xml/loxy_page_notifications.xml
+index 4b6ada9..2168017 100644
+--- a/res/xml/loxy_page_notifications.xml
++++ b/res/xml/loxy_page_notifications.xml
+@@ -8,7 +8,7 @@
+ 
+     <PreferenceCategory
+         android:key="lxcat_test"
+-        android:title="@string/lxs_cat_test">
++        android:title="@string/lxs_cat_test_2">
+         <Preference
+             android:key="loxy_action_test_notification"
+             android:title="@string/lxs_loxy_action_test_notification_t"
+diff --git a/res/xml/loxy_page_sound.xml b/res/xml/loxy_page_sound.xml
+index 78ba5ba..37de0fa 100644
+--- a/res/xml/loxy_page_sound.xml
++++ b/res/xml/loxy_page_sound.xml
+@@ -17,7 +17,7 @@
+             android:title="@string/lxs_loxy_sound_theme_t"
+             android:entries="@array/loxy_sound_theme_entries"
+             android:entryValues="@array/loxy_sound_theme_values"
+-            android:defaultValue="kristal"
++            android:defaultValue="none"
+             app:useSimpleSummaryProvider="true" />
+         <Preference
+             android:key="loxy_action_test_sound"
+diff --git a/res/xml/loxy_page_statusbar.xml b/res/xml/loxy_page_statusbar.xml
+index c9ccb4c..c2e6c70 100644
+--- a/res/xml/loxy_page_statusbar.xml
++++ b/res/xml/loxy_page_statusbar.xml
+@@ -6,6 +6,16 @@
+     android:key="loxy_page_statusbar"
+     android:title="@string/lxs_page_loxy_page_statusbar">
+ 
++    <PreferenceCategory
++        android:key="lxcat_test"
++        android:title="@string/lxs_cat_test">
++        <Preference
++            android:key="loxy_action_show_qs"
++            android:title="@string/lxs_loxy_action_show_qs_t"
++            android:summary="@string/lxs_loxy_action_show_qs_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_sb"
+         android:title="@string/lxs_cat_sb">
+@@ -14,7 +24,7 @@
+             android:title="@string/lxs_loxy_sb_battery_t"
+             android:entries="@array/loxy_battery_style_entries"
+             android:entryValues="@array/loxy_battery_style_values"
+-            android:defaultValue="icon"
++            android:defaultValue="pill"
+             app:useSimpleSummaryProvider="true" />
+         <SwitchPreferenceCompat
+             android:key="loxy_sb_battery_pct"
+diff --git a/res/xml/loxy_page_volume_power.xml b/res/xml/loxy_page_volume_power.xml
+index 27667a2..c0b6075 100644
+--- a/res/xml/loxy_page_volume_power.xml
++++ b/res/xml/loxy_page_volume_power.xml
+@@ -6,6 +6,21 @@
+     android:key="loxy_page_volume_power"
+     android:title="@string/lxs_page_loxy_page_volume_power">
+ 
++    <PreferenceCategory
++        android:key="lxcat_test"
++        android:title="@string/lxs_cat_test">
++        <Preference
++            android:key="loxy_action_show_volume"
++            android:title="@string/lxs_loxy_action_show_volume_t"
++            android:summary="@string/lxs_loxy_action_show_volume_s"
++            android:persistent="false" />
++        <Preference
++            android:key="loxy_action_show_power"
++            android:title="@string/lxs_loxy_action_show_power_t"
++            android:summary="@string/lxs_loxy_action_show_power_s"
++            android:persistent="false" />
++    </PreferenceCategory>
++
+     <PreferenceCategory
+         android:key="lxcat_vol"
+         android:title="@string/lxs_cat_vol">
+diff --git a/src/com/android/settings/loxy/LoxyTests.java b/src/com/android/settings/loxy/LoxyTests.java
+index db107ba..e891355 100644
+--- a/src/com/android/settings/loxy/LoxyTests.java
++++ b/src/com/android/settings/loxy/LoxyTests.java
+@@ -51,10 +51,18 @@ final class LoxyTests {
+ 
+     /** Plays the notification sound of the selected Loxy sound theme. */
+     static void playSoundTheme(Context ctx) {
+-        String theme = LoxyKeys.getString(ctx.getContentResolver(), LoxyKeys.SOUND_THEME, "kristal");
+-        String label = "klasik".equals(theme) ? "Klasik" : "minimal".equals(theme) ? "Minimal"
+-                : "retro".equals(theme) ? "Retro" : "Kristal";
+-        File f = new File("/product/media/audio/notifications/Loxy-" + label + ".wav");
++        String theme = LoxyKeys.getString(ctx.getContentResolver(), LoxyKeys.SOUND_THEME, "none");
++        File f;
++        if ("kristal".equals(theme) || "klasik".equals(theme) || "minimal".equals(theme)
++                || "retro".equals(theme)) {
++            String label = Character.toUpperCase(theme.charAt(0)) + theme.substring(1);
++            f = new File("/product/media/audio/notifications/Loxy-" + label + ".wav");
++        } else {
++            // "Android varsayılanı": the product's own notification sound.
++            String name = android.os.SystemProperties.get("ro.config.notification_sound", "");
++            if (name.isEmpty()) return;
++            f = new File("/product/media/audio/notifications/" + name);
++        }
+         if (!f.canRead()) return;
+         try {
+             MediaPlayer mp = new MediaPlayer();
+-- 
+2.43.0
+
