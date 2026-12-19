@@ -16,4 +16,4 @@ For integration or device issues, [open an issue here](https://github.com/kKeker
 
 ## Licenses
 
-See the license notices in each source component for the terms that apply to that component. Device binaries and release images require a separate distribution review.
+Original LoxyOS source code and build configuration authored by the project maintainer are available under [Apache-2.0](LICENSES/Apache-2.0.txt). AOSP and bundled third-party components retain their own license and attribution notices. Device binaries and release images require a separate distribution review.
