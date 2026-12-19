@@ -1,0 +1,11 @@
+39:# Boot counter: every boot increments /metadata/loxy_bootcount; after 3 boots without the probe
+41:on early-init
+42:    exec u:r:su:s0 root root -- /system/bin/sh -c "F=/metadata/loxy_bootcount; n=$$(cat $$F 2>/dev/null || echo 0); n
+52:service loxy_bootprobe /system/bin/sh -c "i=0; while [ $$i -lt 40 ] && [ \"$$(getprop sys.boot_completed)\" != 1 ]; d
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 644 ctx u:object_r:system_file:s0
+content OK
+refootered /home/developer/loxy_work/sysfix/system_raw.img f71002e42aa250d1e77a0ac1c2b68b722cb58d18
+-rwxrwxrwx 1 developer developer 2497771256 Oct 29 21:27 /mnt/d/Loxy-HQ/flash/begonia_20261029/system_test7.img
+21:27:57

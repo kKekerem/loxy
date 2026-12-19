@@ -1,0 +1,5 @@
+-rw-r--r-- 1 developer developer   914704 15:53 out/target/product/begonia/system/framework/oat/arm64/services.art
+-rw-r--r-- 1 developer developer  4465728 15:53 out/target/product/begonia/system/framework/oat/arm64/services.odex
+-rw-r--r-- 1 developer developer   370820 15:53 out/target/product/begonia/system/framework/oat/arm64/services.vdex
+-rw-r--r-- 1 developer developer 25504067 15:53 out/target/product/begonia/system/framework/services.jar
+services.jar was not rebuilt

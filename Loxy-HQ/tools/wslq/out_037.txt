@@ -1,0 +1,6 @@
+104:    auto iter = descriptors->find(name);
+108:        iter->second = descriptor;
+50:PRODUCT_COPY_FILES += \
+53:PRODUCT_COPY_FILES += \
+134:PRODUCT_COPY_FILES += \
+device/redmi/begonia/configs

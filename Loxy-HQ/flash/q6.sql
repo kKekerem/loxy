@@ -1,0 +1,1 @@
+select s.ts, s.dur, s.name from slice s join thread_track tt on s.track_id = tt.id join thread t using(utid) join process p using(upid) where p.name like '%surfaceflinger%' and (s.name = 'BackgroundBlur' or s.name like 'drawLayersInternal for Primary%') order by s.ts;

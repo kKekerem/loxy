@@ -1,0 +1,7 @@
+patched /home/developer/aosp/system/bpf/loader/bpfloader.rs
+patched /home/developer/aosp/system/bpf/loader/Loader.cpp
+ loader/Loader.cpp   | 11 ++++++++---
+ loader/bpfloader.rs |  5 ++++-
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+c8ccbc8 bpfloader: don't stop boot on the begonia 4.14 kernel
+677 /bin/bash /home/developer/loxy_build_target_begonia.sh bpfloader

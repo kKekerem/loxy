@@ -1,0 +1,10 @@
+33
+old cmdline: bootopt=64S3,32N2,64N2 androidboot.init_fatal_reboot_target=recovery printk.devkmsg=on androidboot.selinux=permissive
+os version: 17.0.0
+boot image header version: 2
+command line args: bootopt=64S3,32N2,64N2 androidboot.init_fatal_reboot_target=recovery printk.devkmsg=on androidboot.selinux=permissive loglevel=8
+additional command line args: 
+kernel same
+ramdisk same
+dtb same
+-rwxrwxrwx 1 developer developer 16080896 Oct 29 18:00 /mnt/d/Loxy-HQ/flash/begonia_20261029/loxy_boot_verbose.img

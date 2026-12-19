@@ -1,0 +1,8 @@
+0
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 644 ctx u:object_r:system_file:s0
+content OK
+refootered /home/developer/loxy_work/sysfix/system_final_raw.img 9687b9392d46280d91308e515002457c2a8bf67d
+-rwxrwxrwx 1 developer developer 2497775352 Nov 10  2026 /mnt/d/Loxy-HQ/flash/begonia_20261029/system_final.img
+18:38:29

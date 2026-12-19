@@ -1,0 +1,7 @@
+# tools/patch/begonia_vendor_consumerir.py)
+
+# cgroups: the MIUI 4.14 kernel has no blkio controller; make it optional (vendor override).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/cgroups.json:$(TARGET_COPY_OUT_VENDOR)/etc/cgroups.json
+18:22:31
+2026-10-29 18:22:32 - build_image.py - ERROR   : Unknown image file name vendor_cgfix.img

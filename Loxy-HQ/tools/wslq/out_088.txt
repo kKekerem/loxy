@@ -1,0 +1,18 @@
+total 20
+drwxrwxrwx 1 developer developer  4096 Oct 29 21:42 .
+drwxrwxrwx 1 developer developer  4096 Oct 29 21:42 ..
+-rwxrwxrwx 1 developer developer  7280 Oct 29 21:42 libion_v30_lib.so
+-rwxrwxrwx 1 developer developer 11208 Oct 29 21:42 libion_v30_lib64.so
+22:int ion_open()
+23-{ return -1; }
+24-
+25-int ion_close(int)
+26-{ return -1; }
+27-
+28-int ion_alloc(int, size_t, size_t, unsigned int,
+29-              unsigned int, ion_user_handle_t *)
+30-{ return -1; }
+31-
+32-int ion_alloc_fd(int, size_t, size_t, unsigned int,
+33-              unsigned int, int *)
+34-{ return -1; }

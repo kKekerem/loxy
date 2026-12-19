@@ -1,0 +1,14 @@
+ M AndroidProducts.mk
+ M BoardConfig.mk
+ M configs/powerhint.json
+ M device.mk
+ M framework_compatibility_matrix.xml
+ M ims/LegacyCallbackWrapper.h
+ M ims/libshim_vtservice.cpp
+ M parts/src/org/lineageos/settings/speaker/ClearSpeakerActivity.java
+ M parts/src/org/lineageos/settings/thermal/ThermalActivity.java
+ M rootdir/etc/init.mt6785.rc
+NetBpfLoad patched
+ bpf/loader/NetBpfLoad.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+6bf2ba5 NetBpfLoad: don't stop boot on the 4.14 kernel-stats map write

@@ -1,0 +1,8 @@
+20773 /home/developer/aosp/out/soong_ui --dumpvars-mode --vars=HOST_PREBUILT_TAG TARGET_BUILD_VARIANT TARGET_PRODUCT rep
+removed
+
+# Loxy: android.hardware.consumerir.xml removed (AOSP 17 needs an AIDL IR HAL;
+# tools/patch/begonia_vendor_consumerir.py)
+ 1 file changed, 66 insertions(+), 7 deletions(-)
+-rw-r--r-- 1 developer developer 183 Oct 29 18:22 device/redmi/begonia/configs/cgroups.json
+20977 /bin/bash /home/developer/loxy_build_target_begonia.sh com.android.tethering

@@ -1,0 +1,7 @@
+762:static void fillLegacyArrayMap(int fd, const struct bpf_map_def& md) {
+914:        fillLegacyArrayMap(fd.get(), md[i]);
+1246:        fillLegacyArrayMap(bpf_map__fd(m), md[i]);
+391:static bool mapMatchesExpectations(const unique_fd& fd,
+676:static int pinMap(const borrowed_fd& fd, const struct bpf_map_def& mapDef) {
+e415c50 bpf: pass the raw fd when filling legacy array maps
+27700 /bin/bash /home/developer/loxy_build_target_begonia.sh com.android.tetheri

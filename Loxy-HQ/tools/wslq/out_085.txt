@@ -1,0 +1,22 @@
+539
+(12)
+.
+65
+(12)
+..
+540
+(24)
+apex_manifest.pb
+541
+-rw-r--r-- 1 developer developer  7280 Oct 29 21:40 libion_v30_lib.so
+-rw-r--r-- 1 developer developer 11208 Oct 29 21:40 libion_v30_lib64.so
+9b7b780421184becb444d3032cc0ddd9  libion_v30_lib.so
+aac6e8c3e66426235444b5a6b85c19cc  libion_v30_lib64.so
+ion_is_legacy
+ion_open
+liblog.so
+libc.so
+libc++.so
+--- current loxy vendor libion exports
+ion_open
+ion_is_legacy

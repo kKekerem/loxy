@@ -1,0 +1,2 @@
+build_image --input-directory-filter-file out/target/product/begonia/obj/PACKAGING/vendor_intermediates/file_list.txt out/target/product/begonia/vendor out/target/product/begonia/obj/PACKAGING/vendor_intermediates/vendor_image_info.txt out/target/product/begonia/vendor.img out/target/product/begonia/system 
+PATH=out/host/linux-x86/bin/:system/extras/ext4_utils/:\$$PATH

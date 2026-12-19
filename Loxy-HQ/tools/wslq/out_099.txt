@@ -1,0 +1,5 @@
+patched /home/developer/aosp/packages/modules/Connectivity/staticlibs/device/com/android/net/module/util/BpfMap.java
+ staticlibs/device/com/android/net/module/util/BpfMap.java | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+148ba11 BpfMap: stop iterating LPM_TRIE maps on kernels before 4.16
+28673 /bin/bash /home/developer/loxy_build_target_begonia.sh com.android.tetheri

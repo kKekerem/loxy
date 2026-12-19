@@ -1,0 +1,8 @@
+bluetooth.audio@2.1.so'
+No need to regenerate ninja file
+Starting ninja...
+18:49:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+18:54:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+18:59:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+19:04:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+-rw-r--r-- 1 developer developer 16809984 15:53 /home/developer/aosp/out/target/product/begonia/system/apex/com.android.tethering.capex

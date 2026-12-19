@@ -1,0 +1,15 @@
+2
+40:on early-init
+46:    setprop persist.sys.disable_rescue true
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 644 ctx u:object_r:system_file:s0
+content OK
+refootered /home/developer/loxy_work/sysfix/system_raw.img 26ff623a92d389b52d982032b09930167e7f15e9
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 755 ctx u:object_r:bpfloader_platform_exec:s0
+content OK
+refootered /home/developer/loxy_work/sysfix/system_raw.img ca765073e2fc5f0643bfa1fced12512b60341606
+-rwxrwxrwx 1 developer developer 2497771256 Oct 29 21:20 /mnt/d/Loxy-HQ/flash/begonia_20261029/system_test6.img
+21:20:51

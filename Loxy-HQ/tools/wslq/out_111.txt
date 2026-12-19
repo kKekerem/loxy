@@ -1,0 +1,5 @@
+system                          696 MiB
+vendor                           65 MiB
+system_ext                      135 MiB
+product                        1612 MiB
+system_dlkm                       8 MiB

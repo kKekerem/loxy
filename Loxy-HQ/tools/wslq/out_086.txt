@@ -1,0 +1,4 @@
+device/redmi/begonia/device.mk:461:    libion.vendor \
+-rwxr-xr-x 1 developer developer 10656 Oct 29 15:55 out/target/product/begonia/vendor/lib64/libion.so
+-rw-r--r-- 1 developer developer 15304 Oct 26 14:04 out/target/product/begonia/vendor/lib64/libion_mtk.so
+-rw-r--r-- 1 developer developer 10872 Oct 26 14:02 out/target/product/begonia/vendor/lib64/libion_ulit.so

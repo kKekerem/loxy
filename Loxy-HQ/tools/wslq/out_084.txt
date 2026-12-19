@@ -1,0 +1,10 @@
+    539   40755 (2)      0      0    4096  1-Jan-2009 02:00 com.android.vndk.current
+apex: 
+-rw-r--r-- 1 developer developer 4096 Oct 29 21:40 /home/developer/loxy_work/ionfix/vndk30.apex
+[../vndk30.apex]
+  End-of-central-directory signature not found.  Either this file is not
+  a zipfile, or it constitutes one disk of a multi-part archive.  In the
+  latter case the central directory and zipfile comment will be found on
+  the last disk(s) of this archive.
+unzip:  cannot find zipfile directory in one of ../vndk30.apex or
+        ../vndk30.apex.zip, and cannot find ../vndk30.apex.ZIP, period.

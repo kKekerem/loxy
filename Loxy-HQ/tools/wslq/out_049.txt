@@ -1,0 +1,7 @@
+19:08:13
+Starting ninja...
+18:49:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+18:54:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+18:59:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+19:04:33 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+20977 /bin/bash /home/developer/loxy_build_target_begonia.sh com.android.tetheri

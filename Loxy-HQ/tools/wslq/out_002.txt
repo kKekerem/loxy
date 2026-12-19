@@ -1,0 +1,6 @@
+13:43:00
+Mem:              25           0          23           0           0          24
+Swap:             16           0          16
+21.42 6.28 2.17 3/419 650
+== frameworks/base
+Already up to date.

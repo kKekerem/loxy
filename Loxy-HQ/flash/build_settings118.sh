@@ -1,0 +1,15 @@
+#!/bin/bash
+# Builds only Settings (item 118 second step + the 118 res edits build 25 missed) for adb
+# install, at idle I/O priority.
+cd /home/developer/aosp || exit 1
+if pgrep -x soong_ui >/dev/null; then echo "another build is running" >&2; exit 1; fi
+ionice -c3 -p $$; renice -n 19 -p $$ >/dev/null
+source build/envsetup.sh >/dev/null
+lunch loxy_begonia-trunk_staging-userdebug >/dev/null || exit 1
+export USE_CCACHE=1 CCACHE_DIR=/home/developer/aosp/out/.ccache CCACHE_EXEC=$(which ccache)
+export GOMEMLIMIT=12GiB GOGC=60 GOMAXPROCS=6
+echo "=== settings build $(date +%T)"
+m -k -j6 Settings
+rc=$?
+echo "=== settings bitti rc=$rc $(date +%T)"
+exit $rc

@@ -1,0 +1,15 @@
+Image size:               1610612736 bytes
+      Partition Name:        vendor
+      Root Digest:           c32883ac58d18f44d5b72f3971d509bdf06095d0
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 644 ctx u:object_r:same_process_hal_file:s0
+content OK
+refootered /home/developer/loxy_work/cgfix/vendor_raw.img 1734be5c65646c7470f4acce4c8dda7c33ac5038
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 644 ctx u:object_r:same_process_hal_file:s0
+content OK
+refootered /home/developer/loxy_work/cgfix/vendor_raw.img 17fe5aec4f6b8a53d6c873b3f89916143e27e73e
+-rwxrwxrwx 1 developer developer 776230152 Oct 29 21:43 /mnt/d/Loxy-HQ/flash/begonia_20261029/vendor_ion.img
+21:43:47

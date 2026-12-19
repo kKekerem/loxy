@@ -1,0 +1,6 @@
+13:49:30
+Mem:              25           9          11           0           4          16
+Swap:             16           0          16
+[100% 1/1
+No need to regenerate ninja file
+Starting ninja...

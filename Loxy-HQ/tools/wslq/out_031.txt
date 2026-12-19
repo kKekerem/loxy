@@ -1,0 +1,9 @@
+Footer version:           1.0
+Image size:               67108864 bytes
+Original image size:      16080896 bytes
+VBMeta offset:            16080896
+VBMeta size:              512 bytes
+--
+Minimum libavb version:   1.0
+Header Block:             256 bytes
+-rwxrwxrwx 1 developer developer 67108864 Oct 29 18:16 /mnt/d/Loxy-HQ/flash/begonia_20261029/loxy_verbose_as_recovery.img

@@ -1,0 +1,11 @@
+-rw-r--r-- 1 developer developer 3698716672 Oct 29 19:29 /home/developer/loxy_work/sysfix/system_avb.img
+19:29:45
+19:30:20
+Image size:               3758096384 bytes
+Original image size:      3698716672 bytes
+      FEC num roots:         2
+      Root Digest:           1dacf1a178896221cdb3d012dc8144cd6919e65a
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '/home/developer/loxy_work/sysfix/system.img'
+-rwxrwxrwx 1 developer developer 2497771256 Oct 29 19:31 /mnt/d/Loxy-HQ/flash/begonia_20261029/system_test2.img
+19:31:28

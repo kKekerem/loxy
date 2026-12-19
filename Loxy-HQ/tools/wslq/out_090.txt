@@ -1,0 +1,7 @@
+patched /home/developer/aosp/frameworks/base/services/core/java/com/android/server/power/hint/HintManagerService.java
+ .../android/server/power/hint/HintManagerService.java | 19 ++++++++++---------
+ 1 file changed, 10 insertions(+), 9 deletions(-)
+loxy-wip-20261020
+528c89d80 HintManagerService: don't crash without an AIDL power HAL
+11612 /bin/bash /home/developer/loxy_build_target_begonia.sh services
+11624 /bin/bash /home/developer/loxy_build_target_begonia.sh services

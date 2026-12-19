@@ -1,0 +1,1 @@
+Android sparse image, version: 1.0, Total of 917504 4096-byte output blocks in 5

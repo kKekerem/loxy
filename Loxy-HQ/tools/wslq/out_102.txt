@@ -1,0 +1,5 @@
+patched /home/developer/aosp/packages/modules/Connectivity/service/src/com/android/server/ConnectivityService.java
+ service/src/com/android/server/ConnectivityService.java | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+a73312f ConnectivityService: skip BPF ringbuf consumers on kernels without ringbuf
+13556 /bin/bash /home/developer/loxy_build_target_begonia.sh com.android.tetheri

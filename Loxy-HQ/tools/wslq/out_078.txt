@@ -1,0 +1,6 @@
+branch loxy-legacy-kernel -> c8ccbc8
+20:53:26
+Starting ninja...
+20:41:49 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+20:46:49 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.
+20:51:49 ninja may be stuck, check /home/developer/aosp/out/soong.log for list of running processes.

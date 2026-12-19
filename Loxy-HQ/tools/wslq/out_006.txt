@@ -1,0 +1,6 @@
+vendor/loxy files=356 dirs=127
+device/redmi/begonia files=285 dirs=114
+vendor/redmi/begonia files=2098 dirs=73
+hardware/mediatek files=546 dirs=115
+top-level dirs: 27
+art/ bionic/ bootable/ build/ cts/ dalvik/ developers/ development/ device/ external/ frameworks/ hardware/ kernel/ libcore/ libnativehelper/ out/ packages/ pdk/ platform_testing/ prebuilts/ sdk/ system/ test/ toolchain/ tools/ trusty/ vendor/ 

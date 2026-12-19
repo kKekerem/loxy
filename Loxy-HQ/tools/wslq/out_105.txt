@@ -1,0 +1,9 @@
+=== bitti rc=0 Fri Oct 30 01:42:21 +03 2026 ===
+-rw-r--r-- 1 developer developer 16809984 01:42 out/target/product/begonia/system/apex/com.android.tethering.capex
+debugfs 1.47.2 (1-Jan-2025)
+e2fsck 1.47.2 (1-Jan-2025)
+old: mode 644 ctx u:object_r:system_file:s0
+content OK
+refootered /home/developer/loxy_work/sysfix/system_raw.img 5222d916dd2b1b4859a11252ee42beafc2c967cb
+-rwxrwxrwx 1 developer developer 2497775352 Oct 30 01:43 /mnt/d/Loxy-HQ/flash/begonia_20261029/system_test12.img
+01:43:56

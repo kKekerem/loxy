@@ -1,0 +1,2 @@
+126 bash /home/developer/loxy_cmdq.sh
+2407 bash /home/developer/loxy_status.sh

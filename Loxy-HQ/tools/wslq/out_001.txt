@@ -1,0 +1,6 @@
+13:41:54
+Mem:              25           0          24           0           0          24
+Swap:             16           0          16
+Already up to date.
+== frameworks/base
+Already up to date.

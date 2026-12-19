@@ -1,0 +1,5 @@
+patched /home/developer/aosp/packages/modules/Connectivity/service/jni/com_android_server_connectivity_ClatCoordinator.cpp
+ service/jni/com_android_server_connectivity_ClatCoordinator.cpp | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+28469f3 ClatCoordinator: accept generic bpffs labels on the begonia 4.14 kernel
+20509 /bin/bash /home/developer/loxy_build_target_begonia.sh com.android.tetheri

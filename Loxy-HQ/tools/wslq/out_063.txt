@@ -1,0 +1,2 @@
+bootopt=64S3,32N2,64N2 androidboot.init_fatal_reboot_target=bootloader printk.devkmsg=on androidboot.selinux=permissive loglevel=8
+-rwxrwxrwx 1 developer developer 67108864 Oct 29 19:39 /mnt/d/Loxy-HQ/flash/begonia_20261029/loxy_verbose_fb_as_recovery.img
